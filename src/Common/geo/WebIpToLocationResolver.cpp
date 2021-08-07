@@ -32,7 +32,7 @@ const quint32 WebIpToLocationResolver::REGION_NAMES_CACHE_REVISION = 1;
 const quint32 WebIpToLocationResolver::LAT_LONG_CACHE_REVISION = 1;
 
 // Alternative servers private implementation strategies
-const int MaxServersAlternatives = 1;
+const int MaxServersAlternatives = 2;
 
 struct IpToLocationAPI {
     QString name;
@@ -42,6 +42,7 @@ struct IpToLocationAPI {
 
 static IpToLocationAPI apis[MaxServersAlternatives] = {
     {"ipApi",   "http://api.ipapi.com",     "0c2691f4da94db55b32aafa61d38368a"},
+    {"ipApi",   "http://api.ipapi.com",     "d4ab32ee6e0d693c158dedd152f7cd66"}
 };
 
 WebIpToLocationResolver::WebIpToLocationResolver(const QDir &cacheDir) :

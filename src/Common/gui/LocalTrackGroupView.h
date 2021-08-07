@@ -22,8 +22,8 @@ public:
 
     int getChannelIndex() const;
 
-    void setAsVideoChannel();
-    bool isVideoChannel() const;
+    //void setAsVideoChannel();
+    //bool isVideoChannel() const;
 
     virtual void setPeakMeterMode(bool peakMeterOnly);
     virtual void togglePeakMeterOnlyMode();
@@ -126,10 +126,10 @@ private slots:
     void toggleVoiceChatStatus(bool checked);
 };
 
-inline bool LocalTrackGroupView::isVideoChannel() const
+/*inline bool LocalTrackGroupView::isVideoChannel() const
 {
     return videoChannel;
-}
+}*/
 
 inline BlinkableButton *LocalTrackGroupView::getXmitButton() const
 {

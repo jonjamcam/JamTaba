@@ -321,12 +321,12 @@ void MainWindow::changeCameraStatus(bool activated)
 
             setCameraComboVisibility(false);
 
-            if (localGroupChannels.size() > 1) {
+/*            if (localGroupChannels.size() > 1) {
                 auto secondChannel = localGroupChannels.at(1);
                 if (secondChannel && secondChannel->isVideoChannel()) {
                     removeChannelsGroup(secondChannel->getChannelIndex());
                 }
-            }
+            }*/
 
             return;
         }
@@ -357,7 +357,7 @@ void MainWindow::changeCameraStatus(bool activated)
 
         cameraView->activate(false);
     }
-    else { // if the camera is correctly activated we need need create a 2nd channel to xmit the video
+/*    else { // if the camera is correctly activated we need need create a 2nd channel to xmit the video
 
         while (localGroupChannels.size() > 1)
             removeChannelsGroup(localGroupChannels.at(1)->getChannelIndex()); // delete the 2nd channel if exists
@@ -375,7 +375,7 @@ void MainWindow::changeCameraStatus(bool activated)
 
             secondChannel->setAsVideoChannel();
         }
-    }
+    }*/
 
 }
 
@@ -848,8 +848,8 @@ void MainWindow::removeChannelsGroup(int channelIndex)
             // TODO Refactoring: emit a signal 'localChannel removed' and catch this signal in NinjamController
             mainController->sendRemovedChannelMessage(channelIndex);
 
-            if (channel->isVideoChannel())
-                cameraView->activate(false); // deactivate the camera if the 2nd channel is deleted
+            //if (channel->isVideoChannel())
+            //    cameraView->activate(false); // deactivate the camera if the 2nd channel is deleted
 
             update();
         }

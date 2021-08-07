@@ -312,11 +312,11 @@ void NinjamTrackView::setChannelMode(NinjamTrackNode::ChannelMode mode)
     }
 }
 
-bool NinjamTrackView::isVideoChannel() const
+/*bool NinjamTrackView::isVideoChannel() const
 {
     //return instrumentsButton->getSelectedIcon() == static_cast<int>(InstrumentIndex::Video);
     return channelNameLabel->text() == "Video";
-}
+}*/
 
 qint8 NinjamTrackView::guessInstrumentIcon() const
 {

@@ -58,18 +58,18 @@ LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainWindo
     translateUi();
 }
 
- void LocalTrackGroupView::setAsVideoChannel()
+/*void LocalTrackGroupView::setAsVideoChannel()
 {
     if (index < 1 || videoChannel)
         return; // first channel can't be a video channel
 
     videoChannel = true;
 
-/*    auto instrumentIcon = static_cast<int>(videoChannel ? InstrumentIndex::Video : InstrumentIndex::JamTabaIcon);
+    auto instrumentIcon = static_cast<int>(videoChannel ? InstrumentIndex::Video : InstrumentIndex::JamTabaIcon);
     setInstrumentIcon(instrumentIcon);
     instrumentsButton->setStyleSheet(QString("margin-left: 0px"));
     instrumentsButton->blockSignals(true);
-    instrumentsButton->setVisible(!peakMeterOnly);*/
+    instrumentsButton->setVisible(!peakMeterOnly);
     groupNameField->setText("Video");
     groupNameField->setVisible(false);
     xmitButton->setChecked(false);
@@ -90,7 +90,7 @@ LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainWindo
     //voiceChatButton->setEnabled(false);
     //toolButton->setVisible(false);
 
-}
+}*/
 
 InstrumentsButton *LocalTrackGroupView::createInstrumentsButton()
 {
