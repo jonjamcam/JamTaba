@@ -141,7 +141,7 @@ LocalTrackGroupView::~LocalTrackGroupView()
 void LocalTrackGroupView::setPreparingStatus(bool preparing)
 {
     this->preparingToTransmit = preparing;
-    //xmitButton->setEnabled(!preparing);// & !videoChannel);
+    xmitButton->setEnabled(true); // (!preparing & !videoChannel)
     if (!isShowingPeakMeterOnly())
         updateXmitButtonText();
 
@@ -152,10 +152,10 @@ void LocalTrackGroupView::setPreparingStatus(bool preparing)
 
 void LocalTrackGroupView::toggleTransmitingStatus(bool checked)
 {
-    if (!preparingToTransmit) { // users can't change xmit when is preparing
+    //if (!preparingToTransmit) { // users can't change xmit when is preparing
         setUnlightStatus(!checked);
         mainWindow->setTransmitingStatus(getChannelIndex(), checked);
-    }
+    //}
 }
 
 void LocalTrackGroupView::toggleVoiceChatStatus(bool checked)
