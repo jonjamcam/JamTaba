@@ -230,7 +230,7 @@ void ChatMessagePanel::initialize(const QString &userFullName, const QString &ms
 
     ui->translateButton->setVisible(showTranslationButton);
 
-    ui->blockButton->setVisible(showBlockButton);
+    ui->blockButton->setVisible(false); // (showBlockButton) fasle is not showing
 
     setMessageLabelText(emojifiedText);
 
