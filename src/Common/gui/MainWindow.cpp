@@ -1647,7 +1647,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         QObject::disconnect(tx,SIGNAL(toggled(bool)),group,nullptr);
         tx->setChecked(false);
         tx->setEnabled(false);
-        tx->setToolTip(tr("Transmit the REAPER track to this room from the next interval"));
+        tx->setToolTip(tr("Transmit this REAPER input. Music waits for the next interval. Voice starts immediately."));
     }
     // Enable the fader, pan and local M/S buttons. The remaining controls
     // have no live track bindings and must stay disabled.
@@ -1766,6 +1766,14 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     stack->addWidget(route,0,Qt::AlignCenter);
     connect(field,&QLineEdit::editingFinished,this,[lobbySave,key,field]{lobbySave(key,field->text().simplified());});
     connect(route,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[lobbySave,sourceKey](int n){lobbySave(sourceKey,n);});
+    if(auto* mic=group->findChild<QPushButton*>("voiceChatButton")){
+        // The standalone slot addresses a native track group. These are host inputs.
+        QObject::disconnect(mic,SIGNAL(toggled(bool)),group,nullptr);
+        for(QWidget* w=mic;w && w!=group;w=w->parentWidget())w->setEnabled(true);
+        mic->setAccessibleName(tr("Voice mode for input %1").arg(second?2:1));
+        mic->setToolTip(tr("Voice mode: stream this REAPER input with low delay and reduced quality. Transmit controls sending."));
+        mic->setStyleSheet("QPushButton#voiceChatButton:checked { background-color:#ad3838; border:1px solid #ff9999; }");
+    }
     if(auto* gear=group->findChild<QPushButton*>("toolButton")){
         QObject::disconnect(gear,SIGNAL(clicked(bool)),group,nullptr);
         for(QWidget* w=gear;w && w!=group;w=w->parentWidget())w->setEnabled(true);
@@ -1890,6 +1898,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         extra->strip->setPeakMetersOnlyMode(compact);
         for(auto* group:{previewGroup,extra}){
             group->options->setVisible(!compact);
+            if(auto* mic=group->findChild<QPushButton*>("voiceChatButton"))mic->setVisible(!compact);
             if(auto* m=group->findChild<AudioSlider*>("levelSlider"))
                 m->setAttribute(Qt::WA_TransparentForMouseEvents,compact);
         }

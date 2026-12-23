@@ -36,3 +36,34 @@ openssl cms -decrypt -binary -inform DER -in test.cms -inkey recipient.key -out 
 ~~~
 
 Verify the ZIP hash against the run log before extracting. The private test ZIP from this run has SHA-256 57c41a083672a306b9cda2c67a264d4113e65949421db6d34508c36ea7680e93.
+
+## Pending VST3 voice and video verification for the next build
+
+These changes are source only. Use headphones, a private test room, a second
+JamTaba client and consenting participants. Confirm camera permissions and
+use a test input before sending anything.
+
+1. In REAPER, route speech to one stereo pair and music to the other.
+   Expand the local strips. The mic under each gear selects voice mode for
+   that REAPER input. It does not open a separate system microphone.
+   Verify that selecting it in the lobby and joining sends no audio.
+2. Start Transmit mid-interval on the voice input. Measure first audible
+   speech on the second client, then reverse sender and listener. Check
+   mono and stereo, 44.1 and 48 kHz, mute, solo, pan, level and receive off.
+   Speech uses low-quality Vorbis and incremental playback. Actual delay
+   depends on host processing, network, buffering and peer implementation.
+3. With both audio sends on, change voice mode on just one input. Its music
+   should resume at an interval boundary. Check that the other input never
+   drops out. Repeat across a tempo change and after stopping transmission.
+4. Open Video in the room. Select an incoming musician without starting a
+   camera. Allow for a complete incoming interval and a playback boundary.
+   Check a change of musician, a disconnect and a room with no video.
+5. With at most one audio send active and two server channels available,
+   select a camera and press Share camera. Check the local preview and
+   reception in standalone. Reverse the test. JamTaba video uses JTBv on
+   the second wire channel, H.264 at 320 × 240 and a target of 10 fps.
+   Verify that the two-audio-send conflict is reported in both directions.
+6. Test missing, busy and denied cameras. Stop sharing, close the panel,
+   leave, reconnect and close the editor. Verify camera release and no
+   automatic restart. Check host CPU, memory, audio continuity and the
+   absence of stale video after each transition.

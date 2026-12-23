@@ -4,6 +4,7 @@
 #include "gui/widgets/InstrumentsMenu.h"
 #include <QToolButton>
 #include <QCheckBox>
+#include <QSet>
 #include <QTextCursor>
 #include <QTextTable>
 #include <QCoreApplication>
@@ -26,6 +27,7 @@
 #include <QUuid>
 #include <QSignalBlocker>
 #include "Vst3Receive.h"
+#include "Vst3Video.h"
 #include "ninjam/client/Types.h"
 #include "ninjam/client/ServerInfo.h"
 #include "ninjam/client/ServerMessages.h"
@@ -85,15 +87,24 @@ inline QString channelKey(const QString& user,int index) {
 // registered NINJAM track. Uploads require the explicit per-room toggle.
 class RoomClient final : public Service {
     bool sent = false;
-    struct Packet { QByteArray data; qint64 playAt; QString key; unsigned version, generation; };
+    struct Packet { QByteArray data; qint64 playAt; QString key; unsigned version, generation; std::shared_ptr<VoiceStream> voice; };
     QHash<QByteArray, Packet> packets;
+    QSet<QString> voiceKeys;
     QTcpSocket* connection = nullptr;
 public:
     qint64 receivedBytes=0, sentBytes=0;
     quint64 channelBytes[64]{};
     Receive* bus = nullptr;
+    QPointer<VideoPanel> video;
     std::function<void(const User&)> channelsChanged;
     bool backlogged() const {return !connection || connection->bytesToWrite()>262144;}
+    void forgetUser(const QString& user){
+        for(int i=0;i<32;++i)voiceKeys.remove(channelKey(user,i));
+        for(auto it=packets.begin();it!=packets.end();){
+            if(it->key.startsWith(user+QChar(0x1f)))it=packets.erase(it);
+            else ++it;
+        }
+    }
     void leaveServer() {
         if (!connection) return;
         connection->blockSignals(true);
@@ -128,23 +139,42 @@ protected:
         for (const auto& user : msg.getUsers())
             for (const auto& ch : user.getChannels()) if (ch.getIndex() >= 32) return;
         if (bus) Service::process(msg);
-        for (const auto& user : msg.getUsers()) channelsChanged(user);
+        for (const auto& user : msg.getUsers()) {
+            for(const auto& ch:user.getChannels()){
+                const auto key=channelKey(user.getFullName(),ch.getIndex());
+                const bool voice=ch.isActive() && ch.isVoiceChatChannel();
+                if(bus && voiceKeys.contains(key)!=voice){
+                    const int id=bus->lookup(key);
+                    if(id>=0)++bus->strips[id].version;
+                }
+                if(voice)voiceKeys.insert(key);else voiceKeys.remove(key);
+            }
+            channelsChanged(user);
+        }
     }
     void process(const ServerToClientChatMessage& msg) override {
         if (getCurrentServer() && msg.getArguments().size() >= 2) Service::process(msg);
     }
     void process(const DownloadIntervalBegin& msg) override {
         if (!bus || !getCurrentServer() || !getCurrentServer()->getBpm() ||
-            msg.getChannelIndex() >= 32 || !msg.isAudio() || msg.getGUID()==QByteArray(16,0)) return;
-        const auto at=bus->schedule(60000.0*getCurrentServer()->getBpi()/getCurrentServer()->getBpm());
+            msg.getChannelIndex() >= 32 || msg.getGUID()==QByteArray(16,0)) return;
+        if(!msg.isAudio()){
+            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()==1 &&
+               getCurrentServer()->containsUser(msg.getUserName()))
+                video->beginDownload(msg.getUserName(),msg.getGUID());
+            return;
+        }
+        const auto key=channelKey(msg.getUserName(),msg.getChannelIndex());
+        const bool voice=voiceKeys.contains(key);
+        const auto at=voice?0:bus->schedule(60000.0*getCurrentServer()->getBpi()/getCurrentServer()->getBpm());
         if (at<0) return;
         if (packets.size()>=32) packets.erase(packets.begin());
-        const auto key=channelKey(msg.getUserName(),msg.getChannelIndex());
         const int id=bus->lookup(key);
-        if(id>=0) packets.insert(msg.getGUID(),Packet{QByteArray(),at,key,bus->strips[id].version.load(),bus->generation()});
+        if(id>=0) packets.insert(msg.getGUID(),Packet{QByteArray(),at,key,bus->strips[id].version.load(),bus->generation(),voice?std::make_shared<VoiceStream>():nullptr});
     }
     void process(const DownloadIntervalWrite& msg) override {
         receivedBytes+=msg.getEncodedData().size();
+        if(video && video->append(msg.getGUID(),msg.getEncodedData(),msg.downloadIsComplete()))return;
         auto it=packets.find(msg.getGUID());
         if (!bus || it==packets.end()) return;
         // Allow high-quality long intervals while bounding aggregate compressed data.
@@ -152,9 +182,16 @@ protected:
         int pending=0;
         for(auto p=packets.cbegin();p!=packets.cend();++p)pending+=p->data.size();
         if(bytes>8*1024*1024-it->data.size() || bytes>64*1024*1024-pending){packets.erase(it);return;}
-        it->data.append(msg.getEncodedData());
+
         const int slot=bus->lookup(it->key);
         if(slot>=0 && slot<64)channelBytes[slot]+=quint64(bytes);
+        if(it->voice){
+            if(slot>=0 && bus->strips[slot].receiving.load())
+                bus->submitVoice(it->voice,msg.getEncodedData(),slot,it->version,it->generation);
+            if(msg.downloadIsComplete())packets.erase(it);
+            return;
+        }
+        it->data.append(msg.getEncodedData());
         if (msg.downloadIsComplete()) {
             const int id=bus->lookup(it->key);
             if(id>=0 && bus->generation()==it->generation && bus->strips[id].version.load()==it->version) bus->submit(it->data,it->playAt,id);
@@ -174,7 +211,12 @@ public:
 
 class RoomPage final : public QWidget {
     Receive* receive;
-    QPointer<QPushButton> stripTx[2];
+    QPointer<QPushButton> stripTx[2], mic[2];
+    unsigned voiceMask() const {
+        unsigned mask=0;
+        for(int i=0;i<2;++i)if(mic[i] && mic[i]->isChecked())mask|=1u<<i;
+        return mask;
+    }
     void syncTransmit(){
         auto* server=joined && !ended && client?client->getCurrentServer():nullptr;
         for(int i=0;i<2;++i)if(auto* button=stripTx[i].data()){
@@ -275,13 +317,34 @@ class RoomPage final : public QWidget {
         if(!text.isEmpty() && text.at(text.size()-1).isHighSurrogate()) text.chop(1);
         return text.isEmpty()?(i?QStringLiteral("Channel 2"):QStringLiteral("REAPER")):text;
     }
+    VideoPanel* video=nullptr;
+    QPushButton* videoButton=nullptr;
+    QByteArray videoUpload;
+    void finishVideo(){
+        const auto id=videoUpload;
+        videoUpload.clear();
+        if(!id.isEmpty() && joined && !ended && client)
+            client->sendIntervalPart(id,QByteArray(),true);
+    }
     void announce() {
         QList<ChannelMetadata> list;
         for(int i=0;i<2;++i)if(activeMask&(1u<<i)){
             ChannelMetadata channel{};
             channel.name=outgoingName(i);
+            channel.voiceChatActivated=(voiceMask()&(1u<<i))!=0;
             localNames[i]->setText(channel.name);
             list.append(channel);
+        }
+        if(video && video->sharing){
+            // JamTaba reserves wire index 1 for its JTBv stream.
+            if(list.isEmpty()){
+                ChannelMetadata silent{};
+                silent.name=outgoingName();
+                list.append(silent);
+            }
+            ChannelMetadata camera{};
+            camera.name=QStringLiteral("Video");
+            list.append(camera);
         }
         client->sendNewChannelsListToServer(list);
     }
@@ -317,7 +380,7 @@ class RoomPage final : public QWidget {
             for(int pos=0;pos<bytes.size() && joined && !ended;pos+=4096)
                 client->sendIntervalPart(id,bytes.mid(pos,4096),pos+4096>=bytes.size());
         }
-        if(joined && !ended) status->setText(tr("Joined as %1. Transmission off.").arg(nickname));
+        if(joined && !ended) status->setText(tr("Joined as %1. Audio transmission off.").arg(nickname));
     }
     void toggleTx(bool on) {
         if(on && receive && receive->follow.load()==Receive::Waiting){
@@ -329,12 +392,12 @@ class RoomPage final : public QWidget {
         auto* server=client->getCurrentServer();
         txPeriod=server && server->getMaxChannels() && server->getBpm()?60000.*server->getBpi()/server->getBpm():0;
         const unsigned mask=selectedMask();
-        if(!server || !mask || server->getMaxChannels()<(mask==3?2:1)){
+        if(!server || !mask || (mask==3 && video && video->sharing) || server->getMaxChannels()<(mask==3?2:1)){
             endTx(true);
             logLine(!mask?tr("Select a send in Local channels."):tr("The server does not allow this many channels."));
             return;
         }
-        if(!receive->arm(txPeriod,quality(),mask)) {
+        if(!receive->arm(txPeriod,quality(),mask,voiceMask())) {
             endTx(true);
             status->setText(tr("Transmission off. Check tempo and sample rate."));
             return;
@@ -343,7 +406,7 @@ class RoomPage final : public QWidget {
         syncTransmit();
         announce();
         txLevel->show();
-        status->setText(tr("Transmit armed. Waiting for the next interval."));
+        status->setText((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
     void drainTx() {
         if(!announced || !joined || ended || !receive) return;
@@ -352,7 +415,7 @@ class RoomPage final : public QWidget {
         if(!(activeMask&(1u<<iChannel)))continue;
         auto& tx=receive->local[iChannel].encoder;
         auto& upload=uploads[iChannel];
-        tx.setQuality(quality());
+        tx.setQuality((voiceMask()&(1u<<iChannel))?vorbis::EncoderQualityLow:quality());
         if(tx.failed.load() || !tx.enabled() || client->backlogged()) {
             endTx(true);
             status->setText(tr("Transmission stopped. Check connection and audio load."));
@@ -365,7 +428,7 @@ class RoomPage final : public QWidget {
             if(part.first) {
                 upload=QUuid::createUuid().toRfc4122();
                 client->sendIntervalBegin(upload,quint8(wire),true);
-                status->setText(tr("Transmitting REAPER audio as %1").arg(nickname));
+                status->setText((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
             }
             client->sentBytes+=part.bytes.size();
             for(int i=0;announced && i<part.bytes.size();i+=4096)
@@ -1028,6 +1091,8 @@ private:
     void stop(const QString& reason) {
         if (ended) return;
         ended = true;
+        if(video){video->shutdown();video->hide();videoButton->setEnabled(false);}
+        videoUpload.clear();
         if (directoryPause) directoryPause(false);
         endTx(false);
         setProperty("loopRoomActive",false);
@@ -1073,10 +1138,40 @@ public:
         auto* field=localNames[i];
         auto* tx=group->findChild<QPushButton*>("xmitButton");
         stripTx[i]=tx;
+        mic[i]=group->findChild<QPushButton*>("voiceChatButton");
+        if(mic[i])connect(mic[i].data(),&QPushButton::toggled,this,[this,i](bool){
+            if(!joined || ended || !(activeMask&(1u<<i)))return;
+            // Close only this GUID. Leave the other input on its existing beat grid.
+            auto& tx=receive->local[i].encoder;
+            const auto id=uploads[i];
+            uploads[i].clear();
+            const auto tail=tx.finishUpload();
+            if(!id.isEmpty() && !client->backlogged()){
+                client->sentBytes+=tail.size();
+                if(tail.isEmpty())client->sendIntervalPart(id,QByteArray(),true);
+                for(int pos=0;pos<tail.size() && !ended;pos+=4096)
+                    client->sendIntervalPart(id,tail.mid(pos,4096),pos+4096>=tail.size());
+            }
+            if(ended)return;
+            const bool voice=mic[i]->isChecked();
+            if(client->backlogged() || !receive->startInput(i,quality(),voice)){
+                endTx(true);
+                logLine(tr("Could not switch voice mode. Transmission stopped."));
+                return;
+            }
+            announce();
+            status->setText(voice?tr("Voice mode on for input %1.").arg(i+1)
+                                 :tr("Input %1 returns to music on the next interval.").arg(i+1));
+        });
         stripIcons[i]=group->findChild<InstrumentsButton*>("instrumentsButton");
         connect(tx,&QPushButton::clicked,this,[this,i](bool checked){
             const unsigned bit=1u<<i;
             const unsigned next=checked?(activeMask|bit):(activeMask&~bit);
+            if(next==3 && video && video->sharing){
+                syncTransmit();
+                logLine(tr("Stop sharing video before enabling both audio sends."));
+                return;
+            }
             if(next==3 && client->getCurrentServer()->getMaxChannels()<2){
                 syncTransmit();
                 logLine(tr("This server allows only one channel."));
@@ -1113,7 +1208,12 @@ public:
         timer->start(15);
     }
     std::function<void(bool)> directoryPause;
-    ~RoomPage() override { if (directoryPause) directoryPause(false); disableClock(); if (!ended && receive) { ended=true; endTx(false);receive->reset(); } }
+    ~RoomPage() override {
+        if(video){video->onSharing={};delete video;video=nullptr;}
+        if(directoryPause)directoryPause(false);
+        disableClock();
+        if(!ended && receive){ended=true;endTx(false);receive->reset();}
+    }
     RoomPage(QTabWidget* tabs, const QString& host, int port, const QString& name, Receive* bus=nullptr,QVariantMap settings={},QString password={})
         : QWidget(tabs), receive(bus) {
         prefs=settings;
@@ -1127,7 +1227,7 @@ public:
         leave->setObjectName("vst3LeaveRoom");
         top->addWidget(tempo, 1);
         auto* traffic=new QLabel(this);
-        traffic->setToolTip(tr("Encoded audio sent and received in kilobits per second"));
+        traffic->setToolTip(tr("Encoded audio and video sent and received in kilobits per second"));
         top->setSpacing(4);
 
         auto* grid=new QComboBox;
@@ -1166,6 +1266,35 @@ public:
 
         count->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         licence = new QPushButton(tr("Server license"), this);
+        if(receive){
+            video=new VideoPanel(this,*receive);
+            videoButton=new QPushButton(tr("Video"),this);
+            videoButton->setEnabled(false);
+            top->addWidget(videoButton);
+            connect(videoButton,&QPushButton::clicked,video,&VideoPanel::openPanel);
+            video->onSharing=[this](bool on){
+                if(!joined || ended || !client || !client->getCurrentServer())return false;
+                if(on && (activeMask==3 || client->getCurrentServer()->getMaxChannels()<2))return false;
+                if(!on)finishVideo();
+                video->sharing=on;
+                videoButton->setText(on?tr("Video ON"):tr("Video"));
+                announce();
+                return true;
+            };
+            video->sendFrame=[this](const QByteArray& bytes,bool begin){
+                if(!joined || ended || !client || client->backlogged() || !video->sharing)return false;
+                if(begin){
+                    finishVideo();
+                    videoUpload=QUuid::createUuid().toRfc4122();
+                    client->sendIntervalBegin(videoUpload,1,false);
+                }
+                if(videoUpload.isEmpty())return false;
+                client->sentBytes+=bytes.size();
+                for(int pos=0;pos<bytes.size() && !ended;pos+=4096)
+                    client->sendIntervalPart(videoUpload,bytes.mid(pos,4096),false);
+                return !ended;
+            };
+        }
         top->addWidget(licence);
         retry = new QPushButton(tr("Reconnect"), this);
         retry->setObjectName("roomRetry");
@@ -1299,7 +1428,7 @@ public:
             auto* toggleSecond=new QPushButton;
             body->addWidget(toggleSecond);
             editInputs=localDialog;toggleInput=toggleSecond;
-            auto* note=new QLabel(tr("Transmit starts at the next interval. The controls here trim each outgoing signal."));
+            auto* note=new QLabel(tr("Music starts at the next interval. The mic below each gear selects low-delay voice mode."));
             note->setWordWrap(true);body->addWidget(note);
 
             for(int i=0;i<2;++i){
@@ -2158,6 +2287,7 @@ private:
         if (client) delete client;
         client = new RoomClient;
         client->bus = receive;
+        client->video=video;
         client->setParent(this);
         ended = false;
         retry->hide();
@@ -2167,6 +2297,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
+            if(videoButton){videoButton->setText(tr("Video"));videoButton->setEnabled(true);}
             setProperty("loopRoomActive",true);
             if (directoryPause) directoryPause(true);
             roomLog.close();logStart=QDateTime::currentDateTime();
@@ -2225,6 +2356,7 @@ private:
             for (const auto& ch : user.getChannels()) {
                 if (ch.isActive()) channels[ch.getIndex()] = ch.getName().left(80);
                 else {
+                    if(video && ch.getIndex()==1)video->removePlayer(user.getFullName());
                     channels.remove(ch.getIndex());
                     if(receive) receive->forget(channelKey(user.getFullName(),ch.getIndex()));
                 }
@@ -2242,6 +2374,8 @@ private:
             if (!Service::isBotName(u.getName())) logLine(tr("%1 left").arg(u.getName()));
             if(receive) for(int index:musicians.value(u.getFullName()).keys())
                 receive->forget(channelKey(u.getFullName(),index));
+            client->forgetUser(u.getFullName());
+            if(video)video->removePlayer(u.getFullName());
             musicians.remove(u.getFullName());
             redraw();
         });

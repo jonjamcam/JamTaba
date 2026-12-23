@@ -34,7 +34,7 @@ private:
     double newPeriod=0;
     std::deque<Part> pending;
     std::atomic<bool> finalizeOpen{false};
-    void encode(unsigned token,int rate,qint64 origin,double period) {
+    void encode(unsigned token,int rate,qint64 origin,double period,bool voice) {
         std::unique_ptr<vorbis::Encoder> encoder;
         qint64 interval=0,expected=-1;
         bool first=true;
@@ -49,7 +49,8 @@ private:
                 while(i<block.count && active.load()==token) {
                     const auto now=block.time+i;
                     if(!encoder) {
-                        interval=qMax<qint64>(1,qint64(std::ceil((now-origin-.5)/period)));
+                        interval=qint64(std::ceil((now-origin-.5)/period));
+                        if(!voice)interval=qMax<qint64>(1,interval);
                         auto start=origin+qRound64(interval*period);
                         {
                             std::lock_guard<std::mutex> guard(mutex);
@@ -59,6 +60,8 @@ private:
                                 start=origin+qRound64(interval*period);
                             }
                         }
+                        // Voice starts with the first available host sample, including mid-interval.
+                        if(voice && start>now){ --interval; start=now; }
                         if(start>=block.time+block.count) break;
                         i=int(start-block.time);
                         encoder.reset(new vorbis::Encoder(2,rate,nextQuality.load()));
@@ -126,7 +129,7 @@ public:
         changeAt=at;newPeriod=period;
     }
     void setQuality(float value) { nextQuality.store(value); }
-    bool begin(int rate,float quality,qint64 origin,double period) {
+    bool begin(int rate,float quality,qint64 origin,double period,bool voice=false) {
         stop();
         if(rate<8000 || rate>192000 || !(period>=1)) return false;
         setQuality(quality);
@@ -135,7 +138,7 @@ public:
         active=serial;
         try {
             worker=std::thread([=]{
-                try {encode(serial,rate,origin,period);}
+                try {encode(serial,rate,origin,period,voice);}
                 catch(...) {failed=true;}
             });
         } catch(...) {active=0;return false;}

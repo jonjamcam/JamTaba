@@ -1,6 +1,9 @@
 #pragma once
 #include "Vst3Transmit.h"
+#include "Vst3Voice.h"
+#include "audio/vorbis/Vorbis.h"
 #include <QThreadPool>
+#include <QRunnable>
 #include <QFile>
 #include <QStringList>
 #include <QByteArray>
@@ -132,20 +135,31 @@ private:
     size_t allocated=0;
     // One decoder worker publishes complete intervals in receive order.
     // Never enter a new clip in its middle or mix two intervals on one strip.
-    void publish(Clip& clip, unsigned gen) {
+    void publish(Clip& clip, unsigned gen, bool voice=false) {
         std::lock_guard<std::mutex> lock(gate);
         if(epoch.load()!=gen || anchor<0 || strips[clip.id].version.load()!=clip.version)return;
         const auto now=clock.load()-delay.load();
-        auto k=intervalAt(qMax(now,clip.start));
-        if(boundary(k)<qMax(now,clip.start))++k;
-        for(const auto& prior:clips){
-            if(prior.id!=clip.id || prior.version!=clip.version || prior.pcm.empty())continue;
-            if(prior.start>=boundary(k))k=intervalAt(prior.start)+1;
+        if(voice){
+            // Small jitter buffer independent of the musical interval.
+            clip.start=now+rate/16;
+            qint64 tail=now;
+            for(const auto& prior:clips)
+                if(prior.id==clip.id && prior.version==clip.version && !prior.pcm.empty())
+                    tail=qMax(tail,prior.start+qint64(prior.pcm.size()));
+            if(tail>now+rate/2)return;
+            if(tail>now)clip.start=tail;
+        }else{
+            auto k=intervalAt(qMax(now,clip.start));
+            if(boundary(k)<qMax(now,clip.start))++k;
+            for(const auto& prior:clips){
+                if(prior.id!=clip.id || prior.version!=clip.version || prior.pcm.empty())continue;
+                if(prior.start>=boundary(k))k=intervalAt(prior.start)+1;
+            }
+            clip.start=boundary(k);
+            const auto span=boundary(k+1)-clip.start;
+            if(span<=0)return;
+            if(qint64(clip.pcm.size())>span)clip.pcm.resize(size_t(span));
         }
-        clip.start=boundary(k);
-        const auto span=boundary(k+1)-clip.start;
-        if(span<=0)return;
-        if(qint64(clip.pcm.size())>span)clip.pcm.resize(size_t(span));
         strips[clip.id].encodedChannels=clip.channels;
         for(auto& old:clips) {
             if(!old.pcm.empty() && old.start+qint64(old.pcm.size())>now &&
@@ -160,7 +174,8 @@ private:
     std::atomic<qint64> clock{0};
     std::atomic<unsigned> epoch{0};
     std::atomic<int> queued{0};
-    QThreadPool pool;
+    QThreadPool pool,voicePool;
+    std::atomic<int> voiceJobs{0};
     std::atomic<bool> provisional{false};
     qint64 anchor = -1, length = 0;
     double exactLength=0;
@@ -266,7 +281,7 @@ public:
             ch.encoder.capture(l,r,n,now,0,level*qMin(1.f,1.f-pan),level*qMin(1.f,1.f+pan));
         }
     }
-    bool arm(double ms,float quality,unsigned mask) {
+    bool arm(double ms,float quality,unsigned mask,unsigned voices=0) {
         stopLocal();
         if(!mask || ms<100 || ms>maxIntervalMs)return false;
         if(split<0){
@@ -275,27 +290,25 @@ public:
                 provisional=false;
             }else if(schedule(ms)<0)return false;
         }
-        const auto d=delay.load();
-        const bool changed=split>=0 && clock.load()-d>=edge;
-        const auto origin=(changed?edge:boundary(0))+d;
         for(int i=0;i<2;++i)if(mask&(1u<<i)){
-            auto& tx=local[i].encoder;
-            if(!tx.begin(rate,quality,origin,changed?newLength:exactLength)){stopLocal();return false;}
-            if(split>=0 && !changed)tx.plan(edge+d,newLength);
+            if(!startInput(i,quality,(voices&(1u<<i))!=0)){
+                stopLocal();
+                return false;
+            }
         }
         sending=mask;
         return true;
-
-
-
-
-
-
-
-
-
-
-
+    }
+    bool startInput(int i,float quality,bool voice){
+        if(anchor<0 || !length)return false;
+        const auto d=delay.load();
+        const bool changed=split>=0 && clock.load()-d>=edge;
+        const auto origin=(changed?edge:boundary(0))+d;
+        auto& tx=local[i].encoder;
+        if(!tx.begin(rate,voice?vorbis::EncoderQualityLow:quality,origin,
+                     changed?newLength:exactLength,voice))return false;
+        if(split>=0 && !changed)tx.plan(edge+d,newLength);
+        return true;
     }
     std::atomic<int> volume{100}, peakL{0}, peakR{0};
     std::atomic<bool> muted{false};
@@ -322,8 +335,8 @@ public:
         return grid.bpm>0 && grid.bpi>0 && grid.last>grid.now && grid.first<=grid.now;
     }
     unsigned generation() const { return epoch.load(); }
-    Receive(){pool.setMaxThreadCount(1);}
-    ~Receive(){++epoch;pool.clear();pool.waitForDone();}
+    Receive(){pool.setMaxThreadCount(1);voicePool.setMaxThreadCount(1);}
+    ~Receive(){++epoch;pool.clear();pool.waitForDone();voicePool.waitForDone();}
     int lookup(const QString& key) const { return ids.value(key,-1); }
     int player(const QString& key) {
         if(ids.contains(key)) return ids.value(key);
@@ -412,6 +425,19 @@ public:
         // Snap streams arriving in the same interval to one playback boundary.
         const auto index=qRound64((now-anchor)/exactLength);
         return boundary(index+lead);
+    }
+    void submitVoice(std::shared_ptr<VoiceStream> stream,QByteArray bytes,int id,unsigned version,unsigned gen){
+        if(id<0 || id>=64 || !stream || bytes.isEmpty() || bytes.size()>65536 || voiceJobs.load()>=128)return;
+        ++voiceJobs;
+        voicePool.start(QRunnable::create([this,stream,bytes,id,version,gen]{
+            if(gen==epoch.load() && strips[id].version.load()==version){
+                Clip clip;
+                clip.id=id; clip.version=version;
+                clip.channels=stream->push(bytes,rate,clip.pcm);
+                if(clip.channels && !clip.pcm.empty())publish(clip,gen,true);
+            }
+            --voiceJobs;
+        }));
     }
     void submit(const QByteArray& bytes,qint64 when,int id=0) {
         if (id<0 || id>=64 || when<0 || queued.load()>=32 || !bytes.startsWith("OggS")) return;

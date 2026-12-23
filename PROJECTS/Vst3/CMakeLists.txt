@@ -17,6 +17,10 @@ target_include_directories(JamTabaRevival PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}
 set(LEGACY_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/static/win64-msvc")
 target_link_directories(JamTabaRevival PRIVATE "${LEGACY_LIBS}")
 target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent Qt5::Multimedia Qt5::MultimediaWidgets sdk minimp3 vorbisfile vorbis ogg x264 avcodec avutil avformat swscale swresample stackwalker miniupnpc bcrypt winmm ole32 ws2_32 Advapi32 User32 IPHlpApi Secur32 Mfplat mfuuid D3D9 Mf Dxva2 Mfreadwrite evr Wtsapi32 wmcodecdspuuid)
+# The final VST3 target owns static plugin imports, not the qmake archive.
+if(WIN32 AND TARGET Qt5::DSServicePlugin)
+    qt5_import_plugins(JamTabaRevival INCLUDE Qt5::DSServicePlugin)
+endif()
 target_link_options(JamTabaRevival PRIVATE "/NODEFAULTLIB:libcmt")
 
 # Preserve release settings and emit symbols outside the installable bundle.
