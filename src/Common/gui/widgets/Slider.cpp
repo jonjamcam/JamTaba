@@ -101,8 +101,15 @@ bool AudioSlider::isPaintingRmsOnly()
     return paintingRMS && !paintingPeaks;
 }
 
+void AudioSlider::latchPeak(float peak)
+{
+    if (peakIndicator && peak >= 1.f && !peakIndicator->isChecked())
+        peakIndicator->setChecked(true);
+}
+
 void AudioSlider::setPeak(float peak, float rms)
 {
+    latchPeak(peak);
     auto maxLinearValue = Utils::linearGainToPower(getMaxLinearValue());
 
     peak = limitFloatValue(peak, 0.0f, maxLinearValue);
@@ -123,6 +130,35 @@ void AudioSlider::setPeak(float peak, float rms)
 }
 
 
+void AudioSlider::sliderChange(SliderChange change)
+{
+    QSlider::sliderChange(change);
+    if (change == SliderOrientationChange)
+        updateIndicatorOrientation();
+}
+
+void AudioSlider::updateIndicatorOrientation()
+{
+    const bool horizontal = orientation() == Qt::Horizontal;
+    if (peakIndicator)
+        peakIndicator->setFixedSize(horizontal ? QSize(10, 18) : QSize(18, 10));
+    // The fader is item zero. The light follows it to the right or above.
+    if (faderLayout)
+        faderLayout->setDirection(horizontal ? QBoxLayout::LeftToRight : QBoxLayout::BottomToTop);
+}
+
+QBoxLayout* AudioSlider::createFaderLayout(const QString& name)
+{
+    if (faderLayout) return faderLayout.data();
+    faderLayout = new QBoxLayout(QBoxLayout::LeftToRight);
+    faderLayout->setContentsMargins(0, 0, 0, 0);
+    faderLayout->setSpacing(3);
+    faderLayout->addWidget(this, 1);
+    faderLayout->addWidget(createPeakIndicator(name), 0, Qt::AlignCenter);
+    updateIndicatorOrientation();
+    return faderLayout.data();
+}
+
 QPushButton* AudioSlider::createPeakIndicator(const QString& name)
 {
     if (peakIndicator) return peakIndicator.data();
@@ -131,7 +167,7 @@ QPushButton* AudioSlider::createPeakIndicator(const QString& name)
     light->setObjectName("faderPeakIndicator");
     light->setAccessibleName(tr("%1 peak indicator").arg(name));
     light->setToolTip(tr("%1 - red at 0 dBFS. Click to clear.").arg(name));
-    light->setFixedSize(18, 10);
+    updateIndicatorOrientation();
     light->setFocusPolicy(Qt::NoFocus);
     light->setCheckable(true);
     light->setStyleSheet("QPushButton#faderPeakIndicator { background:rgba(0,0,0,90);"
@@ -143,8 +179,7 @@ QPushButton* AudioSlider::createPeakIndicator(const QString& name)
 
 void AudioSlider::setPeak(float leftPeak, float rightPeak, float leftRms, float rightRms)
 {
-    if (peakIndicator && (leftPeak >= 1.f || rightPeak >= 1.f) && !peakIndicator->isChecked())
-        peakIndicator->setChecked(true);
+    latchPeak(qMax(leftPeak, rightPeak));
 
     auto maxLinearValue = Utils::linearGainToPower(getMaxLinearValue());
 

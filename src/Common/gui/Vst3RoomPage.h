@@ -798,13 +798,6 @@ class RoomPage final : public QWidget {
             fader->addAction(reset);
             connect(reset,&QAction::triggered,fader,[fader]{fader->setValue(fader->property("neutralValue").toInt());});
         }
-        auto* clip=new QPushButton;
-        clip->setAccessibleName(tr("Clear peak"));
-        clip->setFixedSize(18,6);clip->hide();
-        clip->setToolTip(tr("Peak reached 0 dBFS. Click to clear."));
-        clip->setCheckable(true);
-        buttons->addWidget(clip,0,Qt::AlignHCenter);
-        connect(clip,&QPushButton::clicked,panel,[clip]{clip->setChecked(false);clip->hide();});
         auto* mute=new QPushButton("M");
         auto* solo=new QPushButton("S");
         mute->setObjectName("muteButton");solo->setObjectName("soloButton");
@@ -889,7 +882,8 @@ class RoomPage final : public QWidget {
             client->setChannelReceiveStatus(owner,quint8(number),on);
         });
 
-        row->addWidget(gain,1);row->addLayout(buttons);
+        row->addLayout(gain->createFaderLayout(tr("Channel")), 1);
+        row->addLayout(buttons);
         column->addLayout(row,1);
         auto* channelTitle=new QLabel;
         channelTitle->setFixedHeight(3);
@@ -900,7 +894,7 @@ class RoomPage final : public QWidget {
         connect(mute,&QPushButton::toggled,panel,[t,saveMix](bool v){t->mute=v;saveMix();});
         connect(solo,&QPushButton::toggled,panel,[t](bool v){t->solo=v;});
         auto* timer=new QTimer(panel);
-        connect(timer,&QTimer::timeout,panel,[gain,t,clip,channelTitle,channel,pan]{
+        connect(timer,&QTimer::timeout,panel,[gain,t,channelTitle,channel,pan]{
             const int channels=t->encodedChannels.load();
             if(channelTitle->property("audioChannels").toInt()!=channels){
                 channelTitle->setProperty("audioChannels",channels);
@@ -915,10 +909,6 @@ class RoomPage final : public QWidget {
             if(channelTitle->property("signal").toBool()!=lit){
                 channelTitle->setProperty("signal",lit);
                 channelTitle->setStyleSheet(lit?"border-bottom:2px solid #24bc8e;":"");
-            }
-            if(peak>=1000 && !clip->isChecked()){
-                clip->setChecked(true);clip->show();
-                clip->setStyleSheet("QPushButton:checked {background:#c13537;color:white;}");
             }
         });
         timer->start(50);
@@ -1442,8 +1432,7 @@ public:
             slider->setValue(position(receive->volume.load()));
             slider->setToolTip(tr("Room volume"));
             resettable(slider,100);
-            mix->addWidget(slider,2);
-            mix->addWidget(slider->createPeakIndicator(tr("Room")));
+            mix->addLayout(slider->createFaderLayout(tr("Room")), 2);
             auto* mute=new QPushButton("M",this);
             mute->setObjectName("muteButton");
             mute->setToolTip(tr("Mute room"));
@@ -1492,7 +1481,7 @@ public:
             clickLevel->setValue(position(receive->clickVolume.load()));
             clickLevel->setToolTip(tr("Metronome volume"));
             resettable(clickLevel,100);
-            clickRow->addWidget(clickLevel,1);
+            clickRow->addLayout(clickLevel->createFaderLayout(tr("Metronome")), 1);
             auto* clickMute=new QPushButton("M");
             auto* clickSolo=new QPushButton("S");
             clickMute->setToolTip(tr("Mute metronome"));

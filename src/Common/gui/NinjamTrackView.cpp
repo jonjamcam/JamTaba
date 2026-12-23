@@ -366,7 +366,7 @@ void NinjamTrackView::setupVerticalLayout()
     mainLayout->removeItem(secondaryChildsLayout);
     mainLayout->removeWidget(chunksDisplay);
     mainLayout->removeItem(panWidgetsLayout);
-    mainLayout->removeWidget(levelSlider);
+    mainLayout->removeItem(levelLayout);
     mainLayout->removeWidget(instrumentsButton);
 
     // reset collumn stretch
@@ -378,7 +378,7 @@ void NinjamTrackView::setupVerticalLayout()
 
     mainLayout->addWidget(instrumentsButton, 0, 0, 1, columnCount, Qt::AlignCenter);
     mainLayout->addLayout(panWidgetsLayout, 1, 0, 1, columnCount);
-    mainLayout->addWidget(levelSlider, 2, 0);
+    mainLayout->addLayout(levelLayout, 2, 0);
     mainLayout->addLayout(secondaryChildsLayout, 2, 1, 1, columnCount - 1, Qt::AlignBottom);
     mainLayout->addWidget(chunksDisplay, 3, 0, 1, columnCount); // append chunks display in bottom
 
@@ -393,7 +393,7 @@ void NinjamTrackView::setupHorizontalLayout()
 {
     setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
 
-    mainLayout->removeWidget(levelSlider);
+    mainLayout->removeItem(levelLayout);
     mainLayout->removeItem(panWidgetsLayout);
     mainLayout->removeItem(secondaryChildsLayout);
     mainLayout->removeWidget(chunksDisplay);
@@ -403,7 +403,7 @@ void NinjamTrackView::setupHorizontalLayout()
 
     mainLayout->addWidget(instrumentsButton, 0, 0, rowCount, 1, Qt::AlignCenter);
     mainLayout->addLayout(panWidgetsLayout, 0, 1, 1, 1);
-    mainLayout->addWidget(levelSlider, 0, 2);
+    mainLayout->addLayout(levelLayout, 0, 2);
     mainLayout->addWidget(chunksDisplay, 1, 1, rowCount-1, 1);
     mainLayout->addLayout(secondaryChildsLayout, 1, 2, rowCount-1, 1, Qt::AlignRight | Qt::AlignBottom);
 

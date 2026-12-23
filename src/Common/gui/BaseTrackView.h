@@ -97,6 +97,7 @@ protected:
 
     // level slider
     AudioSlider *levelSlider;
+    QBoxLayout *levelLayout;
 
     // pan slider
     PanSlider *panSlider;

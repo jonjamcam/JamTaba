@@ -68,3 +68,12 @@ These changes are source-only pending the next authorized build.
   a preset. Clearing the name or choosing an icon restores the icon name.
 - Drive each input and subchannel separately to 0 dBFS. Check that the
   corresponding peak indicator turns red and clears when clicked.
+
+## Shared VST3 and standalone peak indicators (source only)
+
+For the next authorized builds, check both products. Horizontal faders should
+have a vertical 10 × 18 light to the right. Vertical faders should have a
+horizontal 18 × 10 light centered above the meter. Check local inputs in
+compact and expanded views, remote channels when changing layout, and the
+Master, Room and metronome controls. Drive one channel to 0 dBFS, lower it,
+and click the latched red light. Other indicators should retain their state.

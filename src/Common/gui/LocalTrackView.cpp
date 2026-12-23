@@ -217,7 +217,7 @@ QSize LocalTrackView::sizeHint() const
 
 void LocalTrackView::setupMetersLayout()
 {
-    mainLayout->addWidget(levelSlider, 1, 0); // put the levelSlider in the original place
+    mainLayout->addLayout(levelLayout, 1, 0);
 }
 
 void LocalTrackView::setPeakMetersOnlyMode(bool peakMetersOnly)
@@ -231,8 +231,9 @@ void LocalTrackView::setPeakMetersOnlyMode(bool peakMetersOnly)
 
         gui::setLayoutItemsVisibility(panWidgetsLayout, !this->peakMetersOnly);
 
-        if (peakMetersOnly) { // add the peak meters directly in main layout, so these meters are horizontally centered
-            mainLayout->addWidget(levelSlider, 0, 0, mainLayout->rowCount(), mainLayout->columnCount());
+        mainLayout->removeItem(levelLayout);
+        if (peakMetersOnly) {
+            mainLayout->addLayout(levelLayout, 0, 0, mainLayout->rowCount(), mainLayout->columnCount());
         }
         else { // put the meter in the original layout
             setupMetersLayout();
@@ -253,8 +254,6 @@ void LocalTrackView::setPeakMetersOnlyMode(bool peakMetersOnly)
 
         soloButton->setVisible(!peakMetersOnly);
         muteButton->setVisible(!peakMetersOnly);
-        Qt::Alignment alignment = peakMetersOnly ? Qt::AlignRight : Qt::AlignHCenter;
-        levelSlider->parentWidget()->layout()->setAlignment(levelSlider, alignment);
 
         updateGeometry();
 

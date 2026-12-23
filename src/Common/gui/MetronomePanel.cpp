@@ -10,6 +10,9 @@ MetronomePanel::MetronomePanel(QWidget *parent) :
     ui->setupUi(this);
 
     ui->levelSlider->setOrientation(Qt::Horizontal);
+    const int position = ui->verticalLayout->indexOf(ui->levelSlider);
+    ui->verticalLayout->removeWidget(ui->levelSlider);
+    ui->verticalLayout->insertLayout(position, ui->levelSlider->createFaderLayout(tr("Metronome")));
 
     setupSignals();
 }

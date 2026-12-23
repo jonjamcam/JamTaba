@@ -137,7 +137,8 @@ void BaseTrackView::createLayoutStructure()
     secondaryChildsLayout->addWidget(boostSpinBox, 0, Qt::AlignCenter);
 
     mainLayout->addLayout(panWidgetsLayout, 0, 0, 1, 2);
-    mainLayout->addWidget(levelSlider, 1, 0);
+    levelLayout = levelSlider->createFaderLayout(tr("Channel"));
+    mainLayout->addLayout(levelLayout, 1, 0);
     mainLayout->addLayout(secondaryChildsLayout, 1, 1, 1, 1, Qt::AlignBottom);
 
     translateUI();

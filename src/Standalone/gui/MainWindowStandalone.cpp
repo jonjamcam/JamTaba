@@ -43,11 +43,7 @@ void MainWindowStandalone::initialize()
     setWindowTitle(tr("JamTaba Revival 65 (%1 bits)").arg(QSysInfo::WordSize));
     ui.masterControlsLayout->removeWidget(ui.masterFader);
     ui.masterControlsLayout->setSpacing(2);
-    auto* masterRow = new QHBoxLayout;
-    masterRow->setSpacing(3);
-    masterRow->addWidget(ui.masterFader, 1);
-    masterRow->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
-    ui.masterControlsLayout->addLayout(masterRow);
+    ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
     standalone::installDirectory(this, ui.menuPreferences, ui.actionRemember, controller->getLoginService());
     restoreCachedPublicRooms();
 
@@ -391,8 +387,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     gain->setFixedHeight(20);
     gain->setRange(0, 126);
     gain->setToolTip(tr("Room volume (received musicians only)"));
-    roomRow->addWidget(gain, 1);
-    roomRow->addWidget(gain->createPeakIndicator(tr("Room")));
+    roomRow->addLayout(gain->createFaderLayout(tr("Room")), 1);
     auto* mute = new QPushButton(tr("M"), strip);
     mute->setFixedSize(20, 20);
     mute->setObjectName("muteButton");

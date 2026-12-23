@@ -1692,8 +1692,10 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             bus->local[index].source=source;
         });
     }
-    if(auto* meter=group->findChild<AudioSlider*>("levelSlider"))
-            stack->addWidget(meter->createPeakIndicator(second?tr("Input 2"):tr("Input 1")),0,Qt::AlignRight);
+    if (auto* light = group->findChild<QPushButton*>("faderPeakIndicator")) {
+        light->setAccessibleName(second ? tr("Input 2 peak indicator") : tr("Input 1 peak indicator"));
+        light->setEnabled(true);
+    }
         // Keep the bound channel name separate from uncommitted keystrokes.
     field->setParent(group);
     field->hide();
@@ -2026,11 +2028,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     buttonCollapseBottomArea->setEnabled(true);
     buttonCollapseBottomArea->show();
     ui.masterControlsLayout->removeWidget(ui.masterFader);
-    auto* masterRow = new QHBoxLayout;
-    masterRow->setSpacing(3);
-    masterRow->addWidget(ui.masterFader, 1);
-    masterRow->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
-    ui.masterControlsLayout->addLayout(masterRow);
+    ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
     auto setMasterExpanded = [this](bool expanded) {
         setProperty("vst3MasterHidden", !expanded);
         ui.masterTitleLabel->setVisible(expanded);

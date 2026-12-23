@@ -4,7 +4,6 @@
 #include "FxPanel.h"
 #include "FxPanelItem.h"
 #include "gui/widgets/BoostSpinBox.h"
-#include "gui/widgets/Slider.h"
 #include "gui/IconFactory.h"
 #include "log/Logging.h"
 
@@ -48,7 +47,6 @@ LocalTrackViewStandalone::LocalTrackViewStandalone(controller::MainControllerSta
     midiPeakMeter->setAccessibleDescription("This is the midi activity meter");
     secondaryChildsLayout->insertWidget(0, midiPeakMeter, 1, Qt::AlignHCenter);
     secondaryChildsLayout->insertSpacerItem(1, new QSpacerItem(1, 6, QSizePolicy::Maximum, QSizePolicy::MinimumExpanding));
-    secondaryChildsLayout->insertWidget(0, levelSlider->createPeakIndicator(tr("Input")), 0, Qt::AlignHCenter);
 
     inputSelectionButton->installEventFilter(this);
 

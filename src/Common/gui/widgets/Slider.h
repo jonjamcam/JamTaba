@@ -2,6 +2,7 @@
 #define _JTBA_SLIDER_
 
 #include <QSlider>
+#include <QBoxLayout>
 #include <QPointer>
 #include <QPushButton>
 
@@ -21,7 +22,7 @@ class AudioSlider : public QSlider
 
 public:
     explicit AudioSlider(QWidget *parent = nullptr);
-    QPushButton* createPeakIndicator(const QString& name);
+    QBoxLayout* createFaderLayout(const QString& name);
 
     void setMeterDecayTime(quint32 decayTimeInMiliseconds);
 
@@ -63,6 +64,7 @@ public slots:
     void setStereo(bool stereo);
 
 protected:
+    void sliderChange(SliderChange change) override;
     void paintEvent(QPaintEvent *ev) override;
     void mouseDoubleClickEvent(QMouseEvent *ev) override;
     void resizeEvent(QResizeEvent *ev) override;
@@ -72,7 +74,11 @@ private slots:
     void updateToolTipValue();
 
 private:
+    QPushButton* createPeakIndicator(const QString& name);
     QPointer<QPushButton> peakIndicator;
+    QPointer<QBoxLayout> faderLayout;
+    void updateIndicatorOrientation();
+    void latchPeak(float peak);
     void drawMarker(QPainter &painter);
     qreal getMarkerPosition() const;
 
