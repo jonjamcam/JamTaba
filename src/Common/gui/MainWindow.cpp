@@ -1777,6 +1777,8 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         connect(menu,&QMenu::aboutToShow,menu,[this,state,toggle,edit,roomPage]{
             toggle->setText(state->isChecked()?tr("Remove channel 2"):tr("Add channel"));
             auto* page=roomPage();
+            // Preview setup disables all actions after constructing both strip menus.
+            toggle->setEnabled(!page || (page->toggleInput && page->toggleInput->isEnabled()));
             edit->setEnabled(!page || page->editInputs);
         });
         connect(toggle,&QAction::triggered,this,[roomPage,state,lobbySave]{
