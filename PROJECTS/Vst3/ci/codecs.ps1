@@ -14,7 +14,7 @@ try {
     git -C ports checkout FETCH_HEAD -- scripts bootstrap-vcpkg.bat ports
     git -C ports checkout HEAD -- ports/ffmpeg ports/x264 ports/libogg ports/libvorbis ports/miniupnpc
     # Avoid retired MSYS2 archive URLs in the historic vcpkg scripts.
-    C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --needed --noconfirm make diffutils perl autoconf automake libtool pkgconf'
+    C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --needed --noconfirm make diffutils perl autoconf automake libtool pkgconf mingw-w64-x86_64-pkgconf'
     @'
 function(vcpkg_acquire_msys out_msys_root)
     set("${out_msys_root}" "C:/msys64" PARENT_SCOPE)
