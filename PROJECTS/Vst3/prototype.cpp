@@ -100,7 +100,7 @@ public:
         editorHandle = createOriginalWindowPreview(static_cast<HWND>(parent), rect.getWidth(), rect.getHeight());
         if (editorHandle) return CPluginView::attached(parent,type);
         wchar_t status[256];
-        std::swprintf(status,256,L"V1.2 Build 63: %d Hz | block %d / %d\n%ls\nPrevious blocks: original %u / fallback %u", observedRate.load(), observedBlock.load(), observedCapacity.load(), originalBlocks.load()?L"Original controller processed audio":L"Awaiting original audio",originalBlocks.load(),fallbackBlocks.load());
+        std::swprintf(status,256,L"V1.2 Build 64: %d Hz | block %d / %d\n%ls\nPrevious blocks: original %u / fallback %u", observedRate.load(), observedBlock.load(), observedCapacity.load(), originalBlocks.load()?L"Original controller processed audio":L"Awaiting original audio",originalBlocks.load(),fallbackBlocks.load());
         qtWidget = createQtEditorProbe(static_cast<HWND>(parent),status);
         if (qtWidget) return CPluginView::attached(parent,type);
         child = CreateWindowExW(0,L"STATIC",status,WS_CHILD|WS_VISIBLE|SS_CENTER,0,0,420,100,static_cast<HWND>(parent),nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -344,9 +344,9 @@ public:
 std::mutex Prototype::lifecycle;
 Prototype* Prototype::owner = nullptr;
 }
-BEGIN_FACTORY_DEF("JamTaba Revival", "https://github.com/jonjamcam/JamTaba/tree/revival-build-63", "")
+BEGIN_FACTORY_DEF("JamTaba Revival", "https://github.com/jonjamcam/JamTaba/tree/revival-build-64", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-"JamTaba Revival V1.2 Build 63", Vst::kDistributable, "Fx", "1.2.63.0", kVstVersionString, Prototype::create)
+"JamTaba Revival V1.2 Build 64", Vst::kDistributable, "Fx", "1.2.64.0", kVstVersionString, Prototype::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-"JamTaba Revival Controller", 0, "", "1.2.63.0", kVstVersionString, PrototypeController::create)
+"JamTaba Revival Controller", 0, "", "1.2.64.0", kVstVersionString, PrototypeController::create)
 END_FACTORY

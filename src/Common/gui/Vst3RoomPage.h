@@ -734,14 +734,20 @@ class RoomPage final : public QWidget {
         }
         column->addLayout(title);
         strips->addWidget(panel);
+        const bool newlyArrived=receive && receive->lookup(key)<0;
         const int id=receive?receive->player(key):-1;
         if(id<0) return;
         auto* t=&receive->strips[id];
         // Keep network identifiers out of saved JSON. Never restore solo or transmit.
         const auto digest=QCryptographicHash::hash((roomKey+QChar(31)+key).toUtf8(),QCryptographicHash::Sha256);
         const auto mixId=QString::fromLatin1(digest.toHex());
-        const auto saved=prefs.value("mixers").toMap().value(mixId).toMap();
-        if(!saved.isEmpty()){
+        auto saved=prefs.value("mixers").toMap().value(mixId).toMap();
+        if(newlyArrived){
+            const auto memory=property("vst3Remember").toMap();
+            for(const auto& option:saved.keys())
+                if(!memory.value(option,true).toBool())saved.remove(option);
+        }
+        if(newlyArrived && !saved.isEmpty()){
             t->gain=qBound(0,saved.value("volume",100).toInt(),129);
             t->pan=qBound(-100,saved.value("pan",0).toInt(),100);
             t->trimDb=qBound(-12,saved.value("trim",0).toInt(),12);
@@ -1033,6 +1039,7 @@ private:
         ended = true;
         if (directoryPause) directoryPause(false);
         endTx(false);
+        setProperty("loopRoomActive",false);
         joined = false;
         roomLog.close();
         clearVote(false);clearVote(true);
@@ -1187,7 +1194,7 @@ public:
         });
         layout->addLayout(top);
         auto* infoRow=new QHBoxLayout;
-        infoRow->addWidget(new QLabel(host.toHtmlEscaped()+":"+QString::number(port)+tr("    |    VST3 Build 63")));
+        infoRow->addWidget(new QLabel(host.toHtmlEscaped()+":"+QString::number(port)+tr("    |    VST3 Build 64")));
         infoRow->addWidget(count,1);
         infoRow->addWidget(txLevel);
         infoRow->addWidget(traffic);
@@ -1584,6 +1591,7 @@ public:
             controls->addLayout(outputRow);
             auto* sounds=new QHBoxLayout;
             auto* kitBox=new QComboBox;
+            kitBox->setObjectName("roomClickKit");
             kitBox->addItem(tr("Revival"),QString());
             for(QString k:QStringList{"Default","Clave","Ninjam","TicToc","Snap"}) kitBox->addItem(k,k);
             auto applyKit=[this,kitBox](int i){
@@ -1599,6 +1607,7 @@ public:
             if(kitBox->currentIndex()>0) applyKit(kitBox->currentIndex());
             connect(kitBox,QOverload<int>::of(&QComboBox::currentIndexChanged),this,applyKit);
             auto* firstGain=new QSpinBox;
+            firstGain->setObjectName("roomFirstLevel");
             firstGain->setRange(0,200);firstGain->setSuffix("%");
             firstGain->setValue(prefs.value("firstLevel",100).toInt());
             receive->firstLevel=firstGain->value();
@@ -2168,6 +2177,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
+            setProperty("loopRoomActive",true);
             if (directoryPause) directoryPause(true);
             roomLog.close();logStart=QDateTime::currentDateTime();
             syncTransmit();

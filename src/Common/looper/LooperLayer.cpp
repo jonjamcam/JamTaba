@@ -185,7 +185,8 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
 
 void LooperLayer::append(const SamplesBuffer &samples, uint samplesToAppend, uint startPosition)
 {
-    int toAppend = qMin(static_cast<uint>(leftChannel.capacity() - startPosition), samplesToAppend);
+    if (startPosition >= leftChannel.size() || startPosition >= rightChannel.size()) return;
+    const uint toAppend = qMin(uint(qMin(leftChannel.size(), rightChannel.size()) - startPosition), samplesToAppend);
 
     if (!toAppend) {
         qCritical() << "toAppend:" << toAppend;
@@ -198,7 +199,7 @@ void LooperLayer::append(const SamplesBuffer &samples, uint samplesToAppend, uin
     std::memcpy(&(leftChannel[0]) + startPosition, samples.getSamplesArray(0), sizeInBytes);
     std::memcpy(&(rightChannel[0]) + startPosition, samples.getSamplesArray(secondChannelIndex), sizeInBytes);
 
-    availableSamples += toAppend;
+    availableSamples = qMax(availableSamples, startPosition + toAppend);
 
     //Q_ASSERT(availableSamples <= leftChannel.capacity());
 
@@ -252,10 +253,10 @@ std::vector<float> LooperLayer::getSamplesPeaks(uint samplesPerPeak)
 
 void LooperLayer::resize(quint32 samplesPerCycle)
 {
-    if (samplesPerCycle > leftChannel.capacity())
+    if (samplesPerCycle > leftChannel.size())
         leftChannel.resize(samplesPerCycle);
 
-    if (samplesPerCycle > rightChannel.capacity())
+    if (samplesPerCycle > rightChannel.size())
         rightChannel.resize(samplesPerCycle);
 
     if (availableSamples && samplesPerCycle > availableSamples) { // need copy samples?

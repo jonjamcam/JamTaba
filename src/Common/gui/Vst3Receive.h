@@ -304,6 +304,23 @@ public:
         if (anchor<0 || now<boundary(0)) return -1;
         return int(1000*(now-boundary(intervalAt(now)))/exactLength);
     }
+    // Non-blocking snapshot of the same sample grid used by the room click.
+    struct LoopGrid {
+        qint64 now=0, first=0, last=0;
+        int bpm=0, bpi=0;
+        unsigned generation=0;
+    };
+    bool loopGrid(LoopGrid& grid, int offset=0) {
+        std::unique_lock<std::mutex> guard(gate,std::try_to_lock);
+        if(!guard || anchor<0 || length<=0 || follow.load()==Waiting)return false;
+        grid.now=clock.load()-delay.load()+offset;
+        if(grid.now<boundary(0) && follow.load()!=Locked)return false;
+        const auto k=intervalAt(grid.now);
+        grid.first=boundary(k); grid.last=boundary(k+1);
+        grid.bpm=gridTempo(k); grid.bpi=gridBeats(k);
+        grid.generation=epoch.load();
+        return grid.bpm>0 && grid.bpi>0 && grid.last>grid.now && grid.first<=grid.now;
+    }
     unsigned generation() const { return epoch.load(); }
     Receive(){pool.setMaxThreadCount(1);}
     ~Receive(){++epoch;pool.clear();pool.waitForDone();}

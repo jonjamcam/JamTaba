@@ -50,6 +50,7 @@ Looper::Looper(Looper::Mode initialMode, quint8 maxLayers) :
 
 void Looper::waitToStopInNextInterval()
 {
+    auto hostLock = guardHost();
     if (isPlaying()) {
         waitingToStop = true;
     }
@@ -57,6 +58,7 @@ void Looper::waitToStopInNextInterval()
 
 void Looper::nextMuteState(quint8 layer) // called when 'mute button' is clicked
 {
+    auto hostLock = guardHost();
     bool canMute = layer < maxLayers && mode == Looper::AllLayers;
     if (canMute) {
         const LooperLayer::MuteState currentState = layers[layer]->getMuteState();
@@ -84,11 +86,13 @@ void Looper::nextMuteState(quint8 layer) // called when 'mute button' is clicked
 
 void Looper::setMainGain(float gain)
 {
+    auto hostLock = guardHost();
     this->mainGain = gain;
 }
 
 float Looper::getLayerGain(quint8 layer) const
 {
+    auto hostLock = guardHost();
     if (layer < maxLayers)
         return layers[layer]->getGain();
 
@@ -97,6 +101,7 @@ float Looper::getLayerGain(quint8 layer) const
 
 float Looper::getLayerPan(quint8 layer) const
 {
+    auto hostLock = guardHost();
     if (layer < maxLayers)
         return layers[layer]->getPan();
 
@@ -106,11 +111,13 @@ float Looper::getLayerPan(quint8 layer) const
 
 AudioPeak Looper::getLastPeak() const
 {
+    auto hostLock = guardHost();
     return lastPeak;
 }
 
 bool Looper::isFull() const
 {
+    auto hostLock = guardHost();
     for (uint l = 0; l < maxLayers; ++l) {
         if (!layerIsValid(l))
             return false;
@@ -121,11 +128,13 @@ bool Looper::isFull() const
 
 bool Looper::isEmpty() const
 {
+    auto hostLock = guardHost();
     return getLastValidLayer() < 0;
 }
 
 int Looper::getLastValidLayer() const
 {
+    auto hostLock = guardHost();
     for (int l = maxLayers - 1; l >= 0; --l) {
         if (layerIsValid(l))
             return l;
@@ -136,6 +145,7 @@ int Looper::getLastValidLayer() const
 
 void Looper::resetLayersContent()
 {
+    auto hostLock = guardHost();
     resetRequested = true;
     setChanged(false);
 
@@ -154,6 +164,7 @@ Looper::~Looper()
 
 void Looper::setLayerGain(quint8 layerIndex, float gain)
 {
+    auto hostLock = guardHost();
     if (layerIndex < maxLayers) {
         layers[layerIndex]->setGain(gain);
         setChanged(true);
@@ -163,6 +174,7 @@ void Looper::setLayerGain(quint8 layerIndex, float gain)
 
 void Looper::setLayerPan(quint8 layerIndex, float pan)
 {
+    auto hostLock = guardHost();
     if (layerIndex < maxLayers) {
         layers[layerIndex]->setPan(pan);
         setChanged(true);
@@ -172,6 +184,7 @@ void Looper::setLayerPan(quint8 layerIndex, float pan)
 
 uint Looper::getLockedLayers() const
 {
+    auto hostLock = guardHost();
     uint lockedLayers = 0;
     for (int l = 0; l < maxLayers; ++l) {
         if (layers[l]->isLocked())
@@ -182,6 +195,7 @@ uint Looper::getLockedLayers() const
 
 void Looper::incrementLockedLayer()
 {
+    auto hostLock = guardHost();
     quint8 nextLayer = currentLayerIndex;
     bool isRandomizing = getOption(Looper::RandomizeLayers);
     if (getLockedLayers() > 0) {
@@ -199,6 +213,7 @@ void Looper::incrementLockedLayer()
 
 void Looper::incrementCurrentLayer()
 {
+    auto hostLock = guardHost();
     bool isPlayingLockedLayersOnly = getOption(Looper::PlayLockedLayers);
     bool isRandomizing = getOption(Looper::RandomizeLayers);
 
@@ -218,33 +233,39 @@ void Looper::incrementCurrentLayer()
 
 void Looper::appendInCurrentLayer(const SamplesBuffer &samples, uint samplesToAppend)
 {
+    auto hostLock = guardHost();
      layers[currentLayerIndex]->append(samples, samplesToAppend, intervalPosition);
      setChanged(true);
 }
 
 void Looper::overdubInCurrentLayer(const SamplesBuffer &samples, uint samplesToMix)
 {
+    auto hostLock = guardHost();
     layers[currentLayerIndex]->overdub(samples, samplesToMix, intervalPosition);
     setChanged(true);
 }
 
 void Looper::mixCurrentLayerTo(SamplesBuffer &samples, uint samplesToMix)
 {
+    auto hostLock = guardHost();
     mixLayer(currentLayerIndex, samples, samplesToMix);
 }
 
 bool Looper::currentLayerIsLocked() const
 {
+    auto hostLock = guardHost();
     return layers[currentLayerIndex]->isLocked();
 }
 
 void Looper::toggleLayerLockedState(quint8 layerIndex)
 {
+    auto hostLock = guardHost();
     setLayerLockedState(layerIndex, !(layers[layerIndex]->isLocked()));
 }
 
 bool Looper::canLockLayer(quint8 layer) const
 {
+    auto hostLock = guardHost();
     if (layer >= maxLayers)
         return false;
 
@@ -253,6 +274,7 @@ bool Looper::canLockLayer(quint8 layer) const
 
 void Looper::setLayerLockedState(quint8 layerIndex, bool locked)
 {
+    auto hostLock = guardHost();
     if (canLockLayer(layerIndex)) {
         layers[layerIndex]->setLocked(locked);
 
@@ -267,6 +289,7 @@ void Looper::setLayerLockedState(quint8 layerIndex, bool locked)
 
 bool Looper::layerIsLocked(quint8 layerIndex) const
 {
+    auto hostLock = guardHost();
     if (layerIndex < maxLayers)
         return layers[layerIndex]->isLocked();
 
@@ -275,6 +298,7 @@ bool Looper::layerIsLocked(quint8 layerIndex) const
 
 bool Looper::layerIsValid(quint8 layerIndex) const
 {
+    auto hostLock = guardHost();
     if (layerIndex < maxLayers)
         return layers[layerIndex]->isValid();
 
@@ -283,6 +307,7 @@ bool Looper::layerIsValid(quint8 layerIndex) const
 
 void Looper::startRecording()
 {
+    auto hostLock = guardHost();
     quint8 startFrom = (focusedLayerIndex >= 0) ? focusedLayerIndex : 0;
     int firstRecordingLayer = getFirstUnlockedLayerIndex(startFrom);
     if (firstRecordingLayer >= 0) {
@@ -299,6 +324,7 @@ void Looper::startRecording()
 
 void Looper::toggleRecording()
 {
+    auto hostLock = guardHost();
     if (isRecording() || isWaitingToRecord()) {
         play(); // auto play when recording is finished (rec button is pressed)
     }
@@ -317,6 +343,7 @@ void Looper::toggleRecording()
 
 void Looper::togglePlay()
 {
+    auto hostLock = guardHost();
     if (isPlaying()) {
         if (isWaitingToStopInNextInterval())
             stop();
@@ -330,12 +357,14 @@ void Looper::togglePlay()
 
 void Looper::stop()
 {
+    auto hostLock = guardHost();
     setState(new StoppedState());
     waitingToStop = false;
 }
 
 void Looper::play()
 {
+    auto hostLock = guardHost();
     setState(new PlayingState(this));
 
     if (mode == Looper::Sequence && focusedLayerIndex >= 0) {
@@ -345,6 +374,7 @@ void Looper::play()
 
 bool Looper::canClearLayer(quint8 layer) const
 {
+    auto hostLock = guardHost();
     if (layer >= maxLayers)
         return false;
 
@@ -353,6 +383,7 @@ bool Looper::canClearLayer(quint8 layer) const
 
 void Looper::clearLayer(quint8 layer)
 {
+    auto hostLock = guardHost();
     if (canClearLayer(layer)) {
         layers[layer]->zero();
         setChanged(true);
@@ -362,11 +393,13 @@ void Looper::clearLayer(quint8 layer)
 
 void Looper::clearCurrentLayer()
 {
+    auto hostLock = guardHost();
     clearLayer(currentLayerIndex);
 }
 
 bool Looper::canSelectLayers() const
 {
+    auto hostLock = guardHost();
     if (maxLayers <= 1)
         return false;
 
@@ -378,6 +411,7 @@ bool Looper::canSelectLayers() const
 
 void Looper::selectLayer(quint8 layerIndex)
 {
+    auto hostLock = guardHost();
     if (!canSelectLayers())
         return;
 
@@ -402,6 +436,7 @@ void Looper::selectLayer(quint8 layerIndex)
 
 void Looper::setCurrentLayer(quint8 newLayer)
 {
+    auto hostLock = guardHost();
     if (newLayer < maxLayers) {
         currentLayerIndex = newLayer;
         if (isRecording())
@@ -413,6 +448,7 @@ void Looper::setCurrentLayer(quint8 newLayer)
 
 void Looper::setLayers(quint8 maxLayers, bool processChangeRequestNow)
 {
+    auto hostLock = guardHost();
     if (maxLayers < 1) {
         maxLayers = 1;
     }
@@ -428,6 +464,7 @@ void Looper::setLayers(quint8 maxLayers, bool processChangeRequestNow)
 
 int Looper::getFirstLockedLayerIndex(quint8 startingFrom) const
 {
+    auto hostLock = guardHost();
     quint8 testedLayers = 0;
     quint8 layer = startingFrom % maxLayers;
 
@@ -444,6 +481,7 @@ int Looper::getFirstLockedLayerIndex(quint8 startingFrom) const
 
 int Looper::getFirstUnlockedLayerIndex(quint8 startingFrom) const
 {
+    auto hostLock = guardHost();
     quint8 testedLayers = 0;
     quint8 layer = startingFrom % maxLayers;
 
@@ -460,11 +498,13 @@ int Looper::getFirstUnlockedLayerIndex(quint8 startingFrom) const
 
 int Looper::getNextUnlockedLayerIndex() const
 {
+    auto hostLock = guardHost();
     return getFirstUnlockedLayerIndex((currentLayerIndex + 1) % maxLayers);
 }
 
 void Looper::setActivated(bool activated)
 {
+    auto hostLock = guardHost();
     if (activated != this->activated) {
         this->activated = activated;
 
@@ -478,6 +518,7 @@ void Looper::setActivated(bool activated)
 
 void Looper::addBuffer(const SamplesBuffer &samples)
 {
+    auto hostLock = guardHost();
     if (!activated)
         return;
 
@@ -487,6 +528,7 @@ void Looper::addBuffer(const SamplesBuffer &samples)
 
 void Looper::mixToBuffer(SamplesBuffer &samples)
 {
+    auto hostLock = guardHost();
     if (!activated)
         return;
 
@@ -507,6 +549,7 @@ void Looper::mixToBuffer(SamplesBuffer &samples)
 
 void Looper::processChangeRequests()
 {
+    auto hostLock = guardHost();
     // reset requested in last process cycle?
     if (resetRequested && !isRecording()) {
         for (uint l = 0; l < maxLayers; ++l) {
@@ -541,6 +584,7 @@ void Looper::processChangeRequests()
 
 void Looper::startNewCycle(uint samplesInCycle)
 {
+    auto hostLock = guardHost();
     if (samplesInCycle != intervalLenght)
         intervalLenght = samplesInCycle;
 
@@ -563,11 +607,14 @@ void Looper::startNewCycle(uint samplesInCycle)
         }
     }
 
-    state->handleNewCycle(samplesInCycle);
+    // A transition may replace state from inside this call.
+    auto cycleState=state;
+    cycleState->handleNewCycle(samplesInCycle);
 }
 
 void Looper::setState(LooperState *newState)
 {
+    auto hostLock = guardHost();
     if (state.data() != newState) {
         state.reset(newState);
         emit stateChanged();
@@ -580,6 +627,7 @@ void Looper::setState(LooperState *newState)
  */
 bool Looper::canRecord() const
 {
+    auto hostLock = guardHost();
     if (mode != Looper::SelectedLayer)
         return getFirstUnlockedLayerIndex() >= 0;
 
@@ -588,6 +636,7 @@ bool Looper::canRecord() const
 
 const std::vector<float> Looper::getLayerPeaks(quint8 layerIndex, uint samplesPerPeak) const
 {
+    auto hostLock = guardHost();
     if (layerIndex < maxLayers) {
         LooperLayer *layer = layers[layerIndex];
         return layer->getSamplesPeaks(samplesPerPeak);
@@ -598,6 +647,7 @@ const std::vector<float> Looper::getLayerPeaks(quint8 layerIndex, uint samplesPe
 
 void Looper::setMode(Mode mode)
 {
+    auto hostLock = guardHost();
     if (this->mode != mode) {
         this->mode = mode;
 
@@ -611,6 +661,7 @@ void Looper::setMode(Mode mode)
 
 void Looper::mixLayer(quint8 layerIndex, SamplesBuffer &samples, uint samplesToMix)
 {
+    auto hostLock = guardHost();
     if (layerIndex >= maxLayers)
         return;
 
@@ -623,12 +674,14 @@ void Looper::mixLayer(quint8 layerIndex, SamplesBuffer &samples, uint samplesToM
 
 void Looper::mixAllLayers(SamplesBuffer &samples, uint samplesToMix)
 {
+    auto hostLock = guardHost();
     for (uint layer = 0; layer < maxLayers; ++layer)
         mixLayer(layer, samples, samplesToMix);
 }
 
 void Looper::mixLockedLayers(SamplesBuffer &samples, uint samplesToMix)
 {
+    auto hostLock = guardHost();
     for (uint layer = 0; layer < maxLayers; ++layer) {
         if (layerIsLocked(layer)) {
             mixLayer(layer, samples, samplesToMix);
@@ -638,6 +691,7 @@ void Looper::mixLockedLayers(SamplesBuffer &samples, uint samplesToMix)
 
 void Looper::processBufferUsingCurrentLayerSettings(SamplesBuffer &buffer)
 {
+    auto hostLock = guardHost();
     float layerGain = layers[currentLayerIndex]->getGain();
     float leftGain = layers[currentLayerIndex]->getLeftGain();
     float rightGain = layers[currentLayerIndex]->getRightGain();
@@ -657,21 +711,25 @@ QString Looper::getModeString(Mode mode)
 
 bool Looper::isWaitingToRecord() const
 {
+    auto hostLock = guardHost();
     return state->isWaiting();
 }
 
 bool Looper::isPlaying() const
 {
+    auto hostLock = guardHost();
     return state->isPlaying();
 }
 
 bool Looper::isRecording() const
 {
+    auto hostLock = guardHost();
     return state->isRecording();
 }
 
 bool Looper::isStopped() const
 {
+    auto hostLock = guardHost();
     return state->isStopped();
 }
 
@@ -689,6 +747,7 @@ QMap<Looper::RecordingOption, bool> Looper::getDefaultSupportedRecordingOptions(
 
 void Looper::setLoopName(const QString loopName)
 {
+    auto hostLock = guardHost();
     this->loopName = loopName;
 
     emit currentLoopNameChanged(loopName);
@@ -718,6 +777,7 @@ QMap<Looper::PlayingOption, bool> Looper::getDefaultSupportedPlayingOptions(Loop
 
 QList<SamplesBuffer> Looper::getLayersSamples() const
 {
+    auto hostLock = guardHost();
     QList<SamplesBuffer> layersList;
     for (uint layer = 0; layer < maxLayers; ++layer) {
         if (layerIsValid(layer)) { // not empty?
@@ -730,6 +790,7 @@ QList<SamplesBuffer> Looper::getLayersSamples() const
 
 void Looper::setChanged(bool changed)
 {
+    auto hostLock = guardHost();
     if (!loading) {
         this->changed = changed;
     }
@@ -737,6 +798,7 @@ void Looper::setChanged(bool changed)
 
 bool Looper::canSave() const
 {
+    auto hostLock = guardHost();
     if (!changed || isWaitingToRecord() || isRecording())
         return false;
 
@@ -750,6 +812,7 @@ bool Looper::canSave() const
 
 void Looper::setLayerSamples(quint8 layer, const SamplesBuffer &samples)
 {
+    auto hostLock = guardHost();
     if (layer < maxLayers) {
         layers[layer]->setSamples(samples);
     }

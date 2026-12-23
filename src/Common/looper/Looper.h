@@ -11,6 +11,7 @@
 #include <QSharedPointer>
 #include <QMap>
 #include <QMutex>
+#include <mutex>
 
 #define MAX_LOOP_LAYERS 8
 
@@ -41,6 +42,10 @@ public:
         SelectedLayer
     };
 
+    // Only VST3 room loops share this engine between a host callback and the editor.
+    void enableHostGuard() { hostGuarded=true; }
+    std::recursive_mutex& hostMutex() { return hostGate; }
+    void setHostPosition(uint sample) { if(sample<intervalLenght)intervalPosition=sample; }
     Looper();
     Looper(Looper::Mode initialMode, quint8 maxLayers);
     ~Looper();
@@ -163,6 +168,13 @@ signals:
     void currentLoopNameChanged(const QString &loopName);
 
 private:
+    bool hostGuarded=false;
+    mutable std::recursive_mutex hostGate;
+    std::unique_lock<std::recursive_mutex> guardHost() const {
+        std::unique_lock<std::recursive_mutex> lock(hostGate,std::defer_lock);
+        if(hostGuarded)lock.lock();
+        return lock;
+    }
     uint intervalLenght; // in samples
     uint intervalPosition; // in samples
 
@@ -233,46 +245,55 @@ private:
 
 inline float Looper::getMainGain() const
 {
+    auto hostLock = guardHost();
     return mainGain;
 }
 
 inline QString Looper::getLoopName() const
 {
+    auto hostLock = guardHost();
     return loopName;
 }
 
 inline void Looper::setLoading(bool loading)
 {
+    auto hostLock = guardHost();
     this->loading = loading;
 }
 
 inline bool Looper::isWaitingToStopInNextInterval() const
 {
+    auto hostLock = guardHost();
     return waitingToStop;
 }
 
 inline bool Looper::isChanged() const
 {
+    auto hostLock = guardHost();
     return changed;
 }
 
 inline uint Looper::getIntervalLenght() const
 {
+    auto hostLock = guardHost();
     return intervalLenght;
 }
 
 inline bool Looper::optionIsSupportedInCurrentMode(PlayingOption option) const
 {
+    auto hostLock = guardHost();
     return modeOptions[mode].playingOptions.keys().contains(option);
 }
 
 inline bool Looper::optionIsSupportedInCurrentMode(RecordingOption option) const
 {
+    auto hostLock = guardHost();
     return modeOptions[mode].recordingOptions.keys().contains(option);
 }
 
 inline void Looper::setOption(Looper::RecordingOption option, bool value)
 {
+    auto hostLock = guardHost();
     if (!optionIsSupportedInCurrentMode(option)) {
         return;
     }
@@ -282,6 +303,7 @@ inline void Looper::setOption(Looper::RecordingOption option, bool value)
 
 inline void Looper::setOption(Looper::PlayingOption option, bool value)
 {
+    auto hostLock = guardHost();
     if (!optionIsSupportedInCurrentMode(option)) {
         return;
     }
@@ -291,6 +313,7 @@ inline void Looper::setOption(Looper::PlayingOption option, bool value)
 
 inline bool Looper::getOption(Looper::PlayingOption option) const
 {
+    auto hostLock = guardHost();
     if (modeOptions[mode].playingOptions.contains(option))
         return modeOptions[mode].playingOptions[option];
 
@@ -299,6 +322,7 @@ inline bool Looper::getOption(Looper::PlayingOption option) const
 
 inline bool Looper::getOption(Looper::RecordingOption option) const
 {
+    auto hostLock = guardHost();
     if (modeOptions[mode].recordingOptions.contains(option))
         return modeOptions[mode].recordingOptions[option];
 
@@ -307,26 +331,31 @@ inline bool Looper::getOption(Looper::RecordingOption option) const
 
 inline bool Looper::hasLockedLayers() const
 {
+    auto hostLock = guardHost();
     return getLockedLayers() > 0;
 }
 
 inline Looper::Mode Looper::getMode() const
 {
+    auto hostLock = guardHost();
     return mode;
 }
 
 inline quint8 Looper::getLayers() const
 {
+    auto hostLock = guardHost();
     return maxLayers;
 }
 
 inline quint8 Looper::getCurrentLayerIndex() const
 {
+    auto hostLock = guardHost();
     return currentLayerIndex;
 }
 
 inline quint8 Looper::getFocusedLayerIndex() const
 {
+    auto hostLock = guardHost();
     return focusedLayerIndex;
 }
 

@@ -1330,6 +1330,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     stopCurrentRoomStream();
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
         static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
+    page->setProperty("vst3Remember",property("vst3Remember"));
     page->savePrefs=[this](const QVariantMap& prefs){
         setProperty("roomPrefs",prefs);
         if(saveRoomPrefs) saveRoomPrefs(prefs);

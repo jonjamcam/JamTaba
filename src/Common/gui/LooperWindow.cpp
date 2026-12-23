@@ -147,7 +147,7 @@ void LooperWindow::paintEvent(QPaintEvent *ev)
     QDialog::paintEvent(ev);
 
     auto ninjamController = mainController->getNinjamController();
-    if (!looper || !ninjamController)
+    if (!looper || (!roomFrames && !ninjamController))
         return;
 
     if (looper->isWaitingToRecord()) {
@@ -156,7 +156,7 @@ void LooperWindow::paintEvent(QPaintEvent *ev)
 
         static const QPen pen(QColor(0, 0, 0, 60), 1.0, Qt::DotLine);
         painter.setPen(pen);
-        uint bpi = ninjamController->getCurrentBpi();
+        uint bpi = (roomFrames ? roomBpi : ninjamController->getCurrentBpi());
         LooperWavePanel *wavePanel = layerViews[looper->getCurrentLayerIndex()].wavePanel;
         if (!wavePanel)
             return;
@@ -175,7 +175,7 @@ void LooperWindow::paintEvent(QPaintEvent *ev)
             const qreal x = rectTopLeft.x() + currentBeat * pixelsPerBeat;
             painter.fillRect(QRectF(x, rectTopLeft.y(), pixelsPerBeat, rectSize.height()), redColor);
 
-            const uint waitBeats = ninjamController->getCurrentBpi() - currentBeat;
+            const uint waitBeats = (roomFrames ? roomBpi : ninjamController->getCurrentBpi()) - currentBeat;
             QString text = tr("wait (%1)").arg(QString::number(waitBeats));
             painter.setPen(tintColor);
             painter.drawText(QRectF(rectTopLeft, rectSize), text, QTextOption(Qt::AlignCenter));
@@ -224,7 +224,7 @@ void LooperWindow::setLooper(audio::Looper *looper)
     Q_ASSERT(mainController);
 
     auto controller = mainController->getNinjamController();
-    Q_ASSERT(controller);
+    Q_ASSERT(controller || roomFrames);
 
     if (looper != this->looper) { // check if user is not just reopening the looper editor
 
@@ -268,9 +268,11 @@ void LooperWindow::setLooper(audio::Looper *looper)
 
         updateModeComboBox();
 
+        if (!roomFrames) {
         connect(controller, &NinjamController::currentBpiChanged, this, &LooperWindow::updateBeatsPerInterval);
         connect(controller, &NinjamController::currentBpmChanged, this, &LooperWindow::updateBeatsPerInterval);
         connect(controller, &NinjamController::intervalBeatChanged, this, &LooperWindow::updateCurrentBeat);
+        }
 
         connectLooperSignals();
 
@@ -639,6 +641,14 @@ LooperWindow::~LooperWindow()
     }
 }
 
+void LooperWindow::setRoomGrid(uint bpm, uint bpi, uint frames, uint beat)
+{
+    const bool changed=roomBpi!=bpi || roomFrames!=frames;
+    roomBpm=bpm; roomBpi=bpi; roomFrames=frames;
+    if(changed && looper) updateBeatsPerInterval();
+    updateCurrentBeat(beat);
+}
+
 void LooperWindow::updateCurrentBeat(uint currentIntervalBeat)
 {
     if (!looper)
@@ -654,13 +664,13 @@ void LooperWindow::updateCurrentBeat(uint currentIntervalBeat)
 
 void LooperWindow::updateBeatsPerInterval()
 {
-    if (!mainController || !mainController->getNinjamController())
+    if (!mainController || (!roomFrames && !mainController->getNinjamController()))
         return;
 
     auto ninjamController = mainController->getNinjamController();
 
-    uint samplesPerInterval = ninjamController->getSamplesPerInterval();
-    uint beatsPerInterval = ninjamController->getCurrentBpi();
+    uint samplesPerInterval = (roomFrames ? roomFrames : ninjamController->getSamplesPerInterval());
+    uint beatsPerInterval = (roomFrames ? roomBpi : ninjamController->getCurrentBpi());
 
     for (const LayerView &layerView : layerViews.values()) {
         auto wavePanel = layerView.wavePanel;
@@ -740,7 +750,7 @@ void LooperWindow::initializeControls()
 
 void LooperWindow::showSaveDialogs()
 {
-    if(!looper || !mainController->isPlayingInNinjamRoom())
+    if(!looper || (!roomFrames && !mainController->isPlayingInNinjamRoom()))
         return;
 
     QString loopFileName = looper->getLoopName();
@@ -772,8 +782,8 @@ void LooperWindow::showSaveDialogs()
     bool encodeInOggVorbis = mainController->getLooperAudioEncodingFlag();
     float vorbisQuality = settings.getEncodingQuality();
     uint sampleRate = mainController->getSampleRate();
-    uint bpm = ninjamController->getCurrentBpm();
-    uint bpi = ninjamController->getCurrentBpi();
+    uint bpm = (roomFrames ? roomBpm : ninjamController->getCurrentBpm());
+    uint bpi = (roomFrames ? roomBpi : ninjamController->getCurrentBpi());
     quint8 bitDepth = mainController->getLooperBitDepth();
 
     LoopSaver loopSaver(savePath, looper);
@@ -876,7 +886,7 @@ void LooperWindow::showLoadMenu()
     menu->clear();
 
     auto ninjamController = mainController->getNinjamController();
-    quint16 currentBpm = ninjamController->getCurrentBpm();
+    quint16 currentBpm = (roomFrames ? roomBpm : ninjamController->getCurrentBpm());
 
     QString loopsDir = mainController->getSettings().getLooperSavePath();
     QList<LoopInfo> loopsInfos = LoopLoader::loadLoopsInfo(loopsDir, currentBpm);
@@ -961,7 +971,7 @@ void LooperWindow::loadAudioFilesIntoLayer(const QStringList &audioFilePaths, qi
     }
 
     const uint currentSampleRate = mainController->getSampleRate();
-    const uint samplesPerInterval = mainController->getNinjamController()->getSamplesPerInterval();
+    const uint samplesPerInterval = (roomFrames ? roomFrames : mainController->getNinjamController()->getSamplesPerInterval());
     quint8 layerIndex = firstLayerIndex;
     for (const QString &audioFilePath : audioFilePaths) {
         if (looper->getLayers() <= layerIndex)
@@ -1005,7 +1015,7 @@ void LooperWindow::loadLoopInfo(const QString &loopDir, const LoopInfo &loopInfo
 
         LoopLoader loader(loopDir);
         uint currentSampleRate = mainController->getSampleRate();
-        quint32 samplesPerInterval = mainController->getNinjamController()->getSamplesPerInterval();
+        quint32 samplesPerInterval = (roomFrames ? roomFrames : mainController->getNinjamController()->getSamplesPerInterval());
         loader.load(loopInfo, looper, currentSampleRate, samplesPerInterval);
 
         updateLayersControls(); // update layers pan and gain after loading a loop

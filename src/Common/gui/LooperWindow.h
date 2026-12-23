@@ -43,6 +43,7 @@ public:
     ~LooperWindow();
 
     void setLooper(Looper *looper);
+    void setRoomGrid(uint bpm, uint bpi, uint frames, uint beat);
     void detachCurrentLooper();
     void updateDrawings();
     void setTintColor(const QColor &color);
@@ -109,6 +110,7 @@ private:
 
     QMap<quint8, LayerView> layerViews;
 
+    uint roomBpm=0, roomBpi=0, roomFrames=0;
     controller::MainController *mainController;
 
     void deleteWavePanels();

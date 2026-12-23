@@ -1,5 +1,11 @@
 #include "gui/Vst3Receive.h"
+#include "gui/LooperWindow.h"
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QSpinBox>
+#include <QPointer>
 #include <QDir>
+#include <algorithm>
 #include <QFileInfo>
 #include <QLockFile>
 #include <QComboBox>
@@ -749,7 +755,94 @@ struct FaderSettings {
     }
 };
 
+// The original looper records the routed input pre-fader, then adds its
+// own mix post-fader. A separate return keeps the main monitor single-pass.
+struct RoomLoop {
+    using Grid=vst3room::Receive::LoopGrid;
+    std::mutex gate;
+    audio::Looper* engine=nullptr;
+    QPointer<LooperWindow> window;
+    QPointer<QWidget> room;
+    int bpm=0,bpi=0;
+    unsigned generation=0;
+    qint64 edge=-1;
+    audio::SamplesBuffer scratch{2,256};
+    audio::SamplesBuffer monitor{2,65536};
+    bool rendered=false;
+    std::array<unsigned char,65536> replacesInput{};
+    int source=0;
+
+    void detach() {
+        {
+            std::lock_guard<std::mutex> lock(gate);
+            engine=nullptr;
+            edge=-1;
+        }
+        if(window){window->hide();window->deleteLater();}
+        window=nullptr;
+        room=nullptr;
+    }
+    void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames) {
+        rendered=false;
+        std::unique_lock<std::mutex> lock(gate,std::try_to_lock);
+        if(!lock || !engine || frames<=0 || frames>65536)return;
+        std::unique_lock<std::recursive_mutex> access(engine->hostMutex(),std::try_to_lock);
+        if(!access)return;
+        Grid g;
+        if(!bus.loopGrid(g) || g.generation!=generation)return;
+        monitor.setFrameLenght(frames);
+        monitor.zero();
+        std::fill_n(replacesInput.data(),frames,0);
+        rendered=true;
+        for(int offset=0;offset<frames;){
+            if(g.bpm!=bpm || g.bpi!=bpi || g.generation!=generation)break;
+            if(edge!=g.first){
+                edge=g.first;
+                engine->startNewCycle(uint(g.last-g.first));
+            }
+            // Recover phase after a skipped callback without blocking the host.
+            engine->setHostPosition(uint(g.now-g.first));
+            const int count=qMin(qMin(256,frames-offset),int(g.last-g.now));
+            scratch.setFrameLenght(count);
+            for(int c=0;c<2;++c)
+                std::copy_n(raw.getSamplesArray(c)+offset,count,scratch.getSamplesArray(c));
+            // Waiting and recording already include the live signal.
+            if(engine->isWaitingToRecord() || engine->isRecording())
+                std::fill_n(replacesInput.data()+offset,count,1);
+            engine->addBuffer(scratch);
+            scratch.zero();
+            engine->mixToBuffer(scratch);
+            for(int c=0;c<2;++c)
+                std::copy_n(scratch.getSamplesArray(c),count,monitor.getSamplesArray(c)+offset);
+            offset+=count;
+            g.now+=count;
+            if(offset<frames && g.now==g.last && !bus.loopGrid(g,offset))break;
+        }
+    }
+    void removeDryMonitor(audio::SamplesBuffer& input) {
+        if(!rendered || source>=4)return;
+        for(int c=0;c<2;++c){
+            if((source==1 && c==1) || (source==2 && c==0))continue;
+            auto* d=input.getSamplesArray(c);
+            for(unsigned j=0;j<input.getFrameLenght();++j)
+                if(replacesInput[j])d[j]=0.f;
+        }
+    }
+    void sum(audio::SamplesBuffer& dst,bool send=false) {
+        if(!rendered)return;
+        for(int c=0;c<2;++c){
+            auto* d=dst.getSamplesArray(c);
+            const auto* src=monitor.getSamplesArray(c);
+            for(unsigned j=0;j<dst.getFrameLenght();++j){
+                if(send && replacesInput[j])d[j]=src[j];
+                else d[j]+=src[j];
+            }
+        }
+    }
+};
+
 struct DiagnosticSession {
+    RoomLoop loops[2];
     FaderSettings prefs;
     StereoMeter meter, outputMeter;
     StereoMeter secondMeter;
@@ -897,16 +990,25 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
             const auto mono=source==1?l[k]:source==2?r[k]:.5f*(l[k]+r[k]);
             left[k]=source?mono:l[k];right[k]=source?mono:r[k];
         }
+        auto& loop=activeSession->loops[i];
+        loop.source=route;
+        loop.render(bus,*out,n);
         f.apply(*out,rate);
+        if((isolated && !f.soloed.load()) || f.muted.load())loop.rendered=false;
+        loop.sum(*out,true);
         if(isolated && !f.soloed.load())out->zero();
         (i?activeSession->secondMeter:activeSession->meter).capture(*out);
         bus.capture(left,right,n,i);
     }
     out->zero();
+    activeSession->loops[0].removeDryMonitor(*in);
+    if(dual)activeSession->loops[1].removeDryMonitor(*in);
     first.apply(*in,rate);
 
 
     activeSession->plugin->getController()->process(*in, *out, rate);
+    activeSession->loops[0].sum(*out);
+    if(dual)activeSession->loops[1].sum(*out);
     if (out->getChannels() == 2)
         activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
                                    cue->getSamplesArray(0), cue->getSamplesArray(1));
@@ -1013,6 +1115,18 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
         new PreviewTrace(preview.get());
         QJsonObject browserState;
         session.prefs.readRoot(browserState);
+        auto* loopController=session.plugin->getController();
+        const auto loopPrefs=browserState.value("vst3Looper").toObject();
+        if(!loopPrefs.isEmpty()){
+            loopController->storeLooperAudioEncodingFlag(loopPrefs.value("ogg").toBool());
+            loopController->storeLooperBitDepth(loopPrefs.value("bits").toInt()==32?32:16);
+            const auto folder=loopPrefs.value("folder").toString();
+            if(!folder.isEmpty())loopController->storeLooperFolder(folder);
+        }
+        if(browserState.contains("loopLayers"))
+            loopController->storeLooperPreferredLayerCount(qBound(1,browserState.value("loopLayers").toInt(),8));
+        if(browserState.contains("loopMode"))
+            loopController->storeLooperPreferredMode(qBound(0,browserState.value("loopMode").toInt(),2));
         auto* layoutTimer = new QTimer(preview.get());
         layoutTimer->setSingleShot(true);
         QObject::connect(layoutTimer, &QTimer::timeout, preview.get(), [&session] { session.prefs.flushLayout(); });
@@ -1028,6 +1142,13 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
         preview->setProperty("vst3ListenUrls", browserState.value("vst3ListenUrls").toObject().toVariantMap());
         preview->setProperty("vst3MapCountryList", browserState.value("vst3MapCountryList").toBool(true));
         preview->setProperty("vst3Language", browserState.value("vst3Language").toString("en.qm"));
+        const auto memory=browserState.value("vst3Remember").toObject();
+        preview->setProperty("vst3Remember",memory.toVariantMap());
+        if(!memory.value("local").toBool(true)){
+            browserState.remove("vst3CompactInputs");browserState.remove("vst3ShowControls");
+        }
+        if(!memory.value("chat").toBool(true))browserState.remove("vst3ChatCollapsed");
+        if(!memory.value("bottom").toBool(true))browserState.remove("vst3MasterHidden");
         preview->setProperty("vst3MasterHidden", browserState.value("vst3MasterHidden").toBool(false));
         preview->setProperty("vst3CompactInputs", browserState.value("vst3CompactInputs").toBool(false));
         preview->enableRoomBrowsingPreview(browserState.value("vst3ChatCollapsed").toBool(false),
@@ -1036,6 +1157,85 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                 session.prefs.pendingLayout.insert(key, value);
                 layoutTimer->start(350);
             });
+        // No standalone NinjamController runs in the VST3 room. Drive the
+        // original editor with the same interval boundaries as Receive::mix.
+        auto* loopTimer=new QTimer(preview.get());
+        for(int i=0;i<2;++i){
+            auto* strip=preview->findChild<QWidget*>(i?"secondInputStrip":"firstInputStrip");
+            if(!strip)continue;
+            auto* button=strip->findChild<QPushButton*>("buttonLooper");
+            if(!button)continue;
+            button->setEnabled(false);
+            for(QWidget* parent=button->parentWidget();parent && parent!=strip;parent=parent->parentWidget())
+                parent->setEnabled(true);
+            auto prepare=[&session,i](audio::Looper* engine,const RoomLoop::Grid& g){
+                auto& slot=session.loops[i];
+                std::lock_guard<std::mutex> guard(slot.gate);
+                if(slot.engine)engine->stop();
+                // Reserve the longer of two adjacent rounded intervals off
+                // the audio thread. Leave recorded layers intact on a vote.
+                engine->startNewCycle(uint(g.last-g.first+1));
+                engine->startNewCycle(uint(g.last-g.first));
+                slot.generation=g.generation;slot.edge=g.first;
+                slot.bpm=g.bpm;slot.bpi=g.bpi;
+                slot.engine=engine;
+            };
+            auto currentRoom=[window=preview.get(),&session,i]() -> QWidget* {
+                if(i && !session.dualInput.load())return nullptr;
+                auto* room=window->findChild<QWidget*>("vst3RoomPage");
+                return room && room->property("loopRoomActive").toBool()?room:nullptr;
+            };
+            QObject::connect(button,&QPushButton::clicked,strip,[&session,i,currentRoom,prepare,loopController,layoutTimer,window=preview.get(),strip]{
+                RoomLoop::Grid g;
+                auto* room=currentRoom();
+                if(!room || !session.receive.loopGrid(g))return;
+                auto& slot=session.loops[i];
+                if(slot.room!=room)slot.detach();
+                if(!slot.window){
+                    auto* editor=new LooperWindow(window,loopController);
+                    slot.window=editor;slot.room=room;
+                    const auto mode=static_cast<audio::Looper::Mode>(qBound(0,int(loopController->getLooperPreferedMode()),2));
+                    auto* engine=new audio::Looper(mode,qBound(1,int(loopController->getLooperPreferedLayersCount()),8));
+                    engine->setParent(editor);
+                    engine->enableHostGuard();
+                    prepare(engine,g);
+                    editor->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),uint((g.now-g.first)*g.bpi/(g.last-g.first)));
+                    editor->setLooper(engine);
+                    editor->setTintColor(strip->palette().color(QPalette::WindowText));
+                    auto save=[engine,layoutTimer,&session]{
+                        session.prefs.pendingLayout.insert("loopMode",int(engine->getMode()));
+                        session.prefs.pendingLayout.insert("loopLayers",int(engine->getLayers()));
+                        layoutTimer->start(350);
+                    };
+                    QObject::connect(engine,&audio::Looper::modeChanged,editor,save);
+                    QObject::connect(engine,&audio::Looper::maxLayersChanged,editor,save);
+                }
+                auto* name=strip->findChild<QLineEdit*>("stripName");
+                slot.window->setWindowTitle(QObject::tr("Looper - %1").arg(name?name->text():QString::number(i+1)));
+                slot.window->show();slot.window->raise();slot.window->activateWindow();
+            });
+            QObject::connect(loopTimer,&QTimer::timeout,button,[button,&session,i,currentRoom,prepare]{
+                auto& slot=session.loops[i];
+                auto* room=currentRoom();
+                if(slot.window && slot.room!=room)slot.detach();
+                RoomLoop::Grid g;
+                if(!room || !session.receive.loopGrid(g)){
+                    button->setEnabled(false);
+                    if(!room && slot.window)slot.detach();
+                    return;
+                }
+                button->setEnabled(true);
+                if(!slot.window)return;
+                if(slot.generation!=g.generation || slot.bpm!=g.bpm || slot.bpi!=g.bpi)
+                    prepare(slot.engine,g);
+                if(slot.window->isVisible()){
+                    const uint beat=uint((g.now-g.first)*g.bpi/(g.last-g.first));
+                    slot.window->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),beat);
+                    slot.window->updateDrawings();
+                }
+            });
+        }
+        loopTimer->start(40);
         // The preview does not start the standalone GUI timer. Sample system
         // status independently of the audio callback and meter refresh rate.
         if (auto* status = preview->findChild<QLabel*>("labelPerformanceMonitor")) {
@@ -1098,6 +1298,8 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                     dialog->setWindowTitle("JamTaba Preferences");
                     dialog->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
                     // The DAW owns device settings. Expose only restored plugin controls.
+                    form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabLooper));
+                    form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabRemember));
                     while (form.prefsTab->count()) {
                         QWidget* page = form.prefsTab->widget(0);
                         form.prefsTab->removeTab(0);
@@ -1262,6 +1464,52 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                         hint->setText(urls.isEmpty() ? "No rooms yet. Reopen Preferences after the list loads." : normalHint);
                     };
                     auto* displayAction = prefsMenu->addAction("Interface...");
+                    auto* metroAction=prefsMenu->addAction(QCoreApplication::translate("MainFrameClass","Metronome..."));
+                    auto* loopAction=prefsMenu->addAction(QCoreApplication::translate("MainFrameClass","Looper..."));
+                    auto* metroPage=new QWidget;
+                    auto* metroForm=new QFormLayout(metroPage);
+                    auto* sound=new QComboBox;
+                    sound->addItem("Revival",QString());
+                    for(QString name:QStringList{"Default","Clave","Ninjam","TicToc","Snap"})sound->addItem(name,name);
+                    auto* firstLevel=new QSpinBox;
+                    firstLevel->setRange(0,200);firstLevel->setSuffix("%");
+                    metroForm->addRow(QObject::tr("Metronome sound"),sound);
+                    metroForm->addRow(QObject::tr("First beat"),firstLevel);
+                    form.prefsTab->addTab(metroPage,QObject::tr("Metronome"));
+                    form.prefsTab->addTab(form.tabLooper,QObject::tr("Looper"));
+                    form.prefsTab->addTab(form.tabRemember,QObject::tr("Remember"));
+                    auto* rememberAction=prefsMenu->addAction(QObject::tr("Remember..."));
+                    const QMap<QString,QCheckBox*> choices{
+                        {"volume",form.checkBoxRememberLevel},{"pan",form.checkBoxRememberPan},
+                        {"trim",form.checkBoxRememberBoost},{"cut",form.checkBoxRememberLowCut},
+                        {"mute",form.checkBoxRememberMute},{"local",form.checkBoxRememberLocalChannels},
+                        {"bottom",form.checkBoxRememberBottomSection},{"chat",form.checkBoxRememberChatSection}};
+                    auto* folder=form.lineEditLoopsFolder;
+                    auto* ogg=form.radioButtonLooperOggEncoding;
+                    auto* wav=form.radioButtonWaveFile;
+                    auto* bits=form.comboBoxBitRate;
+                    bits->clear();bits->addItem("16 bits",16);bits->addItem("32 bits",32);
+                    QObject::connect(wav,&QRadioButton::toggled,bits,&QWidget::setEnabled);
+                    QObject::connect(wav,&QRadioButton::toggled,form.labelBitRate,&QWidget::setEnabled);
+                    QObject::connect(form.loopsFolderBrowseButton,&QPushButton::clicked,dialog,[dialog,folder]{
+                        auto chosen=QFileDialog::getExistingDirectory(dialog,QObject::tr("Loops folder"),folder->text());
+                        if(!chosen.isEmpty())folder->setText(chosen);
+                    });
+                    auto loadExtras=[=,window=preview.get()]{
+                        const auto memory=window->property("vst3Remember").toMap();
+                        for(auto it=choices.cbegin();it!=choices.cend();++it)
+                            it.value()->setChecked(memory.value(it.key(),true).toBool());
+                        folder->setText(loopController->getSettings().getLooperSavePath());
+                        ogg->setChecked(loopController->getLooperAudioEncodingFlag());
+                        wav->setChecked(!ogg->isChecked());
+                        bits->setEnabled(wav->isChecked());
+                        bits->setCurrentIndex(loopController->getLooperBitDepth()==32?1:0);
+                        const auto prefs=window->property("roomPrefs").toMap();
+                        sound->setCurrentIndex(qMax(0,sound->findData(prefs.value("clickKit").toString())));
+                        firstLevel->setValue(prefs.value("firstLevel",100).toInt());
+                        sound->setProperty("opened",sound->currentIndex());
+                        firstLevel->setProperty("opened",firstLevel->value());
+                    };
                     auto* cancel = new QPushButton("Cancel", dialog);
                     form.bottomLayout->addWidget(cancel);
                     form.okButton->setText("OK");
@@ -1295,7 +1543,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                     }
                     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
                     QObject::connect(form.okButton, &QPushButton::clicked, dialog,
-                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer] {
+                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, loopController, sound, firstLevel] {
                         QVariantMap urls;
                         for (int i = 0; i < servers->count(); ++i) {
                             const auto text = servers->itemData(i, Qt::UserRole + 1).toString().trimmed();
@@ -1316,12 +1564,38 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                             layoutTimer->start(350);
                             window->restoreCachedPublicRooms();
                         }
+                        const QString path=folder->text().trimmed();
+                        if(path!=loopController->getSettings().getLooperSavePath() &&
+                           (path.isEmpty() || !QDir::isAbsolutePath(path) || !QDir().mkpath(path) || !QFileInfo(path).isWritable())){
+                            tabs->setCurrentIndex(4);
+                            QMessageBox::warning(dialog,QObject::tr("Looper"),QObject::tr("Choose a writable loops folder."));
+                            return;
+                        }
+                        loopController->storeLooperFolder(path);
+                        loopController->storeLooperAudioEncodingFlag(ogg->isChecked());
+                        loopController->storeLooperBitDepth(bits->currentData().toInt());
+                        session.prefs.pendingLayout.insert("vst3Looper",QJsonObject{{"folder",path},{"ogg",ogg->isChecked()},{"bits",bits->currentData().toInt()}});
+                        auto prefs=window->property("roomPrefs").toMap();
+                        auto* room=window->findChild<QWidget*>("vst3RoomPage");
+                        if(sound->currentIndex()!=sound->property("opened").toInt()){
+                            auto* kit=room?room->findChild<QComboBox*>("roomClickKit"):nullptr;
+                            if(kit)kit->setCurrentIndex(sound->currentIndex());
+                            else prefs["clickKit"]=sound->currentData();
+                        }
+                        if(firstLevel->value()!=firstLevel->property("opened").toInt()){
+                            auto* level=room?room->findChild<QSpinBox*>("roomFirstLevel"):nullptr;
+                            if(level)level->setValue(firstLevel->value());
+                            else prefs["firstLevel"]=firstLevel->value();
+                        }
+                        if(!room){window->setProperty("roomPrefs",prefs);session.prefs.pendingLayout.insert("roomPrefs",QJsonObject::fromVariantMap(prefs));}
+                        layoutTimer->start(350);
                         dialog->accept();
                     });
-                    auto openPrefs = [refreshPictureStatus, pictureTimer, loadUrls, dialog, modes, fader, rate, meterTimer, quality, &session,
+                    auto openPrefs = [loadExtras, refreshPictureStatus, pictureTimer, loadUrls, dialog, modes, fader, rate, meterTimer, quality, &session,
                                       countryList, pictures, cockosOnly, window = preview.get(), tabs = form.prefsTab](int tab) {
                         tabs->setCurrentIndex(tab);
                         if (!dialog->isVisible()) {
+                            loadExtras();
                             countryList->setChecked(window->property("vst3MapCountryList").toBool());
                             loadUrls();
                             auto* directory = session.plugin->getController()->getLoginService();
@@ -1352,6 +1626,17 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                         dialog->raise();
                         dialog->activateWindow();
                     };
+                    QObject::connect(metroAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(3);});
+                    QObject::connect(rememberAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(5);});
+                    QObject::connect(dialog,&QDialog::accepted,dialog,[choices,window=preview.get(),&session,layoutTimer]{
+                        QVariantMap memory;
+                        for(auto it=choices.cbegin();it!=choices.cend();++it)memory.insert(it.key(),it.value()->isChecked());
+                        window->setProperty("vst3Remember",memory);
+                        if(auto* room=window->findChild<QWidget*>("vst3RoomPage"))room->setProperty("vst3Remember",memory);
+                        session.prefs.pendingLayout.insert("vst3Remember",QJsonObject::fromVariantMap(memory));
+                        layoutTimer->start(350);
+                    });
+                    QObject::connect(loopAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(4);});
                     QObject::connect(audio, &QAction::triggered, dialog, [openPrefs] { openPrefs(0); });
                     QObject::connect(listenAction, &QAction::triggered, dialog, [openPrefs] { openPrefs(2); });
                     auto* editListen = new QAction(preview.get());
@@ -1413,7 +1698,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                 // MainWindow already owns the exclusive actions and applies them
                 // before this connection runs. Leave fullscreen disabled in the host.
                 // The host may cache the FX name across binary replacements.
-                preview->setProperty("vst3BuildLabel", QStringLiteral("JamTaba Revival V1.2 Build 63 (VST3)"));
+                preview->setProperty("vst3BuildLabel", QStringLiteral("JamTaba Revival V1.2 Build 64 (VST3)"));
                 if (auto* help = bar->findChild<QMenu*>("menuHelp")) {
                     if (auto* version = preview->findChild<QAction*>("actionCurrentVersion")) {
                         help->setEnabled(true);
