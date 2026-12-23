@@ -2,15 +2,18 @@
 #include "log/Logging.h"
 #include "pa_linux_alsa.h"
 
-using controller::MainController;
-
 namespace audio {
 
 void PortAudioDriver::preInitializePortAudioStream(PaStream *stream)
 {
-    qCDebug(jtAudio) << "Enablind Realtime Scheduling in ALSA";
-    PaAlsa_EnableRealtimeScheduling(stream, 1);// enable realtime scheduling in ALSA
-
+    // PortAudio can also expose JACK devices. Its ALSA extension expects
+    // an ALSA stream, and every opened JamTaba stream has an output.
+    const auto *device = Pa_GetDeviceInfo(getAudioOutputDeviceIndex());
+    const auto *host = device ? Pa_GetHostApiInfo(device->hostApi) : nullptr;
+    if (stream && host && host->type == paALSA) {
+        qCDebug(jtAudio) << "Enabling realtime scheduling in ALSA";
+        PaAlsa_EnableRealtimeScheduling(stream, 1);
+    }
 }
 
 QList<int> PortAudioDriver::getValidBufferSizes(int deviceIndex) const
@@ -28,16 +31,16 @@ QList<int> PortAudioDriver::getValidBufferSizes(int deviceIndex) const
 
 QString PortAudioDriver::getOutputChannelName(const unsigned int index) const
 {
-    auto deviceInfo = Pa_GetDeviceInfo(audioOutputDeviceIndex);
-    if (index < (uint)deviceInfo->maxOutputChannels)
+    auto deviceInfo = Pa_GetDeviceInfo(getAudioOutputDeviceIndex());
+    if (deviceInfo && index < (uint)deviceInfo->maxOutputChannels)
         return "Out " + QString::number(index + 1);
     return "error";
 }
 
 QString PortAudioDriver::getInputChannelName(const unsigned int index) const
 {
-    auto deviceInfo = Pa_GetDeviceInfo(audioInputDeviceIndex);
-    if (index < (uint)deviceInfo->maxInputChannels)
+    auto deviceInfo = Pa_GetDeviceInfo(getAudioInputDeviceIndex());
+    if (deviceInfo && index < (uint)deviceInfo->maxInputChannels)
         return "In " + QString::number(index + 1);
     return "error";
 }

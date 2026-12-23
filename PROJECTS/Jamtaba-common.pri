@@ -27,7 +27,7 @@ linux{ #avoid errors in VST SDK when compiling in Linux
     DEFINES += __cdecl=""
     QMAKE_CXXFLAGS += -D__LINUX_ALSA__
     QMAKE_CFLAGS_APP += -fPIC
-    QMAKE_LFLAGS = -no-pie
+    !contains(DEFINES, JAMTABA_STANDALONE): QMAKE_LFLAGS += -no-pie
 }
 
 macx {

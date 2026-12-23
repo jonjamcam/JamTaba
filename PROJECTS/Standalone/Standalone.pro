@@ -157,21 +157,6 @@ macx{
     ICON = ../Jamtaba.icns
 }
 
-linux{
-    contains(QMAKE_HOST.arch, x86_64) {
-        LIBS_PATH = "static/linux64"
-    } else {
-        LIBS_PATH = "static/linux32"
-    }
-    message($$LIBS_PATH)
-
-    DEFINES += __LINUX_ALSA__
-
-
-    LIBS += -L$$PWD/../../libs/$$LIBS_PATH -lportaudio -lminimp3 -lvorbisfile -lvorbisenc -lvorbis -logg -lavformat -lavcodec -lswscale -lavutil -lswresample -lminiupnpc -lx264
-    LIBS += -lasound
-    LIBS += -ldl
-    LIBS += -lz
-}
+linux:include(linux/standalone.pri)
 win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp
 SOURCES += $$SOURCE_PATH/Standalone/audio/RoomMix.cpp

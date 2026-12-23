@@ -7,7 +7,12 @@ CONFIG += c++11
 DEFINES += VST_FORCE_DEPRECATED=0 #enable VST 2.3 features
 
 linux{
-    DEFINES += __cdecl="" #avoid tons of errors in VST_SDK in linux
+    CONFIG += c++17
+    contains(QT_ARCH, x86_64) {
+        INCLUDEPATH += $$PWD/../Standalone/compat
+    } else {
+        DEFINES += __cdecl=""
+    }
 }
 
 # the VstScanner executable is generated in the Standalone folder
@@ -26,7 +31,7 @@ win32{
 TEMPLATE = app
 
 ROOT_PATH = "../.."
-macx:ROOT_PATH = "$$PWD/../.."
+macx|linux:ROOT_PATH = "$$PWD/../.."
 SOURCE_PATH = $$ROOT_PATH/src
 
 INCLUDEPATH += $$SOURCE_PATH/Common
