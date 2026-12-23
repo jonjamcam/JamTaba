@@ -12,6 +12,8 @@
 #include "ninjam/client/Types.h"
 
 #include <QInputDialog>
+#include <QLineEdit>
+#include <QTextDocument>
 #include <QToolTip>
 #include <QDateTime>
 #include <QBoxLayout>
@@ -28,7 +30,17 @@ LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainWindo
     instrumentsButton = createInstrumentsButton();
     topPanelLayout->addWidget(instrumentsButton, 1, Qt::AlignCenter);
 
+#ifdef JAMTABA_STANDALONE
+    instrumentsButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(instrumentsButton, &QWidget::customContextMenuRequested, this, &LocalTrackGroupView::editInstrumentName);
+    connect(instrumentsButton, &InstrumentsButton::iconChanged, this, [this] {
+        instrumentName.clear();
+        updateInstrumentTip();
+        emit instrumentIconChanged();
+    });
+#else
     connect(instrumentsButton, &InstrumentsButton::iconChanged, this, &LocalTrackGroupView::instrumentIconChanged);
+#endif
 
 
     toolButton = createToolButton();
@@ -92,11 +104,52 @@ InstrumentsButton *LocalTrackGroupView::createInstrumentsButton()
 
 QString LocalTrackGroupView::getChannelGroupName() const
 {
+    if (!instrumentName.isEmpty()) return instrumentName;
     return instrumentIndexToString(static_cast<InstrumentIndex>(getInstrumentIcon()));
+}
+
+void LocalTrackGroupView::updateInstrumentTip()
+{
+    const auto name = getChannelGroupName();
+    const auto help = tr("Click to select an instrument. Right-click to edit its name.");
+    instrumentsButton->setToolTip(Qt::convertFromPlainText(name.isEmpty() ? help : name + "\n" + help));
+    instrumentsButton->setAccessibleName(name.isEmpty() ? tr("Instrument") : name);
+}
+
+void LocalTrackGroupView::setCustomInstrumentName(const QString &name)
+{
+    if (videoChannel) return;
+    // Match the VST3 channel-name limit without splitting a UTF-8 character.
+    QString text = name.left(31);
+    text.remove(QChar(0));
+    text = text.simplified();
+    while (text.toUtf8().size() > 31) text.chop(1);
+    if (!text.isEmpty() && text.at(text.size()-1).isHighSurrogate()) text.chop(1);
+    if (instrumentName == text) return;
+    instrumentName = text;
+    updateInstrumentTip();
+    emit instrumentIconChanged();
+}
+
+void LocalTrackGroupView::editInstrumentName()
+{
+    if (videoChannel) return;
+    auto* dialog = new QInputDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Edit instrument name"));
+    dialog->setLabelText(tr("Instrument name (31 UTF-8 bytes maximum). Clear to use the icon name."));
+    dialog->setTextValue(getChannelGroupName());
+    if (auto* field = dialog->findChild<QLineEdit*>()) field->setMaxLength(31);
+    connect(dialog, &QInputDialog::textValueSelected, this, &LocalTrackGroupView::setCustomInstrumentName);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->show();
 }
 
 void LocalTrackGroupView::translateUi()
 {
+#ifdef JAMTABA_STANDALONE
+    updateInstrumentTip();
+#endif
     updateXmitButtonText();
 
     xmitButton->setToolTip(tr("Enable/disable your audio transmission for others"));
@@ -291,6 +344,12 @@ void LocalTrackGroupView::createChannelsActions(QMenu &menu)
 
 void LocalTrackGroupView::populateMenu(QMenu &menu)
 {
+#ifdef JAMTABA_STANDALONE
+    if (!videoChannel) {
+        menu.addAction(tr("Edit instrument name..."), this, &LocalTrackGroupView::editInstrumentName);
+        menu.addSeparator();
+    }
+#endif
     createPresetsActions(menu);
     menu.addSeparator();
     createChannelsActions(menu);

@@ -733,6 +733,8 @@ void LocalInputTrackSettings::write(QJsonObject &out) const
     for (const Channel &channel : channels) {
         QJsonObject channelObject;
         channelObject["instrument"] = channel.instrumentIndex;
+        if (!channel.instrumentName.isEmpty())
+            channelObject["instrumentName"] = channel.instrumentName;
         QJsonArray subchannelsArrays;
         int subchannelsCount = 0;
         for (const SubChannel &sub : channel.subChannels) {
@@ -819,6 +821,7 @@ void LocalInputTrackSettings::read(const QJsonObject &in, bool allowSubchannels)
             QJsonObject channelObject = channelsArray.at(i).toObject();
             persistence::Channel channel(getValueFromJson(channelObject, "instrument", static_cast<int>(-1)));
 
+            channel.instrumentName = channelObject.value("instrumentName").toString();
             if (channelObject.contains("subchannels")) {
 
                 QJsonArray subChannelsArray = channelObject["subchannels"].toArray();

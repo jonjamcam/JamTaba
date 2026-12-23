@@ -366,6 +366,7 @@ void MapWidget::paintEvent(QPaintEvent *event)
 
     // The VST3 viewport handles hovering while room clicks are disabled.
     const QVariant legendHover = property("vst3LegendHover");
+    const QVariant countries = window()->property("showMapCountries");
     if (!hoveredProfile.isNull() && width() > 8 && height() > 8) {
         const int side = qMin(80, qMin(width(), height()) - 8);
         const int x = qBound(4, int(hoveredLabel.center().x()) - side/2, width()-side-4);
@@ -374,7 +375,8 @@ void MapWidget::paintEvent(QPaintEvent *event)
         const QRect photo(x, y, side, side);
         p.fillRect(photo.adjusted(-2,-2,2,2), markerTextBackgroundColor);
         p.drawImage(photo, hoveredProfile);
-    } else if (legendHover.isValid() ? legendHover.toBool() : underMouse()) {
+    } else if (legendHover.isValid() ? legendHover.toBool() :
+               underMouse() && (!countries.isValid() || countries.toBool())) {
         drawCountriesLegend(p);
     }
 }

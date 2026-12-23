@@ -41,8 +41,14 @@ void MainWindowStandalone::initialize()
 {
     MainWindow::initialize();
     setWindowTitle(tr("JamTaba Revival 65 (%1 bits)").arg(QSysInfo::WordSize));
-    ui.masterControlsLayout->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
-    standalone::installDirectory(this, ui.menuPreferences, controller->getLoginService());
+    ui.masterControlsLayout->removeWidget(ui.masterFader);
+    ui.masterControlsLayout->setSpacing(2);
+    auto* masterRow = new QHBoxLayout;
+    masterRow->setSpacing(3);
+    masterRow->addWidget(ui.masterFader, 1);
+    masterRow->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
+    ui.masterControlsLayout->addLayout(masterRow);
+    standalone::installDirectory(this, ui.menuPreferences, ui.actionRemember, controller->getLoginService());
     restoreCachedPublicRooms();
 
     // Restore fullscreen only after the base GUI and public chat are initialized.
@@ -363,21 +369,36 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     auto* room = new NinjamRoomWindow(this, roomInfo, mainController);
     auto* row = new QHBoxLayout;
     static_cast<QVBoxLayout*>(room->layout())->insertLayout(1, row);
-    auto* gain = new AudioSlider(room);
+    row->addStretch();
+    // Keep the room strip with Master while the room owns its lifetime.
+    auto* strip = new QWidget(ui.masterControlsPanel);
+    ui.masterControlsLayout->addWidget(strip);
+    connect(room, &QObject::destroyed, strip, [strip] {
+        strip->hide();
+        strip->deleteLater();
+    });
+    auto* stack = new QVBoxLayout(strip);
+    stack->setContentsMargins(0, 0, 0, 0);
+    stack->setSpacing(2);
+    stack->addWidget(new QLabel(tr("room"), strip), 0, Qt::AlignCenter);
+    auto* roomRow = new QHBoxLayout;
+    roomRow->setSpacing(3);
+    stack->addLayout(roomRow);
+    auto* gain = new AudioSlider(strip);
     gain->setOrientation(Qt::Horizontal);
     gain->setStereo(true);
     gain->setPaintingDbMarkers(true);
     gain->setFixedHeight(20);
     gain->setRange(0, 126);
     gain->setToolTip(tr("Room volume (received musicians only)"));
-    row->addWidget(new QLabel(tr("Room"), room));
-    row->addWidget(gain, 1);
-    row->addWidget(gain->createPeakIndicator(tr("Room")));
-    auto* mute = new QPushButton(tr("M"), room);
+    roomRow->addWidget(gain, 1);
+    roomRow->addWidget(gain->createPeakIndicator(tr("Room")));
+    auto* mute = new QPushButton(tr("M"), strip);
+    mute->setFixedSize(20, 20);
     mute->setObjectName("muteButton");
     mute->setToolTip(tr("Mute received musicians"));
     mute->setCheckable(true);
-    row->addWidget(mute);
+    roomRow->addWidget(mute);
     auto* click = new QComboBox(room);
     click->setAccessibleName(tr("Metronome output"));
     click->setToolTip(tr("3/4 bypasses Master. Select four consecutive outputs in Audio preferences."));
@@ -441,7 +462,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     });
     connect(this, &MainWindowStandalone::audioOutputsChanged, room, syncOutputs);
     auto* meter = new QTimer(room);
-    connect(meter, &QTimer::timeout, room, [gain, mix] {
+    connect(meter, &QTimer::timeout, gain, [gain, mix] {
         gain->setPeak(mix->left.exchange(0.f), mix->right.exchange(0.f), 0.f, 0.f);
     });
     meter->start(40);

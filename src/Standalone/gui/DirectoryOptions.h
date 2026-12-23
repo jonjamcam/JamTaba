@@ -1,5 +1,7 @@
 #pragma once
 #include "gui/ListenUrlCheck.h"
+#include "gui/ListenColors.h"
+#include "MainController.h"
 #include "gui/MainWindow.h"
 #include "loginserver/LoginService.h"
 #include <QtWidgets>
@@ -10,13 +12,16 @@ struct DirectorySettings : QSettings
     DirectorySettings() : QSettings(IniFormat, UserScope, "JamTaba Revival", "Standalone") {}
 };
 
-inline void installDirectory(MainWindow* window, QMenu* menu, login::LoginService* service)
+inline void installDirectory(MainWindow* window, QMenu* menu, QAction* remember, login::LoginService* service)
 {
     DirectorySettings settings;
     service->setCockosOnlyForSession(settings.value("cockosOnly", false).toBool());
     service->setProfilePicturesEnabled(settings.value("pictures", false).toBool());
     window->setProperty("vst3ListenUrls", settings.value("listenUrls").toMap());
-    auto* edit = menu->addAction(QObject::tr("Room directory and Listen..."));
+    window->setProperty("showMapCountries", settings.value("showMapCountries", true).toBool());
+    auto* edit = new QAction(QObject::tr("Room directory and Listen..."), menu);
+    const auto actions = menu->actions();
+    menu->insertAction(actions.value(actions.indexOf(remember) + 1), edit);
     edit->setObjectName("vst3EditListenUrl");
     edit->setProperty("standaloneDirectory", true);
     QObject::connect(edit, &QAction::triggered, window, [=] {
@@ -24,7 +29,21 @@ inline void installDirectory(MainWindow* window, QMenu* menu, login::LoginServic
         edit->setData(QVariant());
         QDialog dialog(window);
         dialog.setWindowTitle(QObject::tr("Room directory and Listen"));
-        dialog.resize(540, 360);
+        dialog.setObjectName("standaloneDirectory");
+        const auto c = listenColors(window->getMainController()->getTheme());
+        dialog.setStyleSheet(QStringLiteral(
+            "QDialog#standaloneDirectory { background: %1; color: %3; }"
+            "#standaloneDirectory QLabel, #standaloneDirectory QCheckBox { background: transparent; color: %3; }"
+            "#standaloneDirectory QLineEdit, #standaloneDirectory QComboBox,"
+            "#standaloneDirectory QComboBox QAbstractItemView, #standaloneDirectory QPushButton {"
+            "background: %2; color: %3; border-image: none; border: 1px solid %4;"
+            "selection-background-color: %5; selection-color: white; padding: 4px; }"
+            "#standaloneDirectory QPushButton:enabled:hover, #standaloneDirectory QPushButton:pressed {"
+            "background: %5; color: white; }"
+            "#standaloneDirectory QPushButton:disabled, #standaloneDirectory QCheckBox:disabled { color: %4; }"
+            "#standaloneDirectory QLineEdit:focus { border-color: %3; }")
+            .arg(c.panel, c.field, c.ink, c.edge, c.accent));
+        dialog.resize(540, 400);
         auto* form = new QFormLayout(&dialog);
         auto* status = new QLabel(&dialog);
         status->setTextFormat(Qt::PlainText);
@@ -39,6 +58,9 @@ inline void installDirectory(MainWindow* window, QMenu* menu, login::LoginServic
         auto* pictures = new QCheckBox(QObject::tr("Show Ninbot profile pictures on maps"), &dialog);
         pictures->setChecked(service->profilePicturesEnabled());
         form->addRow(pictures);
+        auto* countries = new QCheckBox(QObject::tr("Show country names when hovering over room maps"), &dialog);
+        countries->setChecked(window->property("showMapCountries").toBool());
+        form->addRow(countries);
         auto* photoStatus = new QLabel(&dialog);
         photoStatus->setTextFormat(Qt::PlainText);
         photoStatus->setWordWrap(true);
@@ -130,6 +152,8 @@ inline void installDirectory(MainWindow* window, QMenu* menu, login::LoginServic
         saved.setValue("cockosOnly", cockos->isChecked());
         saved.setValue("pictures", pictures->isChecked());
         saved.setValue("listenUrls", urls);
+        saved.setValue("showMapCountries", countries->isChecked());
+        window->setProperty("showMapCountries", countries->isChecked());
         service->setCockosOnlyForSession(cockos->isChecked());
         service->setProfilePicturesEnabled(pictures->isChecked());
         window->setProperty("vst3ListenUrls", urls);

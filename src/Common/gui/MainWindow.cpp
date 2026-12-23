@@ -797,6 +797,7 @@ persistence::LocalInputTrackSettings MainWindow::getInputsSettings() const
     LocalInputTrackSettings settings;
     for (auto trackGroupView : localGroupChannels) {
         Channel channel(trackGroupView->getInstrumentIcon());
+        channel.instrumentName = trackGroupView->customInstrumentName();
         int subchannelsCount = 0;
         for (auto trackView : trackGroupView->getTracks<LocalTrackView *>()) {
             auto inputNode = trackView->getInputNode();
@@ -1071,6 +1072,9 @@ void MainWindow::initializeLocalInputChannels(const LocalInputTrackSettings &inp
         qCDebug(jtGUI) << "\tCreating channel "<< channelIndex;
         bool createFirstSubChannel = channel.subChannels.isEmpty();
         auto channelView = addLocalChannel(channelIndex, channel.instrumentIndex, createFirstSubChannel);
+#ifdef JAMTABA_STANDALONE
+        channelView->setCustomInstrumentName(channel.instrumentName);
+#endif
         for (const auto &subChannel : channel.subChannels) {
             qCDebug(jtGUI) << "\t\tCreating sub-channel ";
             auto subChannelView = channelView->addTrackView(channelIndex);
@@ -2417,9 +2421,11 @@ void MainWindow::collapseBottomArea(bool collapse)
         }
     }
     else {
-        ui.bottomPanelLayout->removeWidget(ui.masterFader);
-
-        ui.masterControlsLayout->addWidget(ui.masterFader);
+        // The standalone fader and peak indicator share a horizontal row.
+        if (ui.bottomPanelLayout->indexOf(ui.masterFader) >= 0) {
+            ui.bottomPanelLayout->removeWidget(ui.masterFader);
+            ui.masterControlsLayout->addWidget(ui.masterFader);
+        }
         ui.masterControlsPanel->setVisible(true);
 
         if (canHandleNinjamPanels)

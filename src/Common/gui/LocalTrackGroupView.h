@@ -47,6 +47,8 @@ public:
     QSize sizeHint() const override; // fixing #962
 
     QString getChannelGroupName() const;
+    QString customInstrumentName() const { return instrumentName; }
+    void setCustomInstrumentName(const QString &name);
 
     void setInstrumentIcon(int instrumentIndex);
     int getInstrumentIcon() const;
@@ -70,6 +72,9 @@ private:
     BlinkableButton *xmitButton;
     BlinkableButton *voiceChatButton;
     InstrumentsButton *instrumentsButton;
+    QString instrumentName;
+    void editInstrumentName();
+    void updateInstrumentTip();
 
     bool preparingToTransmit;
     bool usingSmallSpacingInLayouts;

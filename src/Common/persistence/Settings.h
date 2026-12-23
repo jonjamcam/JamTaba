@@ -314,6 +314,7 @@ class Channel
 public:
     explicit Channel(int instrumentIndex);
     int instrumentIndex;
+    QString instrumentName;
     QList<SubChannel> subChannels;
 };
 

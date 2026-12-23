@@ -51,3 +51,20 @@ The build uses the Build 64 static Qt and codec caches plus PortAudio 19.7
 included notices and Build 64 licensing notes before redistribution. The
 release x64 Microsoft Visual C++ runtime is required. This is a private test
 build. The existing VST3 binary is unchanged.
+
+## UI follow-up after the Build 65 test package
+
+These changes are source-only pending the next authorized build.
+
+- Check Preferences → Remember → Room directory and Listen in menu order.
+  Switch between light and dark themes, then reopen the directory. Turn off
+  the country list and confirm that map photos and individual tooltips remain.
+  Verify Cancel leaves the setting unchanged and OK persists across restarts.
+- Join a room and check that Room sits below Master on the bottom right.
+  Collapse and expand the panel, leave and rejoin. Check for duplicate strips
+  or detached peak lights.
+- Right-click an input instrument icon or choose Edit instrument name from the
+  input menu. Verify the name on a second client and after saving and loading
+  a preset. Clearing the name or choosing an icon restores the icon name.
+- Drive each input and subchannel separately to 0 dBFS. Check that the
+  corresponding peak indicator turns red and clears when clicked.
