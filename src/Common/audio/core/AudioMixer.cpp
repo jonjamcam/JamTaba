@@ -2,33 +2,6 @@
 #ifdef JAMTABA_STANDALONE
 #include "audio/NinjamTrackNode.h"
 #include "audio/MetronomeTrackNode.h"
-
-void audio::AudioMixer::RoomMix::prepare(unsigned frames)
-{
-    for (auto* buffer : {&main, &remote, &click}) {
-        buffer->setFrameLenght(frames);
-        buffer->zero();
-    }
-}
-
-void audio::AudioMixer::RoomMix::finish(SamplesBuffer& output, float master)
-{
-    remote.applyGain(muted.load() ? 0.f : gain.load(), 1.f);
-    const auto peak = remote.computePeak();
-    left.store(qMax(left.load(), peak.getLeftPeak()));
-    right.store(qMax(right.load(), peak.getRightPeak()));
-    main.add(remote);
-    const bool split = separateClick.load() && output.getChannels() >= 4;
-    if (!split) main.add(click);
-    main.applyGain(master, 1.f);
-    // SamplesBuffer::add(buffer) treats wider destinations as mono expansion.
-    // Write each hardware channel explicitly, keeping the master bus stereo.
-    output.zero();
-    for (int c = 0; c < qMin(2, output.getChannels()); ++c) {
-        output.add(c, main.getSamplesArray(c), main.getFrameLenght());
-        if (split) output.add(c + 2, click.getSamplesArray(c), click.getFrameLenght());
-    }
-}
 #endif
 #include "AudioNode.h"
 #include <QDebug>

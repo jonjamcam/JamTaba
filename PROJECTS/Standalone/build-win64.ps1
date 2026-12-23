@@ -3,6 +3,13 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $env:PATH = "C:\jt\qt\bin;$env:PATH"
 Copy-Item C:/jt/audio/portaudio.lib "$root/libs/static/win64-msvc"
+New-Item -Type Directory -Force "$root/build/MixTest" | Out-Null
+Push-Location "$root/build/MixTest"
+try {
+    qmake "$root/tests/auto/audio/StandaloneMix/StandaloneMix.pro" -spec win32-msvc "CONFIG+=release" "CONFIG-=debug"
+    nmake /NOLOGO
+    .\release\StandaloneMix.exe | Tee-Object "$root/routing.log"
+} finally { Pop-Location }
 foreach ($project in 'VstScanner','Standalone') {
     New-Item -Type Directory -Force "$root/build/$project" | Out-Null
     Push-Location "$root/build/$project"
@@ -21,7 +28,7 @@ foreach ($exe in 'Jamtaba2.exe','VstScanner.exe') {
 }
 Copy-Item C:/jt/audio/*.txt libs/notices
 Copy-Item C:/jt/qt/notices/* libs/notices -Recurse
-Copy-Item libs/notices,libs/versions.txt,imports.log package -Recurse
+Copy-Item libs/notices,libs/versions.txt,imports.log,routing.log,PROJECTS/Standalone/BUILD65.md package -Recurse
 # The hosted image may have no sound card. Report any startup dialog.
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'jt[\\/]qt' }) -join ';'
 $process = Start-Process -FilePath "$pwd/package/Jamtaba2.exe" -WorkingDirectory "$pwd/package" -PassThru

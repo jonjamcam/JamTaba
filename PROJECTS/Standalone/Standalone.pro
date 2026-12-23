@@ -173,3 +173,4 @@ linux{
     LIBS += -lz
 }
 win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp
+SOURCES += $$SOURCE_PATH/Standalone/audio/RoomMix.cpp
