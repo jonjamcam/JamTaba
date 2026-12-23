@@ -20,3 +20,19 @@ Public artifacts are distribution. Confirm rights for JamTaba code and assets an
 3. Record a known loop, play across interval boundaries, stop and clear. Check timing, clicks, stale audio and editor reopen.
 4. Change Metronome, Looper and Remember settings. Check Apply, Cancel, editor reopen, project reload and host restart against expected persistence.
 5. Remove and reload the plugin, close the project and quit. Record crashes, hangs, audio dropouts and reproduction steps separately from validator status.
+
+## Verified build record
+
+[Run 51363251019](https://github.com/jonjamcam/JamTaba/actions/runs/51363251019) built commit 9fc895e8 on windows-2022 with MSVC 14.44.35207 and Windows SDK 10.0.26100.0. The Steinberg validator passed 47 tests with zero failures. It reports stereo instead of mono and no 64-bit sample processing. REAPER behavior remains unverified.
+
+The bootstrap uses 2024.11.16 vcpkg tooling with the five older port recipes, hosted MSYS2 utilities and an explicit FFmpeg CMake helper. MSVC x64 uses the portable minimp3 multiply. The UPnP manager no longer includes an unused private header. The final link includes bcrypt for FFmpeg. The import audit found the release VC runtime and no separate Qt or codec DLLs.
+
+The first ten manual jobs used 56 min 15 s from job start to completion, including eight failed attempts. The final cached job took 3 min 38 s. Compressed caches measured 37.87 MiB for Qt and 33.13 MiB for codecs.
+
+For private testing, dispatch via GitHub CLI with distribute=false and test_certificate set to a base64 DER X.509 public encryption certificate. Keep the private key local. Extract test.cms from the encrypted artifact, then use OpenSSL locally.
+
+~~~sh
+openssl cms -decrypt -binary -inform DER -in test.cms -inkey recipient.key -out test.zip
+~~~
+
+Verify the ZIP hash against the run log before extracting. The private test ZIP from this run has SHA-256 57c41a083672a306b9cda2c67a264d4113e65949421db6d34508c36ea7680e93.
