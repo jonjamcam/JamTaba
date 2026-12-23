@@ -11,7 +11,8 @@ try {
     if ((git -C ports rev-parse HEAD) -ne 'b86c0c35b88e2bf3557ff49dc831689c2f085090') { throw 'Unexpected ports tree' }
     # Newer vcpkg recognizes MSVC 14.4x as v143. Keep the legacy codec recipes.
     git -C ports fetch --depth 1 origin refs/tags/2024.11.16
-    git -C ports checkout FETCH_HEAD -- scripts bootstrap-vcpkg.bat ports/vcpkg-cmake ports/vcpkg-cmake-config ports/pkgconf ports/vcpkg-tool-meson
+    git -C ports checkout FETCH_HEAD -- scripts bootstrap-vcpkg.bat ports
+    git -C ports checkout HEAD -- ports/ffmpeg ports/x264 ports/libogg ports/libvorbis ports/miniupnpc
     $env:VCPKG_ROOT = 'C:\jt\ports'
     $env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'
     $env:VCPKG_DISABLE_METRICS = '1'
