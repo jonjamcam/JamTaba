@@ -10,6 +10,8 @@
 //#include "looper/LooperPersistence.h"
 
 #include <QGridLayout>
+#include <QScreen>
+#include <QWindow>
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QKeyEvent>
@@ -350,15 +352,48 @@ void LooperWindow::handleModeChanged()
     mainController->storeLooperPreferredMode(static_cast<quint8>(looper->getMode()));
 }
 
+void LooperWindow::showEvent(QShowEvent *ev)
+{
+    QDialog::showEvent(ev);
+    // Only the VST3 bridge supplies a room grid. Wait for native frame margins
+    // and the host's placement of the dialog, including on subsequent shows.
+    if (roomFrames)
+        QTimer::singleShot(0, this, &LooperWindow::fitHostWindow);
+}
+
+void LooperWindow::fitHostWindow()
+{
+    if (!isVisible() || isMinimized() || !windowHandle() || !windowHandle()->screen())
+        return;
+
+    const QRect work = windowHandle()->screen()->availableGeometry();
+    if (work.isEmpty() || preferredHeight <= 0)
+        return;
+
+    const int decoration = qMax(0, frameGeometry().height() - height());
+    setFixedHeight(qMin(preferredHeight, qMax(1, work.height() - decoration)));
+
+    // QWidget::move uses the outer frame origin for a top-level dialog.
+    const QRect frame = frameGeometry();
+    const int rightmost = qMax(work.left(), work.right() - frame.width() + 1);
+    const int lowest = qMax(work.top(), work.bottom() - frame.height() + 1);
+    const QPoint target(qBound(work.left(), frame.left(), rightmost),
+                        qBound(work.top(), frame.top(), lowest));
+    if (target != frame.topLeft())
+        move(target);
+}
+
 void LooperWindow::handleNewMaxLayers(quint8 newMaxLayers)
 {
     updateControls();
     updateLayersVisibility(newMaxLayers);
 
     // Preserve the original row spacing as the layer count grows.
-    const int newHeight = 150 + newMaxLayers * 450 / 8;
-    setMinimumHeight(newHeight);
-    setMaximumHeight(newHeight);
+    preferredHeight = 150 + newMaxLayers * 450 / 8;
+    if (roomFrames && isVisible())
+        fitHostWindow();
+    else
+        setFixedHeight(preferredHeight);
 
     Q_ASSERT(mainController);
     mainController->storeLooperPreferredLayerCount(newMaxLayers);

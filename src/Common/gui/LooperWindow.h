@@ -49,6 +49,7 @@ public:
     void setTintColor(const QColor &color);
 
 protected:
+    void showEvent(QShowEvent *ev) override;
     void paintEvent(QPaintEvent *ev) override;
     void keyPressEvent(QKeyEvent *ev) override;
     void changeEvent(QEvent *ev) override;
@@ -71,6 +72,8 @@ private slots:
     void showSaveDialogs();
 
 private:
+    void fitHostWindow();
+    int preferredHeight = 0;
     Ui::LooperWindow *ui;
     Looper *looper;
 

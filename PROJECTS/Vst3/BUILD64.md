@@ -87,3 +87,7 @@ use a test input before sending anything.
    with one and two strips. Check that each mic stays visible above its meter,
    the panel fits the visible strips after theme changes and editor reopen,
    and toggling one mic leaves the other input and Transmit state unchanged.
+9. Set the VST3 looper to ten layers, close it, then reopen it repeatedly.
+   Verify the title bar can be dragged and the bottom controls are reachable
+   at 1366 × 768 with a visible taskbar. Repeat on a second monitor and at
+   increased display scaling. Check that an in-bounds position is preserved.
