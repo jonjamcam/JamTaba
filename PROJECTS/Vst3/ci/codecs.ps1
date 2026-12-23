@@ -13,6 +13,10 @@ try {
     git -C ports fetch --depth 1 origin refs/tags/2024.11.16
     git -C ports checkout FETCH_HEAD -- scripts bootstrap-vcpkg.bat ports
     git -C ports checkout HEAD -- ports/ffmpeg ports/x264 ports/libogg ports/libvorbis ports/miniupnpc
+    $manifest = 'ports/ports/ffmpeg/vcpkg.json'
+    $ffmpeg = Get-Content $manifest -Raw | ConvertFrom-Json -AsHashtable
+    $ffmpeg.dependencies += @(@{ name = 'vcpkg-cmake-get-vars'; host = $true })
+    $ffmpeg | ConvertTo-Json -Depth 20 | Set-Content $manifest
     # Avoid retired MSYS2 archive URLs in the historic vcpkg scripts.
     C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --needed --noconfirm make diffutils perl autoconf automake libtool pkgconf mingw-w64-x86_64-pkgconf'
     @'
