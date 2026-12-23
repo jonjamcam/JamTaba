@@ -13,6 +13,13 @@ try {
     git -C ports fetch --depth 1 origin refs/tags/2024.11.16
     git -C ports checkout FETCH_HEAD -- scripts bootstrap-vcpkg.bat ports
     git -C ports checkout HEAD -- ports/ffmpeg ports/x264 ports/libogg ports/libvorbis ports/miniupnpc
+    # Avoid retired MSYS2 archive URLs in the historic vcpkg scripts.
+    C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --needed --noconfirm make diffutils perl autoconf automake libtool pkgconf'
+    @'
+function(vcpkg_acquire_msys out_msys_root)
+    set("${out_msys_root}" "C:/msys64" PARENT_SCOPE)
+endfunction()
+'@ | Set-Content ports/scripts/cmake/vcpkg_acquire_msys.cmake
     $env:VCPKG_ROOT = 'C:\jt\ports'
     $env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'
     $env:VCPKG_DISABLE_METRICS = '1'
