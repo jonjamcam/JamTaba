@@ -2,6 +2,11 @@ name: Windows x64 VST3 Build 64
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: Test platform
+        type: choice
+        options: [windows, macos, linux]
+        default: windows
       standalone:
         type: boolean
         description: 'Build the standalone app and scanner instead of VST3'
@@ -16,10 +21,10 @@ on:
         default: false
 permissions:
   contents: read
-concurrency: jamtaba-build64-windows
+concurrency: jamtaba-build64-${{ inputs.platform || 'windows' }}
 jobs:
   build:
-    if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
+    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
     runs-on: windows-2022
     timeout-minutes: 350
     steps:
@@ -129,3 +134,30 @@ jobs:
           path: test.cms
           retention-days: 2
           if-no-files-found: error
+
+  desktop:
+    if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64' && (inputs.platform == 'macos' || inputs.platform == 'linux')
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || 'ubuntu-22.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Audio Unit
+        if: runner.os == 'macOS'
+        id: au
+        continue-on-error: true
+        run: xcodebuild -project PROJECTS/AUPlugin/JamTaba.xcodeproj -target JamTaba -configuration Deployment ARCHS=arm64 SDKROOT=macosx MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/au-build" build
+      - name: Build desktop and scanners
+        run: bash PROJECTS/Standalone/build-unix.sh
+        env:
+          CERT: ${{ inputs.test_certificate }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.test_certificate != ''
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+      - if: steps.au.outcome == 'failure'
+        run: exit 1

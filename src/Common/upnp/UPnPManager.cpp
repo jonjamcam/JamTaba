@@ -65,7 +65,11 @@ void UPnPManager::openPort(quint16 port)
 
     char lanaddr[64] = "unset";	/* my ip address on the LAN */
 
+#if MINIUPNPC_API_VERSION >= 18
+    int result = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr), nullptr, 0);
+#else
     int result = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr));
+#endif
 
     if (result == 2 || result == 3) {
         if (result == 2)

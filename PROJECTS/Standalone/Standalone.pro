@@ -142,7 +142,7 @@ macx{
         INCLUDEPATH = $$quote($$MAC_DEPS/include) $$quote($$MAC_DEPS/include/miniupnpc) $$INCLUDEPATH
         MAC_LIBDIR = $$MAC_DEPS/lib
     }
-    for(lib, MAC_ARCHIVES): LIBS += $$quote($$MAC_LIBDIR/lib$${lib}.a)
+    !jt_system_deps:for(lib, MAC_ARCHIVES): LIBS += $$quote($$MAC_LIBDIR/lib$${lib}.a)
     LIBS += -lz -liconv
     LIBS += -framework IOKit
     LIBS += -framework CoreAudio
@@ -160,3 +160,9 @@ macx{
 linux:include(linux/standalone.pri)
 win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp
 SOURCES += $$SOURCE_PATH/Standalone/audio/RoomMix.cpp
+
+unix:jt_system_deps {
+    CONFIG += link_pkgconfig
+    PKGCONFIG += portaudio-2.0 vorbisfile vorbisenc vorbis ogg libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc
+    INCLUDEPATH += $$system(pkg-config --variable=includedir miniupnpc)/miniupnpc
+}

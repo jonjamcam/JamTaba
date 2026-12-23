@@ -22,7 +22,7 @@ JT_PREFIX = $$(JAMTABA_LINUX_DEPS)
 
 # Static archives must follow their consumers for GNU ld.
 JT_ARCHIVES = portaudio vorbisfile vorbisenc vorbis ogg avformat avcodec swscale swresample avutil x264 miniupnpc
-for(name, JT_ARCHIVES) {
+!jt_system_deps:for(name, JT_ARCHIVES) {
     archive = $$quote($$JT_LINUX_LIBDIR/lib$${name}.a)
     !exists($$archive): error(Missing Linux dependency $$archive)
     LIBS += $$archive
