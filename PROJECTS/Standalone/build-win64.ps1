@@ -30,6 +30,16 @@ try {
     $process.Refresh()
     if ($process.HasExited) { throw "Standalone exited on startup ($($process.ExitCode))" }
     "Startup after 15s - title [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log
+    if ($process.MainWindowTitle -eq 'Fatal error!') {
+        # main.cpp displays this modal when the hosted machine has no audio device.
+        if (!$process.CloseMainWindow()) { throw 'Could not close audio warning' }
+        Start-Sleep -Seconds 10
+        $process.Refresh()
+    }
+    if ($process.HasExited -or !$process.Responding -or $process.MainWindowTitle -notlike 'JamTaba*') {
+        throw "Expected responsive JamTaba window, got [$($process.MainWindowTitle)] exit [$($process.ExitCode)]"
+    }
+    "Main window [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log -Append
 } finally {
     if (!$process.HasExited) { $process.Kill() }
 }

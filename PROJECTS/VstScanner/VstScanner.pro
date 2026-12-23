@@ -61,7 +61,8 @@ win32{
 
     win32-msvc*{#all msvc compilers
         #windows XP support
-        QMAKE_LFLAGS_WINDOWS = /SUBSYSTEM:WINDOWS,5.01 /SUBSYSTEM:CONSOLE,5.01
+        contains(QMAKE_TARGET.arch, x86_64): QMAKE_LFLAGS_WINDOWS = /SUBSYSTEM:CONSOLE
+        else: QMAKE_LFLAGS_WINDOWS = /SUBSYSTEM:WINDOWS,5.01 /SUBSYSTEM:CONSOLE,5.01
 
 
         CONFIG(release, debug|release) {
