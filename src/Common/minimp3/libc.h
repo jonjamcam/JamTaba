@@ -42,7 +42,7 @@
 #endif
 #include <math.h>
 
-#ifndef __int8_t_defined
+#if defined(_MSC_VER) && !defined(__int8_t_defined)
     #define __int8_t_defined
     typedef unsigned char  uint8_t;
     typedef   signed char   int8_t;
