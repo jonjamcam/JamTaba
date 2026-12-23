@@ -205,6 +205,8 @@ protected:
     QComboBox *cameraCombo;
     QVBoxLayout *cameraLayout;
     QString preferredCameraName;
+    QPushButton *sharePreview = nullptr;
+    bool previewOnly = false;
 
     QColor tintColor;
 

@@ -79,6 +79,7 @@ HEADERS += audio/Mp3Decoder.h
 HEADERS += audio/Resampler.h
 HEADERS += video/FFMpegMuxer.h
 HEADERS += video/FFMpegDemuxer.h
+HEADERS += video/CameraPreference.h
 HEADERS += video/VideoFrameGrabber.h
 HEADERS += video/VideoWidget.h
 HEADERS += file/FileReader.h

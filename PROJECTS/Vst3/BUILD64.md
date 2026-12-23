@@ -75,5 +75,11 @@ use a test input before sending anything.
    removing input 2 ends its audio interval before video moves to channel 2.
 6. Test missing, busy and denied cameras. Stop sharing, close the panel,
    leave, reconnect and close the editor. Verify camera release and no
-   automatic restart. Check host CPU, memory, audio continuity and the
+   automatic transmission. Check host CPU, memory, audio continuity and the
    absence of stale video after each transition.
+7. Restart with the camera on and off in each client. Standalone restores
+   local preview at startup. VST3 restores preview when Video opens.
+   Verify that restored preview sends no JTBv until Share camera is pressed.
+   Stop sharing or turn the camera off and restart to verify it stays off.
+   Unplug the saved camera and check that another device never starts
+   automatically. Check that each client remembers its own choice.

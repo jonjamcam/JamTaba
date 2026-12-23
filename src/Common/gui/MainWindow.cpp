@@ -55,6 +55,7 @@
 #include <QDateTime>
 #include <QImage>
 #include <QCameraInfo>
+#include "video/CameraPreference.h"
 #include <QToolTip>
 #include <QHelpEvent>
 #include <QHoverEvent>
@@ -262,11 +263,18 @@ void MainWindow::initializeCamera(const QString &cameraDeviceName)
 
     preferredCameraName = cameraDeviceName.isEmpty() ? QCameraInfo::defaultCamera().deviceName() : cameraDeviceName;
 
-    camera = new QCamera(preferredCameraName.toUtf8());
+    camera = new QCamera(preferredCameraName.toUtf8(), this);
 
-    connect(camera, static_cast<void(QCamera::*)(QCamera::Error)>(&QCamera::error), [=]()
+    auto source = camera;
+    connect(camera, static_cast<void(QCamera::*)(QCamera::Error)>(&QCamera::error), this, [this, source]()
     {
-        QMessageBox::critical(this, tr("Error!"), camera->errorString());
+        if (!mainController || source != camera) return;
+        const auto message = source->errorString();
+        QTimer::singleShot(0, this, [this, source, message] {
+            if (!mainController || source != camera) return;
+            cameraView->activate(false);
+            showMessageBox(tr("Camera"), message, QMessageBox::Warning);
+        });
     });
 
     if (videoFrameGrabber)
@@ -292,6 +300,10 @@ void MainWindow::initializeCamera(const QString &cameraDeviceName)
     }
 
     setCameraComboVisibility(camera->state() == QCamera::ActiveState);
+#ifdef JAMTABA_STANDALONE
+    if (camera->state() == QCamera::ActiveState)
+        cameraPreference::remember(QStringLiteral("Standalone"), preferredCameraName);
+#endif
 
     // adjust selected camera in combo
     for(int i = 0 ; i < cameraCombo->count(); i++) {
@@ -328,6 +340,11 @@ QSize MainWindow::getBestCameraResolution(const QList<QSize> resolutions) const
 void MainWindow::changeCameraStatus(bool activated)
 {
     if (!activated) {
+        previewOnly = false;
+        if (sharePreview) sharePreview->hide();
+#ifdef JAMTABA_STANDALONE
+        cameraPreference::remember(QStringLiteral("Standalone"), QString());
+#endif
         mainController->finishVideoUpload();
         if (camera) {
             camera->unload();
@@ -354,9 +371,9 @@ void MainWindow::changeCameraStatus(bool activated)
     if (!videoFrameGrabber) {
         videoFrameGrabber = new CameraFrameGrabber(this);
 
-        connect(videoFrameGrabber, &CameraFrameGrabber::frameAvailable, [=](const QImage &frame) {
+        connect(videoFrameGrabber, &CameraFrameGrabber::frameAvailable, this, [this](const QImage &frame) {
 
-            if (mainController && !mainController->isPlayingInNinjamRoom()) {
+            if (mainController && (previewOnly || !mainController->isPlayingInNinjamRoom())) {
                 if (cameraView)
                     cameraView->setCurrentFrame(frame);
             }
@@ -404,6 +421,23 @@ void MainWindow::initializeCameraWidget()
 
             cameraLayout->addWidget(cameraView, 1, Qt::AlignHCenter);
             cameraLayout->addWidget(cameraCombo);
+#ifdef JAMTABA_STANDALONE
+            sharePreview = new QPushButton(tr("Share camera"), this);
+            sharePreview->hide();
+            cameraLayout->addWidget(sharePreview);
+            connect(sharePreview, &QPushButton::clicked, this, [this] {
+                if (!previewOnly || !camera || !cameraView->isActivated()) return;
+                auto service = mainController->getNinjamService();
+                auto server = service ? service->getCurrentServer() : nullptr;
+                if (!server || server->getMaxChannels() <= localGroupChannels.size()) {
+                    showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
+                    return;
+                }
+                previewOnly = false;
+                sharePreview->hide();
+                updateChannelsNames();
+            });
+#endif
 
             auto leftPanelLayout = static_cast<QVBoxLayout *>(ui.leftPanel->layout());
             leftPanelLayout->addLayout(cameraLayout);
@@ -419,7 +453,7 @@ QCamera::FrameRateRange MainWindow::getBestSupportedFrameRate() const
 
 bool MainWindow::cameraIsActivated() const
 {
-    return cameraView && cameraView->isActivated();
+    return !previewOnly && cameraView && cameraView->isActivated();
 }
 
 QImage MainWindow::pickCameraFrame() const
@@ -668,6 +702,18 @@ void MainWindow::initialize()
     showBusyDialog(tr("Loading rooms list ..."));
 
     doWindowInitialization();
+#ifdef JAMTABA_STANDALONE
+    const auto savedCamera = cameraPreference::device(QStringLiteral("Standalone"));
+    if (cameraView && !savedCamera.isEmpty()) {
+        for (const auto &info : QCameraInfo::availableCameras()) {
+            if (info.deviceName() != savedCamera) continue;
+            preferredCameraName = savedCamera;
+            previewOnly = true;
+            cameraView->activate(true);
+            break;
+        }
+    }
+#endif
 
     auto localChannels = getLocalChannels<LocalTrackGroupView *>();
     Q_ASSERT(!localChannels.isEmpty());
@@ -2365,6 +2411,7 @@ void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
     qCDebug(jtGUI) << "hidding busy dialog...";
     hideBusyDialog();
 
+    if (previewOnly && sharePreview) sharePreview->show();
     if (cameraIsActivated()) {
         auto service = mainController->getNinjamService();
         if (service && service->getCurrentServer() && roomInfo.getMaxChannels() > localGroupChannels.size())
@@ -3076,6 +3123,7 @@ void MainWindow::prepareTransmission()
 
 void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMessage)
 {
+    if (sharePreview) sharePreview->hide();
     hideBusyDialog();
 
     // unlock the user name field
