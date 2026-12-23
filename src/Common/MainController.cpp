@@ -13,6 +13,7 @@
 #include "audio/core/LocalInputGroup.h"
 #include "audio/RoomStreamerNode.h"
 #include "ninjam/client/Service.h"
+#include "ninjam/client/ServerInfo.h"
 #include "recorder/JamRecorder.h"
 #include "recorder/ReaperProjectGenerator.h"
 #include "recorder/ClipSortLogGenerator.h"
@@ -182,8 +183,7 @@ void MainController::finishUploads()
         ninjamService->sendIntervalPart(audioInterval.getGUID(), QByteArray(), true);
     }
 
-    if (videoIntervalToUpload)
-        ninjamService->sendIntervalPart(videoIntervalToUpload->getGUID(), QByteArray(), true);
+    finishVideoUpload();
 }
 
 void MainController::quitFromNinjamServer(const QString &error)
@@ -368,21 +368,27 @@ void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, qui
     }
 }
 
+void MainController::finishVideoUpload()
+{
+    if (videoIntervalToUpload && ninjamService && ninjamService->getCurrentServer())
+        ninjamService->sendIntervalPart(videoIntervalToUpload->getGUID(), videoIntervalToUpload->getData(), true);
+    videoIntervalToUpload.reset();
+}
+
 void MainController::enqueueVideoDataToUpload(const QByteArray &encodedData, bool isFirstPart)
 {
-    if (!ninjamService)
+    auto server = ninjamService ? ninjamService->getCurrentServer() : nullptr;
+    if (!server || !mainWindow || !mainWindow->cameraIsActivated())
+        return;
+
+    const int videoChannelIndex = mainWindow->getChannelGroupsCount();
+    if (videoChannelIndex >= server->getMaxChannels())
         return;
 
     if (isFirstPart) {
-        if (videoIntervalToUpload) {
-            // flush the end of previous interval
-            ninjamService->sendIntervalPart(videoIntervalToUpload->getGUID(), videoIntervalToUpload->getData(), true); // is the last part of interval
-            videoIntervalToUpload->clear();
-        }
-
+        finishVideoUpload();
         videoIntervalToUpload.reset(new UploadIntervalData()); // generate a new GUID
 
-        static const auto videoChannelIndex = 1; // always sending video in 2nd channel to avoid drop intervals in first channel
         ninjamService->sendIntervalBegin(videoIntervalToUpload->getGUID(), videoChannelIndex, false); // starting a new video interval
     }
 
@@ -1129,6 +1135,7 @@ void MainController::stopNinjamController()
         ninjamController->stop(true);
 
     audioIntervalsToUpload.clear();
+    videoIntervalToUpload.reset();
 
     videoEncoder.finish(); // release memory used by video encoder
 }

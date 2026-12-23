@@ -28,7 +28,7 @@ class VideoPanel final : public QDialog {
     QImage latest;
     std::shared_ptr<VideoCodec> encoder;
     bool encoding=false, decoding=false;
-    unsigned txToken=0,rxToken=0;
+    unsigned generation=0,txToken=0,rxToken=0;
     qint64 first=-1,playAt=-1,nextAt=-1,lastCapture=-1;
     unsigned gridGeneration=0;
     QByteArray incoming,download;
@@ -59,7 +59,7 @@ class VideoPanel final : public QDialog {
     }
     void startCamera(){
         if(devices->currentIndex()<0 || !onSharing || !onSharing(true)){
-            notice->setText(tr("Select a camera. Sharing requires two server channels and at most one audio send."));
+            notice->setText(tr("Select a camera. Video needs a free channel after audio (three channels for two sends)."));
             return;
         }
         sharing=true;
@@ -115,12 +115,12 @@ class VideoPanel final : public QDialog {
             first=grid.first;
         }
         const auto codec=encoder;
-        const auto token=txToken;
+        const auto token=txToken, stream=generation;
         auto* watcher=new QFutureWatcher<QByteArray>(this);
         encoding=true;
-        connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[this,watcher,token,begin]{
+        connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[this,watcher,token,stream,begin]{
             encoding=false; watcher->deleteLater();
-            if(token!=txToken || !sharing)return;
+            if(token!=txToken || stream!=generation || !sharing)return;
             const auto bytes=watcher->result();
             if(bytes.isEmpty() || !sendFrame || !sendFrame(bytes,begin)){
                 stopCamera();notice->setText(tr("Video stopped. Check the encoder and connection."));return;
@@ -176,13 +176,21 @@ public:
     void shutdown(){
         tick.stop();stopCamera();clearRemote();players->clear();
     }
-    void removePlayer(const QString& user){
-        const int index=players->findData(user);
-        if(index>=0)players->removeItem(index);
+    void restartInterval(){
+        ++generation;
+        first=-1;
+        encoder.reset();
     }
-    void beginDownload(const QString& user,const QByteArray& guid){
+    void removePlayer(const QString& user,int wire=-1){
+        const int index=players->findData(user);
+        if(index>=0 && (wire<0 || players->itemData(index,Qt::UserRole+1).toInt()==wire))players->removeItem(index);
+    }
+    void beginDownload(const QString& user,const QByteArray& guid,int wire){
         if(!isVisible())return;
         if(players->findData(user)<0 && players->count()<64)players->addItem(user.section('@',0,0),user);
+        const int index=players->findData(user);
+        if(index<0)return;
+        players->setItemData(index,wire,Qt::UserRole+1);
         if(players->currentData().toString()!=user)return;
         incoming=guid;download.clear();
     }

@@ -159,9 +159,9 @@ protected:
         if (!bus || !getCurrentServer() || !getCurrentServer()->getBpm() ||
             msg.getChannelIndex() >= 32 || msg.getGUID()==QByteArray(16,0)) return;
         if(!msg.isAudio()){
-            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()==1 &&
+            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()>0 &&
                getCurrentServer()->containsUser(msg.getUserName()))
-                video->beginDownload(msg.getUserName(),msg.getGUID());
+                video->beginDownload(msg.getUserName(),msg.getGUID(),msg.getChannelIndex());
             return;
         }
         const auto key=channelKey(msg.getUserName(),msg.getChannelIndex());
@@ -319,6 +319,10 @@ class RoomPage final : public QWidget {
     }
     VideoPanel* video=nullptr;
     QPushButton* videoButton=nullptr;
+    int videoWire=-1;
+    static int requiredChannels(unsigned mask,bool sharing) {
+        return (mask==3 ? 2 : 1) + (sharing ? 1 : 0);
+    }
     QByteArray videoUpload;
     void finishVideo(){
         const auto id=videoUpload;
@@ -336,11 +340,16 @@ class RoomPage final : public QWidget {
             list.append(channel);
         }
         if(video && video->sharing){
-            // JamTaba reserves wire index 1 for its JTBv stream.
+            // Keep the first audio slot even during camera-only transmission.
             if(list.isEmpty()){
                 ChannelMetadata silent{};
                 silent.name=outgoingName();
                 list.append(silent);
+            }
+            if(videoWire!=list.size()){
+                finishVideo();
+                video->restartInterval();
+                videoWire=list.size();
             }
             ChannelMetadata camera{};
             camera.name=QStringLiteral("Video");
@@ -392,7 +401,7 @@ class RoomPage final : public QWidget {
         auto* server=client->getCurrentServer();
         txPeriod=server && server->getMaxChannels() && server->getBpm()?60000.*server->getBpi()/server->getBpm():0;
         const unsigned mask=selectedMask();
-        if(!server || !mask || (mask==3 && video && video->sharing) || server->getMaxChannels()<(mask==3?2:1)){
+        if(!server || !mask || server->getMaxChannels()<requiredChannels(mask,video && video->sharing)){
             endTx(true);
             logLine(!mask?tr("Select a send in Local channels."):tr("The server does not allow this many channels."));
             return;
@@ -1167,14 +1176,10 @@ public:
         connect(tx,&QPushButton::clicked,this,[this,i](bool checked){
             const unsigned bit=1u<<i;
             const unsigned next=checked?(activeMask|bit):(activeMask&~bit);
-            if(next==3 && video && video->sharing){
+            const auto server=client->getCurrentServer();
+            if(next && (!server || server->getMaxChannels()<requiredChannels(next,video && video->sharing))){
                 syncTransmit();
-                logLine(tr("Stop sharing video before enabling both audio sends."));
-                return;
-            }
-            if(next==3 && client->getCurrentServer()->getMaxChannels()<2){
-                syncTransmit();
-                logLine(tr("This server allows only one channel."));
+                logLine(tr("No free server channel for another audio send."));
                 return;
             }
             if(announced)endTx(true);
@@ -1274,7 +1279,7 @@ public:
             connect(videoButton,&QPushButton::clicked,video,&VideoPanel::openPanel);
             video->onSharing=[this](bool on){
                 if(!joined || ended || !client || !client->getCurrentServer())return false;
-                if(on && (activeMask==3 || client->getCurrentServer()->getMaxChannels()<2))return false;
+                if(on && client->getCurrentServer()->getMaxChannels()<requiredChannels(activeMask,true))return false;
                 if(!on)finishVideo();
                 video->sharing=on;
                 videoButton->setText(on?tr("Video ON"):tr("Video"));
@@ -1286,7 +1291,7 @@ public:
                 if(begin){
                     finishVideo();
                     videoUpload=QUuid::createUuid().toRfc4122();
-                    client->sendIntervalBegin(videoUpload,1,false);
+                    client->sendIntervalBegin(videoUpload,videoWire,false);
                 }
                 if(videoUpload.isEmpty())return false;
                 client->sentBytes+=bytes.size();
@@ -2356,7 +2361,7 @@ private:
             for (const auto& ch : user.getChannels()) {
                 if (ch.isActive()) channels[ch.getIndex()] = ch.getName().left(80);
                 else {
-                    if(video && ch.getIndex()==1)video->removePlayer(user.getFullName());
+                    if(video)video->removePlayer(user.getFullName(),ch.getIndex());
                     channels.remove(ch.getIndex());
                     if(receive) receive->forget(channelKey(user.getFullName(),ch.getIndex()));
                 }

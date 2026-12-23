@@ -193,7 +193,7 @@ Server::Server() :
     bpi(16),
     topic("No topic!"),
     licence("No licence at moment!"),
-    maxChannels(2),
+    maxChannels(3),
     maxUsers(4),
     keepAlivePeriod(30),
     votingSettings({0.6, 10000}) // 60% for threshold, 60 seconds to vote expiration

@@ -109,6 +109,7 @@ public:
     // main audio processing routine
     virtual void process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate);
 
+    void finishVideoUpload();
     void sendNewChannelsNames(const QList<ChannelMetadata> &channels);
     void sendRemovedChannelMessage(int removedChannelIndex);
 

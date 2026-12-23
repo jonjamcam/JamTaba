@@ -477,9 +477,11 @@ void NinjamTrackView::setDownloadedChunksDisplayVisibility(bool visible)
 
 void NinjamTrackView::setChannelName(const QString &name)
 {
+    const bool wasVideo = isVideoChannel();
     instrumentsButton->setToolTip(name);
-
     instrumentsButton->setInstrumentIcon(guessInstrumentIcon());
+    if (wasVideo && !isVideoChannel())
+        show(); // The sender moved video to a higher slot and reused this one for audio.
 }
 
 void NinjamTrackView::setPan(int value)

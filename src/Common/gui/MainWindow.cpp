@@ -7,6 +7,7 @@
 #include "LocalTrackGroupView.h"
 #include "NinjamRoomWindow.h"
 #include "ninjam/client/Service.h"
+#include "ninjam/client/ServerInfo.h"
 #include "UserNameDialog.h"
 #include "JamRoomViewPanel.h"
 #include "widgets/MapWidget.h"
@@ -326,39 +327,29 @@ QSize MainWindow::getBestCameraResolution(const QList<QSize> resolutions) const
 
 void MainWindow::changeCameraStatus(bool activated)
 {
-    if (camera) {
-
-        // camera is used by another application?
-        if (camera->status() == QCamera::UnloadedStatus && camera->state() == QCamera::UnloadedState) {
-            camera->unload();
-            cameraView->setVisible(false);
-            return;
-        }
-    }
-
     if (!activated) {
+        mainController->finishVideoUpload();
         if (camera) {
             camera->unload();
             camera->deleteLater();
             camera = nullptr;
-
+        }
+        if (videoFrameGrabber) {
             videoFrameGrabber->deleteLater();
             videoFrameGrabber = nullptr;
-
-            setCameraComboVisibility(false);
-
-            if (localGroupChannels.size() > 1) {
-                auto secondChannel = localGroupChannels.at(1);
-                if (secondChannel && secondChannel->isVideoChannel()) {
-                    removeChannelsGroup(secondChannel->getChannelIndex());
-                }
-            }
-
-            return;
         }
+        setCameraComboVisibility(false);
+        updateChannelsNames();
+        return;
     }
 
-    // activating the camera?
+    auto service = mainController->getNinjamService();
+    auto server = service ? service->getCurrentServer() : nullptr;
+    if (server && server->getMaxChannels() <= localGroupChannels.size()) {
+        cameraView->activate(false);
+        showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
+        return;
+    }
 
     if (!videoFrameGrabber) {
         videoFrameGrabber = new CameraFrameGrabber(this);
@@ -375,34 +366,10 @@ void MainWindow::changeCameraStatus(bool activated)
 
     initializeCamera(preferredCameraName);
 
-    if(camera && camera->state() != QCamera::ActiveState) { // camera is used by another application?
-        camera->unload();
-
-        videoFrameGrabber->deleteLater();
-        videoFrameGrabber = nullptr;
-
+    if (!camera || camera->state() != QCamera::ActiveState)
         cameraView->activate(false);
-    }
-    else { // if the camera is correctly activated we need need create a 2nd channel to xmit the video
-
-        while (localGroupChannels.size() > 1)
-            removeChannelsGroup(localGroupChannels.at(1)->getChannelIndex()); // delete the 2nd channel if exists
-
-        addChannelsGroup(-1); // add the 2nd channel using the default icon
-
-        auto secondChannel = localGroupChannels.at(1);
-        secondChannel->setPeakMeterMode(localGroupChannels.first()->isShowingPeakMeterOnly());
-        if (secondChannel) {
-            auto channelIndex = secondChannel->getChannelIndex();
-            auto voiceChatActivated = mainController->isVoiceChatActivated(channelIndex);
-            if (voiceChatActivated) {
-                mainController->setVoiceChatStatus(channelIndex, false);
-            }
-
-            secondChannel->setAsVideoChannel();
-        }
-    }
-
+    else
+        updateChannelsNames();
 }
 
 void MainWindow::selectNewCamera(int cameraIndex)
@@ -871,6 +838,8 @@ void MainWindow::removeChannelsGroup(int channelIndex)
     if (localGroupChannels.size() > 1) { // the first channel group can't be removed
         if (channelIndex >= 0 && channelIndex < localGroupChannels.size()) {
             auto channel = localGroupChannels.at(channelIndex);
+            if (cameraIsActivated())
+                mainController->finishVideoUpload();
             ui.localTracksLayout->removeWidget(channel);
             localGroupChannels.removeAt(channelIndex);
 
@@ -879,10 +848,10 @@ void MainWindow::removeChannelsGroup(int channelIndex)
             channel->deleteLater();
 
             // TODO Refactoring: emit a signal 'localChannel removed' and catch this signal in NinjamController
-            mainController->sendRemovedChannelMessage(channelIndex);
-
-            if (channel->isVideoChannel())
-                cameraView->activate(false); // deactivate the camera if the 2nd channel is deleted
+            if (cameraIsActivated())
+                updateChannelsNames();
+            else
+                mainController->sendRemovedChannelMessage(channelIndex);
 
             update();
         }
@@ -899,6 +868,15 @@ void MainWindow::highlightChannelGroup(int index) const
 void MainWindow::addChannelsGroup(int instrumentIndex)
 {
     int channelIndex = localGroupChannels.size();
+    if (cameraIsActivated()) {
+        auto service = mainController->getNinjamService();
+        auto server = service ? service->getCurrentServer() : nullptr;
+        if (server && server->getMaxChannels() < channelIndex + 2) {
+            showMessageBox(tr("Audio"), tr("Stop video first. This server has no free channel."), QMessageBox::Warning);
+            return;
+        }
+        mainController->finishVideoUpload();
+    }
     addLocalChannel(channelIndex, instrumentIndex, true);
 
     if (mainController->isPlayingInNinjamRoom()) {
@@ -2327,6 +2305,14 @@ QList<ninjam::client::ChannelMetadata> MainWindow::getChannelsMetadata() const
         channelsMetadata.append(channelData);
     }
 
+    // Authentication supplies the server limit. Advertise video only after that.
+    auto service = mainController->getNinjamService();
+    auto server = service ? service->getCurrentServer() : nullptr;
+    if (cameraIsActivated() && server && server->getMaxChannels() > channelsMetadata.size()) {
+        ninjam::client::ChannelMetadata video{};
+        video.name = QStringLiteral("Video");
+        channelsMetadata.append(video);
+    }
     return channelsMetadata;
 }
 
@@ -2377,6 +2363,16 @@ void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
 {
     qCDebug(jtGUI) << "hidding busy dialog...";
     hideBusyDialog();
+
+    if (cameraIsActivated()) {
+        auto service = mainController->getNinjamService();
+        if (service && service->getCurrentServer() && roomInfo.getMaxChannels() > localGroupChannels.size())
+            service->sendNewChannelsListToServer(getChannelsMetadata());
+        else {
+            cameraView->activate(false);
+            showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
+        }
+    }
 
     setUserNameReadOnlyStatus(true); // lock the user name field, user name can't be changed when jamming
 

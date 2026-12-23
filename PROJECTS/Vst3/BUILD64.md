@@ -58,11 +58,16 @@ use a test input before sending anything.
 4. Open Video in the room. Select an incoming musician without starting a
    camera. Allow for a complete incoming interval and a playback boundary.
    Check a change of musician, a disconnect and a room with no video.
-5. With at most one audio send active and two server channels available,
-   select a camera and press Share camera. Check the local preview and
-   reception in standalone. Reverse the test. JamTaba video uses JTBv on
-   the second wire channel, H.264 at 320 × 240 and a target of 10 fps.
-   Verify that the two-audio-send conflict is reported in both directions.
+5. Test VST3 to standalone and the reverse on the built-in three-channel
+   server. Check JTBv video on channel 2 with one audio channel and on
+   channel 3 with two. Standalone counts configured audio groups. VST3
+   packs active sends and reserves channel 1 when only video is enabled.
+   Add and remove the second send during sharing. Allow an interval for
+   video to resume and check both audio sources independently. Stop the
+   camera and verify that input settings and voice mode remain intact.
+   On a two-channel server, verify that starting video with two sends or
+   adding a second send during video is refused without losing a stream.
+   Also try joining with the standalone camera already on.
 6. Test missing, busy and denied cameras. Stop sharing, close the panel,
    leave, reconnect and close the editor. Verify camera release and no
    automatic restart. Check host CPU, memory, audio continuity and the

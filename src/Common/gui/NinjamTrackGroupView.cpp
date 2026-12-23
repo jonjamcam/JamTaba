@@ -167,15 +167,12 @@ QColor NinjamTrackGroupView::getTintColor() const
 void NinjamTrackGroupView::addVideoInterval(const QByteArray &encodedVideoData)
 {
 
-    // hide the video (2nd) channel
-    if (trackViews.size() > 1) {
-        auto audioChannel = getTracks<NinjamTrackView *>().at(0);
-        auto videoChannel = getTracks<NinjamTrackView *>().at(1);
-        if (videoChannel->isVideoChannel()) {
-            videoChannel->setVisible(false);
-
-            audioChannel->setToWide(); // when using video the audio channel is forced to wide
-        }
+    const auto tracks = getTracks<NinjamTrackView *>();
+    for (auto track : tracks) {
+        if (track->isVideoChannel())
+            track->hide();
+        else if (tracks.size() == 2)
+            track->setToWide();
     }
 
     FFMpegDemuxer *videoDecoder = new FFMpegDemuxer(this, encodedVideoData);
@@ -491,8 +488,10 @@ Qt::Orientation NinjamTrackGroupView::getTracksOrientation() const
 
 void NinjamTrackGroupView::setNarrowStatus(bool narrow)
 {
-    auto containsVideoChannel = trackViews.size() > 1 && getTracks<NinjamTrackView *>().at(1)->isVideoChannel();
-    auto setToWide = (!narrow && trackViews.size() <= 1) || containsVideoChannel;
+    bool containsVideoChannel = false;
+    for (auto track : getTracks<NinjamTrackView *>())
+        containsVideoChannel |= track->isVideoChannel();
+    auto setToWide = (!narrow && trackViews.size() <= 1) || (containsVideoChannel && trackViews.size() == 2);
 
     for (auto trackView : trackViews) {
         if (setToWide)
