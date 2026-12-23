@@ -167,10 +167,10 @@ void PortAudioDriver::ensureOutputRangeIsValid()
     if (device != paNoDevice) {
         int outputsCount = globalOutputRange.getChannels();
         int maxOutputs = getMaxOutputs();
-        if (outputsCount > maxOutputs || globalOutputRange.getFirstChannel() >= maxOutputs || outputsCount <= 0) {
+        if (globalOutputRange.getFirstChannel() < 0 || globalOutputRange.getFirstChannel() + outputsCount > maxOutputs || outputsCount <= 0) {
             const PaDeviceInfo* info = Pa_GetDeviceInfo(device);
             if (info)
-                globalOutputRange = ChannelRange(info->defaultLowOutputLatency, std::min(2, info->maxOutputChannels));
+                globalOutputRange = ChannelRange(0, std::min(2, info->maxOutputChannels));
         }
     }
 }

@@ -686,10 +686,18 @@ void MainController::setAllLoopersStatus(bool activated)
 void MainController::doAudioProcess(const audio::SamplesBuffer &in, audio::SamplesBuffer &out, int sampleRate)
 {
     auto incommingMidi = pullMidiMessagesFromDevices();
+#ifdef JAMTABA_STANDALONE
+    roomMix.prepare(out.getFrameLenght());
+    audioMixer.roomMix = &roomMix;
+    audioMixer.process(in, roomMix.main, sampleRate, incommingMidi);
+    roomMix.finish(out, masterGain);
+    masterPeak.update(roomMix.main.computePeak());
+#else
     audioMixer.process(in, out, sampleRate, incommingMidi);
 
     out.applyGain(masterGain, 1.0f); // using 1 as boost factor/multiplier (no boost)
     masterPeak.update(out.computePeak());
+#endif
 }
 
 void MainController::process(const audio::SamplesBuffer &in, audio::SamplesBuffer &out, int sampleRate)

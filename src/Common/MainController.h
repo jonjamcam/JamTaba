@@ -171,6 +171,9 @@ public:
 
     AudioPeak getRoomStreamPeak();
     AudioPeak getTrackPeak(int trackID);
+#ifdef JAMTABA_STANDALONE
+    AudioMixer::RoomMix roomMix;
+#endif
     AudioPeak getMasterPeak();
 
     float getMasterGain() const;

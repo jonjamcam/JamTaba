@@ -36,6 +36,9 @@ public:
         return controller;
     }
 
+signals:
+    void audioOutputsChanged();
+
 protected:
     void closeEvent(QCloseEvent *) override;
 

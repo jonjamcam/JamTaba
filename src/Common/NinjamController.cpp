@@ -327,7 +327,10 @@ void NinjamController::process(const audio::SamplesBuffer &in, audio::SamplesBuf
 
         assert(samplesToProcessInThisStep);
 
-        static audio::SamplesBuffer tempOutBuffer(out.getChannels(), samplesToProcessInThisStep);
+        // The driver can switch between two and four outputs during a session.
+        static thread_local audio::SamplesBuffer tempOutBuffer(out.getChannels(), samplesToProcessInThisStep);
+        if (tempOutBuffer.getChannels() != out.getChannels())
+            tempOutBuffer = audio::SamplesBuffer(out.getChannels(), samplesToProcessInThisStep);
         tempOutBuffer.setFrameLenght(samplesToProcessInThisStep);
         tempOutBuffer.zero();
 

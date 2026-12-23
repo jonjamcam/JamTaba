@@ -1499,11 +1499,13 @@ JamRoomViewPanel *MainWindow::createJamRoomViewPanel(const login::RoomInfo &room
         });
     }
 
-    if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+    {
         // A newly created map must never fall back to standalone underMouse().
         // PreviewMapHelp alone decides which map can show the full legend.
-        for (auto* map : newJamRoomView->findChildren<MapWidget*>())
-            map->setProperty("vst3LegendHover", false);
+        if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+            for (auto* map : newJamRoomView->findChildren<MapWidget*>())
+                map->setProperty("vst3LegendHover", false);
+        }
         // QScrollArea intercepts context menu events sent to its viewport.
         auto targets = newJamRoomView->findChildren<QWidget*>();
         targets.prepend(newJamRoomView);
@@ -2215,7 +2217,7 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
     }
     QVBoxLayout* columns[2] = {nullptr, nullptr};
     int heights[2] = {0, 0};
-    if (twoCollumns && ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+    if (twoCollumns) {
         for (int i = 1; i < sortedRooms.size(); i += 2) {
             const auto& left = sortedRooms.at(i - 1);
             const auto& right = sortedRooms.at(i);
@@ -2247,13 +2249,13 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
             roomViewPanel = createJamRoomViewPanel(roomInfo);
             roomViewPanels.insert(roomInfo.getUniqueName(), roomViewPanel);
         }
-        if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        {
             if (auto* enter = roomViewPanel->findChild<QPushButton*>("buttonEnter")) {
                 const bool full = roomInfo.cockosCapacity >= 0
                     ? roomInfo.activityCount() >= roomInfo.cockosCapacity : roomInfo.isFull();
                 enter->setEnabled(roomInfo.isPrivateServer() || !full);
                 enter->setToolTip(roomInfo.isPrivateServer() ? tr("Join private server...") :
-                    full ? tr("Room full") : tr("Join public room for chat. Audio is off."));
+                    full ? tr("Room full") : tr("Join public room"));
             }
             if (auto* listen = roomViewPanel->findChild<QPushButton*>("buttonListen")) {
                 listen->setToolTip(roomInfo.isEmpty() ? tr("No players in this room") :
@@ -3469,6 +3471,7 @@ void MainWindow::showNinjamOfficialWebPage()
 // preferences menu
 void MainWindow::openPreferencesDialog(QAction *action)
 {
+    if (action->property("standaloneDirectory").toBool()) return;
     if (action == ui.actionQuit) { // TODO put the Quit action in a better place. A 'Quit' entry in the 'Preferences' menu is not good. A Quit action is not related with Preferences.
         close();
     } else {

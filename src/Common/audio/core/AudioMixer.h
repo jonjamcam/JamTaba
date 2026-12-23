@@ -2,6 +2,10 @@
 #define AUDIO_MIXER_H
 
 #include <QList>
+#ifdef JAMTABA_STANDALONE
+#include "SamplesBuffer.h"
+#include <atomic>
+#endif
 #include <QMutex>
 #include <QMap>
 #include <QScopedPointer>
@@ -27,6 +31,16 @@ public:
     explicit AudioMixer(int sampleRate);
     ~AudioMixer();
     void process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, const std::vector<midi::MidiMessage> &midiBuffer, bool attenuateAfterSumming = false);
+#ifdef JAMTABA_STANDALONE
+    struct RoomMix {
+        SamplesBuffer main{2}, remote{2}, click{2};
+        std::atomic<bool> separateClick{false}, muted{false};
+        std::atomic<float> gain{1.f}, left{0.f}, right{0.f};
+        void prepare(unsigned frames);
+        void finish(SamplesBuffer& output, float master);
+    };
+    RoomMix* roomMix = nullptr;
+#endif
     void addNode(AudioNode *node);
     void removeNode(AudioNode *node);
 

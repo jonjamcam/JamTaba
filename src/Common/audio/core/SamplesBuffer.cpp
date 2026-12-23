@@ -185,7 +185,7 @@ AudioPeak SamplesBuffer::computePeak()
 {
     float abs; // max peak absolute value
     float maxPeaks[2] = {0};// left and right peaks
-	unsigned maxChan = isMono() ? 1 : channels; // don't loop and mul/add twice if only one channel
+	unsigned maxChan = qMin(2u, static_cast<unsigned>(channels)); // don't loop and mul/add twice if only one channel
 
     for (unsigned int c = 0; c < maxChan; ++c) {
         float maxPeak = 0;

@@ -1,4 +1,5 @@
 TARGET = Jamtaba2
+DEFINES += JAMTABA_STANDALONE
 TEMPLATE = app
 
 include(../Jamtaba-common.pri)

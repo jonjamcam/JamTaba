@@ -1,3 +1,7 @@
+#include "gui/widgets/Slider.h"
+#include "audio/core/LocalInputNode.h"
+#include "gui/LocalTrackGroupView.h"
+#include "DirectoryOptions.h"
 #include "MainWindowStandalone.h"
 #include "PreferencesDialogStandalone.h"
 #include "gui/NinjamRoomWindow.h"
@@ -36,6 +40,10 @@ MainWindowStandalone::MainWindowStandalone(MainControllerStandalone *mainControl
 void MainWindowStandalone::initialize()
 {
     MainWindow::initialize();
+    setWindowTitle(tr("JamTaba Revival 65 (%1 bits)").arg(QSysInfo::WordSize));
+    ui.masterControlsLayout->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
+    standalone::installDirectory(this, ui.menuPreferences, controller->getLoginService());
+    restoreCachedPublicRooms();
 
     // Restore fullscreen only after the base GUI and public chat are initialized.
     // setFullScreenStatus processes pending events, including network replies.
@@ -352,7 +360,92 @@ LocalInputTrackSettings MainWindowStandalone::getInputsSettings() const
 
 NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo &roomInfo, MainController *mainController)
 {
-    return new NinjamRoomWindow(this, roomInfo, mainController);
+    auto* room = new NinjamRoomWindow(this, roomInfo, mainController);
+    auto* row = new QHBoxLayout;
+    static_cast<QVBoxLayout*>(room->layout())->insertLayout(1, row);
+    auto* gain = new AudioSlider(room);
+    gain->setOrientation(Qt::Horizontal);
+    gain->setStereo(true);
+    gain->setPaintingDbMarkers(true);
+    gain->setFixedHeight(20);
+    gain->setRange(0, 126);
+    gain->setToolTip(tr("Room volume (received musicians only)"));
+    row->addWidget(new QLabel(tr("Room"), room));
+    row->addWidget(gain, 1);
+    row->addWidget(gain->createPeakIndicator(tr("Room")));
+    auto* mute = new QPushButton(tr("M"), room);
+    mute->setObjectName("muteButton");
+    mute->setToolTip(tr("Mute received musicians"));
+    mute->setCheckable(true);
+    row->addWidget(mute);
+    auto* click = new QComboBox(room);
+    click->setAccessibleName(tr("Metronome output"));
+    click->setToolTip(tr("3/4 bypasses Master. Select four consecutive outputs in Audio preferences."));
+    row->addWidget(new QLabel(tr("Metronome"), room));
+    row->addWidget(click);
+    auto* loops = new QToolButton(room);
+    loops->setText(tr("Looper"));
+    loops->setPopupMode(QToolButton::InstantPopup);
+    auto* inputs = new QMenu(loops);
+    loops->setMenu(inputs);
+    row->addWidget(loops);
+    connect(inputs, &QMenu::aboutToShow, room, [this, inputs] {
+        inputs->clear();
+        int groupIndex = 0;
+        for (auto* group : localGroupChannels) {
+            ++groupIndex;
+            int sub = 0;
+            for (auto* track : group->getTracks<LocalTrackView*>()) {
+                ++sub;
+                if (!track || !track->getInputNode() || track->getInputNode()->isRoutingMidiInput()) continue;
+                auto* action = inputs->addAction(tr("Input %1.%2  %3").arg(groupIndex).arg(sub).arg(group->getChannelGroupName()));
+                connect(action, &QAction::triggered, track, [this, track] { openLooperWindow(track->getInputIndex()); });
+            }
+        }
+        if (inputs->isEmpty()) inputs->addAction(tr("No audio inputs"))->setEnabled(false);
+    });
+
+    standalone::DirectorySettings prefs;
+    auto* mix = &mainController->roomMix;
+    auto setGain = [mix](int position) {
+        const float f = position * .01f;
+        mix->gain.store(qMin(2.f, f*f*f));
+    };
+    gain->setValue(prefs.value("roomVolume", 100).toInt());
+    setGain(gain->value());
+    mute->setChecked(prefs.value("roomMute", false).toBool());
+    mix->muted.store(mute->isChecked());
+    connect(gain, &QSlider::valueChanged, room, [setGain](int pos) {
+        setGain(pos);
+        standalone::DirectorySettings().setValue("roomVolume", pos);
+    });
+    connect(mute, &QPushButton::toggled, room, [mix](bool state) {
+        mix->muted.store(state);
+        standalone::DirectorySettings().setValue("roomMute", state);
+    });
+    auto syncOutputs = [this, click, mix] {
+        auto* device = controller->getAudioDriver();
+        const int first = device->getFirstSelectedOutput() + 1;
+        const bool four = device->getOutputsCount() >= 4;
+        const QSignalBlocker block(click);
+        click->clear();
+        click->addItem(tr("%1/%2 (Master)").arg(first).arg(first + 1));
+        if (four) click->addItem(tr("%1/%2 (click only)").arg(first + 2).arg(first + 3));
+        click->setCurrentIndex(four && standalone::DirectorySettings().value("clickAux", false).toBool() ? 1 : 0);
+        mix->separateClick.store(click->currentIndex() == 1);
+    };
+    syncOutputs();
+    connect(click, QOverload<int>::of(&QComboBox::activated), room, [mix](int index) {
+        mix->separateClick.store(index == 1);
+        standalone::DirectorySettings().setValue("clickAux", index == 1);
+    });
+    connect(this, &MainWindowStandalone::audioOutputsChanged, room, syncOutputs);
+    auto* meter = new QTimer(room);
+    connect(meter, &QTimer::timeout, room, [gain, mix] {
+        gain->setPeak(mix->left.exchange(0.f), mix->right.exchange(0.f), 0.f, 0.f);
+    });
+    meter->start(40);
+    return room;
 }
 
 void MainWindowStandalone::closeEvent(QCloseEvent *e)
@@ -478,6 +571,7 @@ void MainWindowStandalone::setGlobalPreferences(const QList<bool> &midiInputsSta
     auto audioDriver = controller->getAudioDriver();
 
     audioDriver->setProperties(firstIn, lastIn, firstOut, lastOut);
+    emit audioOutputsChanged();
     controller->storeIOSettings(firstIn, lastIn, firstOut, lastOut, audioInputDevice,
                                 audioOutputDevice, midiInputsStatus, syncOutputsStatus);
 

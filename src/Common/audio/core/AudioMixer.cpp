@@ -1,4 +1,35 @@
 #include "AudioMixer.h"
+#ifdef JAMTABA_STANDALONE
+#include "audio/NinjamTrackNode.h"
+#include "audio/MetronomeTrackNode.h"
+
+void audio::AudioMixer::RoomMix::prepare(unsigned frames)
+{
+    for (auto* buffer : {&main, &remote, &click}) {
+        buffer->setFrameLenght(frames);
+        buffer->zero();
+    }
+}
+
+void audio::AudioMixer::RoomMix::finish(SamplesBuffer& output, float master)
+{
+    remote.applyGain(muted.load() ? 0.f : gain.load(), 1.f);
+    const auto peak = remote.computePeak();
+    left.store(qMax(left.load(), peak.getLeftPeak()));
+    right.store(qMax(right.load(), peak.getRightPeak()));
+    main.add(remote);
+    const bool split = separateClick.load() && output.getChannels() >= 4;
+    if (!split) main.add(click);
+    main.applyGain(master, 1.f);
+    // SamplesBuffer::add(buffer) treats wider destinations as mono expansion.
+    // Write each hardware channel explicitly, keeping the master bus stereo.
+    output.zero();
+    for (int c = 0; c < qMin(2, output.getChannels()); ++c) {
+        output.add(c, main.getSamplesArray(c), main.getFrameLenght());
+        if (split) output.add(c + 2, click.getSamplesArray(c), click.getFrameLenght());
+    }
+}
+#endif
 #include "AudioNode.h"
 #include <QDebug>
 #include "Plugins.h"
@@ -53,7 +84,14 @@ void AudioMixer::process(const SamplesBuffer &in, SamplesBuffer &out, int sample
             std::vector<midi::MidiMessage> midiMessages(midiBuffer.size());
             midiMessages.insert(midiMessages.begin(), midiBuffer.begin(), midiBuffer.end());
 
-            node->processReplacing(in, out, sampleRate, midiMessages);
+            auto* destination = &out;
+#ifdef JAMTABA_STANDALONE
+            if (roomMix) {
+                if (dynamic_cast<NinjamTrackNode*>(node)) destination = &roomMix->remote;
+                else if (dynamic_cast<MetronomeTrackNode*>(node)) destination = &roomMix->click;
+            }
+#endif
+            node->processReplacing(in, *destination, sampleRate, midiMessages);
         }
         else { // just discard the samples if node is muted, the internalBuffer is not copyed to out buffer
             static audio::SamplesBuffer internalBuffer(2);

@@ -1,5 +1,6 @@
 #include "PreferencesDialogStandalone.h"
 
+#include <QMessageBox>
 #include "QFileDialog"
 #include "persistence/Settings.h"
 #include <QDebug>
@@ -377,16 +378,15 @@ void PreferencesDialogStandalone::populateLastOutputCombo()
     ui->comboLastOutput->clear();
     int maxOuts = audioDriver->getMaxOutputs();
     int currentFirstOut = ui->comboFirstOutput->currentData().toInt();
-    if (currentFirstOut + 1 < maxOuts)
-        currentFirstOut++; // to avoid 1 channel output
-
-    int items = 0;
-    const int MAX_ITEMS = 1; // std::min( maxOuts - currentFirstOut, 2);
-    for (int i = currentFirstOut; items < MAX_ITEMS; i++, items++)
-        ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(i), i);
-    int lastOutputIndex = audioDriver->getFirstSelectedOutput() + audioDriver->getOutputsCount();
-    int index = ui->comboLastOutput->findData(lastOutputIndex);
-    ui->comboLastOutput->setCurrentIndex(index >= 0 ? index : 0);
+    const int stereoEnd = qMin(currentFirstOut + 1, maxOuts - 1);
+    if (stereoEnd >= 0)
+        ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(stereoEnd), stereoEnd);
+    if (currentFirstOut + 3 < maxOuts)
+        ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(currentFirstOut + 3), currentFirstOut + 3);
+    const int last = audioDriver->getFirstSelectedOutput() + audioDriver->getOutputsCount() - 1;
+    ui->comboLastOutput->setCurrentIndex(qMax(0, ui->comboLastOutput->findData(last)));
+    ui->comboLastOutput->setEnabled(ui->comboLastOutput->count() > 1);
+    ui->comboLastOutput->setToolTip(tr("Select four outputs to use the second pair for the metronome."));
 
     ui->groupBoxOutputs->setEnabled(audioDriver->getMaxOutputs() > 2);
 }
@@ -445,6 +445,11 @@ void PreferencesDialogStandalone::changeAudioOutputDevice(int index)
 
 void PreferencesDialogStandalone::accept()
 {
+    const auto path = ui->lineEditLoopsFolder->text().trimmed();
+    if (path != settings->getLooperFolder() && (!QFileInfo(path).isDir() || !QFileInfo(path).isWritable())) {
+        QMessageBox::warning(this, tr("Looper"), tr("Choose a writable loops folder."));
+        return;
+    }
     auto indexIn = ui->comboAudioInputDevice->currentIndex();
     auto selectedAudioInputDevice = ui->comboAudioInputDevice->itemText(indexIn);
     auto firstIn = ui->comboFirstInput->currentData().toInt();

@@ -27,11 +27,6 @@ PreferencesDialog::PreferencesDialog(QWidget *parent) :
     for (quint8 bitRate : bitRates) {
         ui->comboBoxBitRate->addItem(QString::number(bitRate) + " bits", QVariant::fromValue(bitRate));
     }
-    connect(ui->comboBoxBitRate, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), [=](){
-        quint8 bitRate = ui->comboBoxBitRate->currentData().toInt();
-        emit looperWaveFilesBitDepthChanged(bitRate);
-    });
-
     connect(ui->radioButtonWaveFile, &QRadioButton::toggled, ui->comboBoxBitRate, &QComboBox::setEnabled);
     connect(ui->radioButtonWaveFile, &QRadioButton::toggled, ui->labelBitRate, &QComboBox::setEnabled);
 }
@@ -135,10 +130,6 @@ void PreferencesDialog::setupSignals()
     connect(ui->browseOffBeatButton, SIGNAL(clicked(bool)), this, SLOT(openOffBeatAudioFileBrowser()));
     connect(ui->browseAccentBeatButton, SIGNAL(clicked(bool)), this, SLOT(openAccentBeatAudioFileBrowser()));
 
-    connect(ui->comboBoxEncoderQuality, SIGNAL(activated(int)), this, SLOT(emitEncodingQualityChanged()));
-
-    connect(ui->radioButtonLooperOggEncoding, &QCheckBox::toggled, this, &PreferencesDialog::looperAudioEncodingFlagChanged);
-    connect(ui->lineEditLoopsFolder, &QLineEdit::textChanged, this,  &PreferencesDialog::looperFolderChanged);
     connect(ui->loopsFolderBrowseButton, &QPushButton::clicked, [=]() {
         QString currentLoopsFolder = ui->lineEditLoopsFolder->text();
         QFileDialog folderDialog(this, tr("Choosing loops folder ..."), currentLoopsFolder);
@@ -171,6 +162,12 @@ void PreferencesDialog::emitEncodingQualityChanged()
 
 void PreferencesDialog::accept()
 {
+    const auto quality = ui->comboBoxEncoderQuality->currentData();
+    if (quality.isValid() && !qFuzzyCompare(quality.toFloat(), settings->getEncodingQuality()))
+        emitEncodingQualityChanged();
+    emit looperWaveFilesBitDepthChanged(ui->comboBoxBitRate->currentData().toInt());
+    emit looperAudioEncodingFlagChanged(ui->radioButtonLooperOggEncoding->isChecked());
+    emit looperFolderChanged(ui->lineEditLoopsFolder->text().trimmed());
     if (ui->groupBoxBuiltInMetronomes->isChecked()) {
         emit builtInMetronomeSelected(ui->comboBuiltInMetronomes->currentText());
     }
@@ -205,6 +202,7 @@ void PreferencesDialog::populateEncoderQualityComboBox()
     ui->comboBoxEncoderQuality->addItem(tr("Normal (default)"), vorbis::EncoderQualityNormal);
     ui->comboBoxEncoderQuality->addItem(tr("High (for good internet connections only)"), vorbis::EncoderQualityHigh);
 
+    ui->comboBoxEncoderQuality->addItem(tr("Highest (~320 kbps stereo)"), vorbis::EncoderQualityHighest);
     bool usingCustomQuality = usingCustomEncodingQuality();
     if (usingCustomQuality)
         ui->comboBoxEncoderQuality->addItem(tr("Custom quality"));
@@ -217,7 +215,9 @@ void PreferencesDialog::populateEncoderQualityComboBox()
         else if (qFuzzyCompare(quality, vorbis::EncoderQualityNormal))
             ui->comboBoxEncoderQuality->setCurrentIndex(1);
         else if (qFuzzyCompare(quality, vorbis::EncoderQualityHigh))
-                    ui->comboBoxEncoderQuality->setCurrentIndex(2);
+            ui->comboBoxEncoderQuality->setCurrentIndex(2);
+        else if (qFuzzyCompare(quality, vorbis::EncoderQualityHighest))
+            ui->comboBoxEncoderQuality->setCurrentIndex(3);
     }
     else {
         ui->comboBoxEncoderQuality->setCurrentIndex(ui->comboBoxEncoderQuality->count() - 1);
@@ -234,7 +234,8 @@ bool PreferencesDialog::usingCustomEncodingQuality()
     if (qFuzzyCompare(currentQuality, vorbis::EncoderQualityNormal))
         return false;
 
-    if (qFuzzyCompare(currentQuality, vorbis::EncoderQualityHigh))
+    if (qFuzzyCompare(currentQuality, vorbis::EncoderQualityHigh) ||
+        qFuzzyCompare(currentQuality, vorbis::EncoderQualityHighest))
         return false;
 
     return true;
