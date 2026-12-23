@@ -58,6 +58,7 @@ jobs:
             "$dir $size bytes (uncompressed)" >> $env:GITHUB_STEP_SUMMARY
           }
           git clone --recursive --depth 1 --branch v3.7.14_build_55 https://github.com/steinbergmedia/vst3sdk.git C:/jt/sdk
+          if ((git -C C:/jt/sdk rev-parse HEAD) -ne "43b4e366ff84afc9b4247776acbf5e234683b77f") { throw "Unexpected SDK" }
           if ($LASTEXITCODE) { throw 'SDK checkout failed' }
           ./PROJECTS/Vst3/build-win64.ps1 -QtRoot C:/jt/qt -SdkRoot C:/jt/sdk
           ./PROJECTS/Vst3/ci/audit.ps1

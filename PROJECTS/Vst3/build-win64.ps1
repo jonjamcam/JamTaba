@@ -36,7 +36,8 @@ try {
     $validator = Get-ChildItem $out -Recurse -Filter validator.exe | Select-Object -First 1
     if (!$validator) { throw 'Validator missing' }
     $bundle = (Resolve-Path "$out/VST3/Release/JamTabaRevival.vst3").Path
-    Invoke-Checked $validator.FullName @($bundle)
+    & $validator.FullName $bundle 2>&1 | Tee-Object -FilePath "$root/validator.log"
+    if ($LASTEXITCODE -ne 0) { throw "Validator failed ($LASTEXITCODE)" }
     Write-Output "Validated $bundle"
 } finally {
     Pop-Location

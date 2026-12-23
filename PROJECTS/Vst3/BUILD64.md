@@ -1,0 +1,22 @@
+# Windows x64 Build 64
+
+The manual [Actions workflow](https://github.com/jonjamcam/JamTaba/actions/workflows/windows-vst3.yml) must run on revival-build-64. The default branch only registers the event. No pushes trigger builds. Leave distribution unchecked for validation. Use a clean Windows 2022 runner with Visual Studio 2022 x64, PowerShell 7.3+, Perl, Git, CMake and an unused C:\jt directory. From the root run ci/qt.ps1 and ci/codecs.ps1 under PROJECTS/Vst3, clone the SDK recursively into C:\jt\sdk as in the workflow, run build-win64.ps1 per README and then ci/audit.ps1.
+
+The scripts target Release static archives with the dynamic MSVC runtime (/MD), matching the existing libcmt exclusion. Install the x64 Visual C++ 2015–2022 redistributable on the host if needed. The workflow checks the binary architecture and imports and records validator output. Cache keys include compiler and Windows SDK versions, bootstrap hashes and a schema version. The summary reports installed bytes. Actions cache storage reports compressed sizes. Hosted images and downloaded build tools can change.
+
+## Sources and redistribution
+
+* [Qt](https://github.com/qt) qtbase, qtwebsockets and qtmultimedia v5.15.2, checked against commit IDs in qt.ps1. Review GPLv3/LGPLv3 and bundled third-party terms. The build uses jom 1.1.3 as a build tool. OpenSSL is disabled. Test secure connections separately.
+* [vcpkg 2022.02.23 ports](https://github.com/microsoft/vcpkg/tree/b86c0c35b88e2bf3557ff49dc831689c2f085090/ports) pin Xiph Ogg 1.3.5 and Vorbis 1.3.7 (BSD), miniupnpc 2.1 (BSD), x264 164-5db6aa6cab1b146 (GPL) and FFmpeg 4.4.1 (GPL mode with x264). FFmpeg 5 removed legacy APIs used by the source. Review codec patents and security updates before deployment.
+* [StackWalker](https://github.com/JochenKalmbach/StackWalker/tree/7af402408202a5c00021fd57e18e39e7e6f11062) uses BSD terms. The bundled src/Common/minimp3 decoder is LGPL 2.1 or later.
+* [Steinberg SDK v3.7.14_build_55](https://github.com/steinbergmedia/vst3sdk/tree/v3.7.14_build_55) offers GPLv3 or proprietary terms. Check this tag's LICENSE.txt.
+
+Public artifacts are distribution. Confirm rights for JamTaba code and assets and GPLv3 compatibility of the complete linked work before enabling upload. Provide the complete corresponding source including exact dependency sources, patches, build scripts and license notices alongside binaries. Meet any applicable LGPL relinking obligations. The workflow collects notices but does not establish rights or host a corresponding-source archive. A successful build alone does not clear distribution.
+
+## REAPER x64 checklist
+
+1. Back up preferences. Remove duplicate builds from the scan path, copy the whole .vst3 bundle to a test path, rescan and load in a blank project. Record OS, REAPER version, commit and scan errors.
+2. In a private room with a second client, route two distinct inputs. Check isolation, metronome outputs 3/4, Transmit off at the peer, and transport and tempo changes.
+3. Record a known loop, play across interval boundaries, stop and clear. Check timing, clicks, stale audio and editor reopen.
+4. Change Metronome, Looper and Remember settings. Check Apply, Cancel, editor reopen, project reload and host restart against expected persistence.
+5. Remove and reload the plugin, close the project and quit. Record crashes, hangs, audio dropouts and reproduction steps separately from validator status.
