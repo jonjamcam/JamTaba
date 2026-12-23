@@ -1,0 +1,17 @@
+name: Windows x64 VST3 Build 64
+on:
+  workflow_dispatch:
+    inputs:
+      distribute:
+        description: 'Upload public bundle only after confirming redistribution rights and corresponding source'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: jamtaba-build64-windows
+jobs:
+  build:
+    if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
+    runs-on: windows-2022
+    steps:
+      - run: echo "Select revival-build-64 when dispatching"
