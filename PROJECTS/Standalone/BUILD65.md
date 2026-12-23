@@ -8,8 +8,9 @@ are in the user-scoped JamTaba Revival/Standalone INI file.
 ## Test checklist
 
 1. In Preferences → Room directory and Listen, turn on Ninbot profile pictures
-   and leave Use Cockos only unchecked. Click OK. Check the lobby maps for
-   players with pictures. The default is off. Reopen the dialog to check
+   and leave Use Cockos only unchecked. Click OK. Hover over a musician’s name on a lobby
+   map and check that their picture appears and clears on mouse exit.
+   Try a second name and a musician without a picture. The default is off. Reopen the dialog to check
    picture status or retry failed requests.
 2. Test Use Cockos only, then return to automatic mode. Automatic mode tries
    Ninbot, Cockos text and Cockos HTML in order. It retains the last good list
@@ -61,7 +62,9 @@ These changes are source-only pending the next authorized build.
   the country list and confirm that map photos and individual tooltips remain.
   Verify Cancel leaves the setting unchanged and OK persists across restarts.
 - Join a room and check that Room sits below Master on the bottom right.
-  Collapse and expand the panel, leave and rejoin. Check for duplicate strips
+  Check that both faders share a center line and the metronome and master
+  groups are vertically centered. Leave and check Master alone is centered.
+  Rejoin and collapse and expand the panel. Check for duplicate strips
   or detached peak lights.
 - Right-click an input instrument icon or choose Edit instrument name from the
   input menu. Verify the name on a second client and after saving and loading
@@ -72,8 +75,9 @@ These changes are source-only pending the next authorized build.
 ## Shared VST3 and standalone peak indicators (source only)
 
 For the next authorized builds, check both products. Horizontal faders should
-have a vertical 10 × 18 light to the right. Vertical faders should have a
-horizontal 18 × 10 light centered above the meter. Check local inputs in
+have a vertical 5 × 18 light to the right. Vertical strips should have a
+horizontal 18 × 5 light directly above Mute. With the buttons hidden,
+the light stays above the meter. Check local inputs in
 compact and expanded views, remote channels when changing layout, and the
 Master, Room and metronome controls. Drive one channel to 0 dBFS, lower it,
 and click the latched red light. Other indicators should retain their state.

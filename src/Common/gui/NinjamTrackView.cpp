@@ -102,7 +102,7 @@ void NinjamTrackView::paintEvent(QPaintEvent *ev)
                                : voiceChatIcon.scaledToHeight(height(), Qt::SmoothTransformation);
 
         auto x = isVertical ? (width() - icon.width() - mainLayout->contentsMargins().right()) : 0;
-        auto y = isVertical ? (muteButton->y() - icon.height() - 6) : 0;
+        auto y = isVertical ? (muteSoloLayout->geometry().top() - icon.height() - 6) : 0;
 
         QPainter painter(this);
         painter.drawPixmap(x, y, icon);

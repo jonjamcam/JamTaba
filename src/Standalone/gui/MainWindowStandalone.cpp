@@ -42,6 +42,7 @@ void MainWindowStandalone::initialize()
     MainWindow::initialize();
     setWindowTitle(tr("JamTaba Revival 65 (%1 bits)").arg(QSysInfo::WordSize));
     ui.masterControlsLayout->removeWidget(ui.masterFader);
+    ui.bottomPanelLayout->setAlignment(ui.masterControlsPanel, Qt::AlignCenter);
     ui.masterControlsLayout->setSpacing(2);
     ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
     standalone::installDirectory(this, ui.menuPreferences, ui.actionRemember, controller->getLoginService());
@@ -393,6 +394,8 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     mute->setObjectName("muteButton");
     mute->setToolTip(tr("Mute received musicians"));
     mute->setCheckable(true);
+    // Balance the mute button so the room fader stays centered under Master.
+    roomRow->insertSpacing(0, mute->width() + roomRow->spacing());
     roomRow->addWidget(mute);
     auto* click = new QComboBox(room);
     click->setAccessibleName(tr("Metronome output"));

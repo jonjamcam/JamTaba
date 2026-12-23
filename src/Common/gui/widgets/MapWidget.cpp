@@ -60,6 +60,7 @@ MapWidget::MapWidget(QWidget *parent) :
 {
     loadTiles();
     setCenter(QPointF(0, 0));
+    setAttribute(Qt::WA_Hover);
     installEventFilter(this);
     initializeCountryFont();
 }
@@ -532,7 +533,7 @@ void MapWidget::drawPlayersMarkers(QPainter &p)
                 auto latLngIsValid = marker.getLatLong() != QPointF(-200, -200);
                 auto drawLineConnector = !qIsNaN(markerPosition.x()) && !qIsNaN(markerPosition.y()) && QRectF(rect()).contains(markerPosition) && latLngIsValid;
                 drawMarker(marker, p, markerPosition, rectPosition, drawLineConnector);
-                const auto point = property("vst3ProfilePoint");
+                const auto point = property("profilePoint");
                 if (point.isValid() && !marker.avatar.isNull()) {
                     QRectF nameRect(rectPosition, getMarkerSize(marker));
                     nameRect.setWidth(TEXT_MARGIM + fontMetrics().width(marker.getPlayerName()));
@@ -721,6 +722,17 @@ QRect MapWidget::tileRect(const QPoint &tp) const
 
 bool MapWidget::eventFilter(QObject *object, QEvent *ev)
 {
+    // The VST3 viewport relays its own hover events. Native hover events
+    // also reach the standalone map through the waveform child widget.
+    if (object == this && !property("vst3LegendHover").isValid()) {
+        if (ev->type() == QEvent::HoverMove || ev->type() == QEvent::HoverEnter) {
+            setProperty("profilePoint", static_cast<QHoverEvent *>(ev)->pos());
+            update();
+        } else if (ev->type() == QEvent::HoverLeave) {
+            setProperty("profilePoint", QVariant());
+            update();
+        }
+    }
     if (ev->type() == QEvent::ToolTip) {
         QHelpEvent *event = static_cast<QHelpEvent *>(ev);
         QPoint mousePosition = event->pos();

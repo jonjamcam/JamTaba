@@ -791,7 +791,7 @@ class RoomPage final : public QWidget {
         resettable(pan,0);
         resettable(gain,100);
         auto* buttons=new QVBoxLayout;
-        buttons->setSpacing(1);buttons->addStretch(1);
+        buttons->setSpacing(1);
         for(auto* fader:QList<QSlider*>{pan,gain}){
             fader->setContextMenuPolicy(Qt::ActionsContextMenu);
             auto* reset=new QAction(fader==pan?tr("Center pan"):tr("Reset volume to 0 dB"),fader);
@@ -882,7 +882,8 @@ class RoomPage final : public QWidget {
             client->setChannelReceiveStatus(owner,quint8(number),on);
         });
 
-        row->addLayout(gain->createFaderLayout(tr("Channel")), 1);
+        row->addLayout(gain->createFaderLayout(tr("Channel"), buttons), 1);
+        buttons->insertStretch(0, 1);
         row->addLayout(buttons);
         column->addLayout(row,1);
         auto* channelTitle=new QLabel;

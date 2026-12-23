@@ -60,6 +60,7 @@ void AudioSlider::setShowMeterOnly(bool showMeterOnly)
 {
     if (this->showMeterOnly != showMeterOnly) {
         this->showMeterOnly = showMeterOnly;
+        updateIndicatorOrientation();
 
         if (isVertical())
             setMinimumWidth(showMeterOnly ? 0 : 22);
@@ -140,21 +141,32 @@ void AudioSlider::sliderChange(SliderChange change)
 void AudioSlider::updateIndicatorOrientation()
 {
     const bool horizontal = orientation() == Qt::Horizontal;
-    if (peakIndicator)
-        peakIndicator->setFixedSize(horizontal ? QSize(10, 18) : QSize(18, 10));
-    // The fader is item zero. The light follows it to the right or above.
-    if (faderLayout)
-        faderLayout->setDirection(horizontal ? QBoxLayout::LeftToRight : QBoxLayout::BottomToTop);
+    if (!peakIndicator) return;
+    peakIndicator->setFixedSize(horizontal ? QSize(5, 18) : QSize(18, 5));
+    if (!faderLayout) return;
+
+    faderLayout->setDirection(horizontal ? QBoxLayout::LeftToRight : QBoxLayout::BottomToTop);
+    // Compact strips have no visible buttons. Keep the same latched light
+    // with the meter until the button column is restored.
+    const bool aboveMute = !horizontal && !showMeterOnly && buttonColumn;
+    auto *target = aboveMute ? buttonColumn.data() : faderLayout.data();
+    if (target->indexOf(peakIndicator) < 0) {
+        faderLayout->removeWidget(peakIndicator);
+        if (buttonColumn) buttonColumn->removeWidget(peakIndicator);
+        target->insertWidget(aboveMute ? 0 : -1, peakIndicator, 0, Qt::AlignCenter);
+        peakIndicator->show();
+    }
 }
 
-QBoxLayout* AudioSlider::createFaderLayout(const QString& name)
+QBoxLayout* AudioSlider::createFaderLayout(const QString& name, QBoxLayout *buttons)
 {
     if (faderLayout) return faderLayout.data();
+    buttonColumn = buttons;
     faderLayout = new QBoxLayout(QBoxLayout::LeftToRight);
     faderLayout->setContentsMargins(0, 0, 0, 0);
     faderLayout->setSpacing(3);
     faderLayout->addWidget(this, 1);
-    faderLayout->addWidget(createPeakIndicator(name), 0, Qt::AlignCenter);
+    createPeakIndicator(name);
     updateIndicatorOrientation();
     return faderLayout.data();
 }
@@ -167,7 +179,6 @@ QPushButton* AudioSlider::createPeakIndicator(const QString& name)
     light->setObjectName("faderPeakIndicator");
     light->setAccessibleName(tr("%1 peak indicator").arg(name));
     light->setToolTip(tr("%1 - red at 0 dBFS. Click to clear.").arg(name));
-    updateIndicatorOrientation();
     light->setFocusPolicy(Qt::NoFocus);
     light->setCheckable(true);
     light->setStyleSheet("QPushButton#faderPeakIndicator { background:rgba(0,0,0,90);"

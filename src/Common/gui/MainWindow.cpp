@@ -1961,13 +1961,13 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
                 }
             }
             if (hovered && hovered != hit) {
-                hovered->setProperty("vst3ProfilePoint", QVariant());
+                hovered->setProperty("profilePoint", QVariant());
                 hovered->setProperty("vst3LegendHover", false);
                 hovered->update();
             }
             hovered = hit;
             if (hit) {
-                hit->setProperty("vst3ProfilePoint", hit->mapFromGlobal(viewport->mapToGlobal(pos)));
+                hit->setProperty("profilePoint", hit->mapFromGlobal(viewport->mapToGlobal(pos)));
                 hit->setProperty("vst3LegendHover", editor->property("vst3MapCountryList").toBool());
                 hit->update();
             }
@@ -2444,12 +2444,9 @@ void MainWindow::addNinjamPanelsInBottom()
 
     ui.bottomPanelLayout->removeWidget(ui.masterControlsPanel);
 
-    ui.bottomPanelLayout->addWidget(metronomePanel, 1, 0, 1, 1);
+    ui.bottomPanelLayout->addWidget(metronomePanel, 1, 0, 1, 1, Qt::AlignCenter);
     ui.bottomPanelLayout->addWidget(ninjamPanel, 1, 1, 1, 1, Qt::AlignCenter);
-    ui.bottomPanelLayout->addWidget(ui.masterControlsPanel, 1, 2, 1, 1);
-
-    ui.bottomPanelLayout->setAlignment(metronomePanel, Qt::AlignBottom | Qt::AlignCenter);
-    ui.bottomPanelLayout->setAlignment(ui.masterControlsPanel, Qt::AlignBottom | Qt::AlignCenter);
+    ui.bottomPanelLayout->addWidget(ui.masterControlsPanel, 1, 2, 1, 1, Qt::AlignCenter);
 
     ui.masterTitleLabel->setVisible(true);
     ninjamPanel->setVisible(true);
@@ -3088,6 +3085,9 @@ void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMes
     if (ninjamWindow) {
         ui.bottomPanelLayout->removeWidget(ninjamWindow->getNinjamPanel());
         ui.bottomPanelLayout->removeWidget(ninjamWindow->getMetronomePanel());
+        ui.bottomPanelLayout->removeWidget(ui.masterControlsPanel);
+        ui.bottomPanelLayout->addWidget(ui.masterControlsPanel, 0, 0, 1, -1, Qt::AlignCenter);
+        ui.masterControlsPanel->show();
     }
 
     collapseBottomArea(bottomCollapsed); // update bottom area visibility honoring collapse status

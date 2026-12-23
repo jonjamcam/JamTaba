@@ -56,6 +56,7 @@ inline void installDirectory(MainWindow* window, QMenu* menu, QAction* remember,
         help->setWordWrap(true);
         form->addRow(help);
         auto* pictures = new QCheckBox(QObject::tr("Show Ninbot profile pictures on maps"), &dialog);
+        pictures->setToolTip(QObject::tr("Hover over a musician's name on a Ninbot map to see their picture."));
         pictures->setChecked(service->profilePicturesEnabled());
         form->addRow(pictures);
         auto* countries = new QCheckBox(QObject::tr("Show country names when hovering over room maps"), &dialog);

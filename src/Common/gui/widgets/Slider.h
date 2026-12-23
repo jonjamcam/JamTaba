@@ -22,7 +22,7 @@ class AudioSlider : public QSlider
 
 public:
     explicit AudioSlider(QWidget *parent = nullptr);
-    QBoxLayout* createFaderLayout(const QString& name);
+    QBoxLayout* createFaderLayout(const QString& name, QBoxLayout *buttons = nullptr);
 
     void setMeterDecayTime(quint32 decayTimeInMiliseconds);
 
@@ -77,6 +77,7 @@ private:
     QPushButton* createPeakIndicator(const QString& name);
     QPointer<QPushButton> peakIndicator;
     QPointer<QBoxLayout> faderLayout;
+    QPointer<QBoxLayout> buttonColumn;
     void updateIndicatorOrientation();
     void latchPeak(float peak);
     void drawMarker(QPainter &painter);
