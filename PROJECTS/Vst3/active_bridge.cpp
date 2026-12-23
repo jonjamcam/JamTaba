@@ -1038,7 +1038,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
     auto& preview = session.preview;
     if (!preview) {
         trace32("construct preview");
-        preview.reset(new MainWindowPlugin(session.plugin->getController()));
+        preview.reset(new MainWindowPlugin(session.plugin->getController(), /*hostCanResize=*/true));
         preview->setProperty("vst3Receive", QVariant::fromValue(static_cast<void*>(&session.receive)));
         trace32("preview constructed");
         new PreviewTrace(preview.get());
@@ -1711,6 +1711,20 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                                     scoped += QStringLiteral("\nQDialog#vst3Preferences QComboBox, QDialog#vst3Preferences QComboBox QAbstractItemView { background-color: #383838; color: #eeeeee; selection-background-color: #42648b; selection-color: white; }");
                                 // Listen has two URL fields that need paired foreground and background colors.
                                 const auto c = listenColors(name);
+                                scoped += QStringLiteral(
+                                    "\nQDialog#PrivateServerWindow { background: %1; color: %3; border-image: none; }"
+                                    "QDialog#PrivateServerWindow QGroupBox { background: %1; color: %3;"
+                                    " border: 1px solid %4; margin-top: 0.8em; padding-top: 0.6em; }"
+                                    "QDialog#PrivateServerWindow QGroupBox::title { subcontrol-origin: margin;"
+                                    " subcontrol-position: top left; left: 6px; padding: 0 3px; background: %1; color: %3; }"
+                                    "QDialog#PrivateServerWindow QLabel { background: transparent; color: %3; }"
+                                    "QDialog#PrivateServerWindow QTextBrowser, QDialog#PrivateServerWindow QListWidget,"
+                                    "QDialog#PrivateServerWindow QPushButton { background: %2; color: %3; border-image: none;"
+                                    " border: 1px solid %4; selection-background-color: %5; selection-color: white; padding: 3px; }"
+                                    "QDialog#PrivateServerWindow QPushButton:enabled:hover,"
+                                    "QDialog#PrivateServerWindow QPushButton:pressed { background: %5; color: white; }"
+                                    "QDialog#PrivateServerWindow QPushButton:disabled { background: %1; color: %4; }")
+                                    .arg(c.panel, c.field, c.ink, c.edge, c.accent);
                                 scoped += QStringLiteral(
                                     "\nQDialog#vst3Preferences QWidget#tabInterface,"
                                     "QDialog#vst3Preferences QWidget#tabListen { background: %1; border-image: none; }"

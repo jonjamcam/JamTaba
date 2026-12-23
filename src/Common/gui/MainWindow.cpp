@@ -3414,8 +3414,10 @@ void MainWindow::openUrlInUserBrowser(const QString &url)
 void MainWindow::showPrivateServerWindow()
 {
     if (!privateServerWindow) {
-        privateServerWindow.reset(new PrivateServerWindow());
-        if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+        const bool embedded = ui.allRoomsContent->property("vst3RoomBrowser").toBool();
+        // Keep the modeless dialog in the editor's stylesheet scope.
+        privateServerWindow.reset(new PrivateServerWindow(embedded ? this : nullptr));
+        if (embedded) {
             if(auto* button=privateServerWindow->findChild<QPushButton*>("pushButtonStart")){
                 button->setText(tr("Start (UPnP)"));
                 button->setToolTip(tr("Starts the server and requests router port forwarding on port 2049."));

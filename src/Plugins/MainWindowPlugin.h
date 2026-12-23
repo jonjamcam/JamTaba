@@ -11,7 +11,7 @@ class MainWindowPlugin : public MainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindowPlugin(MainControllerPlugin *mainController);
+    explicit MainWindowPlugin(MainControllerPlugin *mainController, bool hostCanResize = false);
 
     inline MainControllerPlugin *getMainController() const override
     {

@@ -13,7 +13,7 @@ const QSize MainWindowPlugin::PLUGIN_WINDOW_MIN_SIZE = QSize(990, 600);
 
 const quint32 MainWindowPlugin::ZOOM_STEP = 70;
 
-MainWindowPlugin::MainWindowPlugin(MainControllerPlugin *mainController) :
+MainWindowPlugin::MainWindowPlugin(MainControllerPlugin *mainController, bool hostCanResize) :
     MainWindow(mainController),
     firstChannelIsInitialized(false),
     increaseWindowWidthAction(nullptr),
@@ -30,7 +30,8 @@ MainWindowPlugin::MainWindowPlugin(MainControllerPlugin *mainController) :
     ui.actionQuit->setVisible(false);
     ui.actionFullscreenMode->setVisible(false);
 
-    initializeWindowSizeMenu();
+    if (!hostCanResize)
+        initializeWindowSizeMenu();
     
 #ifdef Q_OS_MAC
     ui.menuBar->setNativeMenuBar(false); // avoid show the JamTaba menu bar in top of screen (the common behavior for mac apps)
