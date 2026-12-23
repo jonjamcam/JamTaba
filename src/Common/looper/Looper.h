@@ -13,7 +13,7 @@
 #include <QMutex>
 #include <mutex>
 
-#define MAX_LOOP_LAYERS 8
+#define MAX_LOOP_LAYERS 10
 
 namespace audio {
 

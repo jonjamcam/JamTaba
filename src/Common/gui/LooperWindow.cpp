@@ -129,10 +129,10 @@ void LooperWindow::keyPressEvent(QKeyEvent *ev)
         return;
 
     int key = ev->key();
-    bool pressingNumberKey = key >= Qt::Key_1 && key <= Qt::Key_9;
-    if (pressingNumberKey) {
-        quint8 layerIndex = (key - Qt::Key_0) - 1; // convert key to zero based layer index
-        looper->selectLayer(layerIndex);
+    if (key >= Qt::Key_0 && key <= Qt::Key_9) {
+        const int layerIndex = key == Qt::Key_0 ? 9 : key - Qt::Key_1;
+        if (layerIndex < looper->getLayers())
+            looper->selectLayer(layerIndex);
     }
     else {
         bool pressingDelete = key == Qt::Key_Delete;
@@ -355,10 +355,8 @@ void LooperWindow::handleNewMaxLayers(quint8 newMaxLayers)
     updateControls();
     updateLayersVisibility(newMaxLayers);
 
-    const static int minHeight = 150; // one layer
-    const static int maxHeight = 600; // 8 layers
-    const static int range = maxHeight - minHeight;
-    int newHeight = static_cast<float>(newMaxLayers)/MAX_LOOP_LAYERS * range + minHeight;
+    // Preserve the original row spacing as the layer count grows.
+    const int newHeight = 150 + newMaxLayers * 450 / 8;
     setMinimumHeight(newHeight);
     setMaximumHeight(newHeight);
 
@@ -974,6 +972,8 @@ void LooperWindow::loadAudioFilesIntoLayer(const QStringList &audioFilePaths, qi
     const uint samplesPerInterval = (roomFrames ? roomFrames : mainController->getNinjamController()->getSamplesPerInterval());
     quint8 layerIndex = firstLayerIndex;
     for (const QString &audioFilePath : audioFilePaths) {
+        if (layerIndex >= MAX_LOOP_LAYERS)
+            break;
         if (looper->getLayers() <= layerIndex)
             looper->setLayers(layerIndex + 1); // expand looper layers
 

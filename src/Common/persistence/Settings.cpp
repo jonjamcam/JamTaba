@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "looper/Looper.h"
 #include <QDebug>
 #include <QApplication>
 #include <QStandardPaths>
@@ -106,7 +107,7 @@ LooperSettings::LooperSettings() :
 
 void LooperSettings::read(const QJsonObject &in)
 {
-    preferredLayersCount = getValueFromJson(in, "preferresLayersCount", (quint8)4); // 4 layers as default value
+    preferredLayersCount = qBound<int>(1, getValueFromJson(in, "preferresLayersCount", (quint8)4), MAX_LOOP_LAYERS); // 4 layers as default value
     preferredMode = getValueFromJson(in, "preferredMode", (quint8)0); // use the first mode as default value
     loopsFolder = getValueFromJson(in, "loopsFolder", QString());
     encodingAudioWhenSaving = getValueFromJson(in, "encodeAudio", false);
@@ -1161,7 +1162,7 @@ bool Settings::readFile(const QList<SettingsObject *> &sections)
 void Settings::setLooperPreferredLayersCount(quint8 layersCount)
 {
     qCDebug(jtSettings) << "Settings setLooperPreferredLayersCount: from " << looperSettings.preferredLayersCount << " to " << layersCount;
-    looperSettings.preferredLayersCount = layersCount <= 8 ? layersCount : 8;
+    looperSettings.preferredLayersCount = qBound<int>(1, layersCount, MAX_LOOP_LAYERS);
 }
 
 void Settings::setLooperAudioEncodingFlag(bool encodeAudioWhenSaving)

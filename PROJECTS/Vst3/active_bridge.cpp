@@ -1053,7 +1053,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
             if(!folder.isEmpty())loopController->storeLooperFolder(folder);
         }
         if(browserState.contains("loopLayers"))
-            loopController->storeLooperPreferredLayerCount(qBound(1,browserState.value("loopLayers").toInt(),8));
+            loopController->storeLooperPreferredLayerCount(qBound(1,browserState.value("loopLayers").toInt(),MAX_LOOP_LAYERS));
         if(browserState.contains("loopMode"))
             loopController->storeLooperPreferredMode(qBound(0,browserState.value("loopMode").toInt(),2));
         auto* layoutTimer = new QTimer(preview.get());
@@ -1124,7 +1124,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                     auto* editor=new LooperWindow(window,loopController);
                     slot.window=editor;slot.room=room;
                     const auto mode=static_cast<audio::Looper::Mode>(qBound(0,int(loopController->getLooperPreferedMode()),2));
-                    auto* engine=new audio::Looper(mode,qBound(1,int(loopController->getLooperPreferedLayersCount()),8));
+                    auto* engine=new audio::Looper(mode,qBound(1,int(loopController->getLooperPreferedLayersCount()),MAX_LOOP_LAYERS));
                     engine->setParent(editor);
                     engine->enableHostGuard();
                     prepare(engine,g);

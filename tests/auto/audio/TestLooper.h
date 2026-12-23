@@ -11,6 +11,7 @@ class TestLooper: public QObject
 
 private slots:
 
+    void tenLayers();
     void multiBufferTest();
 
     void firstUnlockedLayer();

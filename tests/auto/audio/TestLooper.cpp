@@ -9,6 +9,19 @@
 
 using namespace audio;
 
+void TestLooper::tenLayers()
+{
+    Looper looper;
+    looper.setLayers(10, true);
+    QCOMPARE(int(looper.getLayers()), 10);
+    looper.setLayerGain(8, 0.25f);
+    looper.setLayerGain(9, 0.75f);
+    QCOMPARE(looper.getLayerGain(8), 0.25f);
+    QCOMPARE(looper.getLayerGain(9), 0.75f);
+    looper.setLayers(11, true);
+    QCOMPARE(int(looper.getLayers()), 10);
+}
+
 void TestLooper::monitoringWhenPlayLockedAndHearAllAreChecked() // testing second problem described in #823
 {
     const uint cycleLenght = 2;

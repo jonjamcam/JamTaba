@@ -179,7 +179,7 @@ void LoopLoader::load(LoopInfo loopInfo, Looper *looper, uint currentSampleRate,
 
     bool audioIsEncoded = loopInfo.audioIsEncoded();
     QList<LoopLayerInfo> layersInfo = loopInfo.getLayersInfo();
-    for (quint8 layer = 0; layer < layersInfo.size(); ++layer) {
+    for (quint8 layer = 0; layer < layersInfo.size() && layer < MAX_LOOP_LAYERS; ++layer) {
         SamplesBuffer samples(2, samplesPerInterval);
         bool loadResult = LoopLoader::loadLoopLayerSamples(loadPath, loopInfo.getName(), layer, audioIsEncoded, currentSampleRate, samples);
         if (loadResult) {
