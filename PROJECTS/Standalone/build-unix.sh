@@ -13,7 +13,7 @@ fi
 qmake -v
 for project in "${projects[@]}"; do
     mkdir -p "desktop/$project"
-    (cd "desktop/$project" && qmake "../../PROJECTS/$project/$project.pro" CONFIG+=release CONFIG+=jt_system_deps JT_MAC_TARGET=12.0 && make -j3 -s)
+    (cd "desktop/$project" && qmake "../../PROJECTS/$project/$project.pro" CONFIG+=release CONFIG+=jt_system_deps JT_MAC_TARGET=12.0 && make -k -j3 -s)
 done
 mkdir package
 if [[ "$RUNNER_OS" == macOS ]]; then

@@ -162,6 +162,8 @@ win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp
 SOURCES += $$SOURCE_PATH/Standalone/audio/RoomMix.cpp
 
 unix:jt_system_deps {
+    CONFIG += precompile_header
+    PRECOMPILED_HEADER = $$SOURCE_PATH/Common/PreCompiledHeaders.h
     CONFIG += link_pkgconfig
     PKGCONFIG += portaudio-2.0 vorbisfile vorbisenc vorbis ogg libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc
     INCLUDEPATH += $$system(pkg-config --variable=includedir miniupnpc)/miniupnpc
