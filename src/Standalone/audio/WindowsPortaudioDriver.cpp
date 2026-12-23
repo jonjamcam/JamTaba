@@ -42,12 +42,12 @@ void PortAudioDriver::configureHostSpecificOutputParameters(PaStreamParameters& 
 void PortAudioDriver::releaseHostSpecificParameters(const PaStreamParameters &inputParameters, const PaStreamParameters &outputParameters){
     if(inputParameters.hostApiSpecificStreamInfo){
         PaAsioStreamInfo* asioInputStreamInfo = (PaAsioStreamInfo*)inputParameters.hostApiSpecificStreamInfo;
-        delete asioInputStreamInfo->channelSelectors;
+        delete[] asioInputStreamInfo->channelSelectors;
         delete asioInputStreamInfo;
     }
     if(outputParameters.hostApiSpecificStreamInfo){
         PaAsioStreamInfo* asioOutputStreamInfo = (PaAsioStreamInfo*)outputParameters.hostApiSpecificStreamInfo;
-        delete asioOutputStreamInfo->channelSelectors;
+        delete[] asioOutputStreamInfo->channelSelectors;
         delete asioOutputStreamInfo;
     }
 }

@@ -46,7 +46,7 @@ VstPlugin::VstPlugin(VstHost* host, const QString &pluginPath) :
     vstMidiEvents.reserved = 0;
     vstMidiEvents.numEvents = 0;
     for (int i = 0; i < MAX_MIDI_EVENTS; ++i) {
-        vstMidiEvents.events[i] = (VstEvent*)(new VstMidiEvent);
+        vstMidiEvents.events[i] = (VstEvent*)(new VstMidiEvent());
     }
 
     assert(host);
@@ -189,7 +189,7 @@ VstPlugin::~VstPlugin()
     }
 
     for (int i = 0; i < MAX_MIDI_EVENTS; ++i) {
-        delete this->vstMidiEvents.events[i];
+        delete reinterpret_cast<VstMidiEvent*>(this->vstMidiEvents.events[i]);
     }
 
 }

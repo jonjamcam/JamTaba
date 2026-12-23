@@ -2,6 +2,10 @@ name: Windows x64 VST3 Build 64
 on:
   workflow_dispatch:
     inputs:
+      standalone:
+        type: boolean
+        description: 'Build the standalone app and scanner instead of VST3'
+        default: false
       test_certificate:
         description: 'Optional base64 DER public certificate for an encrypted private REAPER test copy'
         type: string
@@ -55,7 +59,24 @@ jobs:
         with:
           path: libs
           key: ${{ steps.codecs.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        if: inputs.standalone
+        id: audio
+        with:
+          path: C:/jt/audio
+          key: audio-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Standalone/audio-win64.ps1') }}
+      - if: inputs.standalone && steps.audio.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Standalone/audio-win64.ps1
+      - uses: actions/cache/save@v4
+        if: inputs.standalone && steps.audio.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/audio
+          key: ${{ steps.audio.outputs.cache-primary-key }}
+      - name: Compile standalone and scanner
+        if: inputs.standalone
+        run: ./PROJECTS/Standalone/build-win64.ps1
       - name: Compile and validate
+        if: ${{ !inputs.standalone }}
         run: |
           foreach ($dir in 'C:/jt/qt','libs') {
             $size = (Get-ChildItem $dir -File -Recurse | Measure-Object Length -Sum).Sum
@@ -76,7 +97,7 @@ jobs:
             libs/versions.txt
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
-        if: success() && inputs.distribute
+        if: success() && inputs.distribute && !inputs.standalone
         with:
           name: JamTabaRevival-64-win64-${{ github.sha }}
           path: |
@@ -94,7 +115,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
           openssl x509 -inform DER -in recipient.der -out recipient.pem
-          Compress-Archive -Path build-vst3-win64/VST3/Release/JamTabaRevival.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          if ('${{ inputs.standalone }}' -eq 'true') {
+            Compress-Archive -Path package/* -DestinationPath test.zip
+          } else {
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamTabaRevival.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          }
           Get-FileHash test.zip | Format-List
           openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
       - uses: actions/upload-artifact@v4
