@@ -22,6 +22,8 @@ private:
     QString countryName;
     QPointF latLong;
     QImage flag;
+public:
+    QImage avatar;
 };
 
 inline QPointF MapMarker::getLatLong() const

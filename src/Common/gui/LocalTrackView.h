@@ -19,6 +19,8 @@ class LocalTrackView : public BaseTrackView
     Q_OBJECT
 
 public:
+    struct PreviewOnly {};
+    explicit LocalTrackView(PreviewOnly);
     LocalTrackView(controller::MainController *mainController, int channelIndex);
 
     void setInitialValues(float initialGain, BaseTrackView::Boost boostValue, float initialPan, bool muted, bool stereoInverted);

@@ -6,6 +6,7 @@
 #include <QPainter>
 
 #include "MainController.h"
+#include "loginserver/LoginService.h"
 #include "ninjam/client/User.h"
 #include "ninjam/client/UserChannel.h"
 #include "ninjam/client/ServerInfo.h"
@@ -49,6 +50,13 @@ JamRoomViewPanel::JamRoomViewPanel(const login::RoomInfo &roomInfo, controller::
     WavePeakPanel::WaveDrawingMode lastDrawingMode = static_cast<WavePeakPanel::WaveDrawingMode>(mainController->getLastWaveDrawingMode());
     setWaveDrawingMode(lastDrawingMode);
 
+    if (auto* directory = mainController->getLoginService())
+        connect(directory, &login::LoginService::avatarReady, this, [this](const QString& path) {
+            for (const auto& user : this->roomInfo.getUsers())
+                if (user.avatarPath == path) { updateMap(); break; }
+        });
+    if (auto* directory = mainController->getLoginService())
+        connect(directory, &login::LoginService::profilePicturesChanged, this, [this] { updateMap(); });
     initialize(roomInfo);
 }
 
@@ -79,12 +87,16 @@ void JamRoomViewPanel::createWaveDrawingButtonsLayout(QLayout *layout)
         WavePeakPanel::PIXELED_BUILDINGS
     };
 
+    const QString labels[] = {tr("Waveform"), tr("Pixelated waveform"),
+                              tr("Buildings"), tr("Pixelated buildings")};
     QButtonGroup *buttonGroup = new QButtonGroup(this);
     for (int i = 0; i < 4; ++i) {
         QPushButton *button = new QPushButton();
         button->setVisible(false);
         button->setCheckable(true);
         button->setObjectName("buttonWaveDrawingMode");
+        button->setToolTip(labels[i]);
+        button->setAccessibleName(labels[i]);
         button->setIcon(QIcon(":/images/" + icons[i] + ".png"));
         buttonGroup->addButton(button);
         layout->addWidget(button);
@@ -112,6 +124,14 @@ void JamRoomViewPanel::setWaveDrawingMode(WavePeakPanel::WaveDrawingMode mode)
 
 void JamRoomViewPanel::createMapWidgets()
 {
+    auto* players = new QWidget(ui->content);
+    players->setObjectName("cockosPlayers");
+    auto* names = new QVBoxLayout(players);
+    names->setContentsMargins(6, 5, 6, 5);
+    names->setSpacing(3);
+    names->setAlignment(Qt::AlignTop);
+    players->hide();
+    ui->content->layout()->addWidget(players);
     map = new MapWidget(this);
     ui->content->layout()->addWidget(map);
 }
@@ -169,9 +189,11 @@ void JamRoomViewPanel::translateUi()
 
 QString JamRoomViewPanel::buildRoomDescriptionString()
 {
+    if (roomInfo.getMaxUsers() < 0 && roomInfo.cockosCapacity < 0) return QStringLiteral("Cockos");
     int botsCount = roomInfo.getUsers().count() - roomInfo.getNonBotUsersCount();
     int maxUsers = roomInfo.getMaxUsers() - botsCount;
-    int users = roomInfo.getNonBotUsersCount();
+    int users = roomInfo.activityCount();
+    if (roomInfo.cockosCapacity >= 0) maxUsers = roomInfo.cockosCapacity;
     QString roomDescription = tr("%1 / %2 players ").arg(
                 QString::number(users),
                 QString::number(maxUsers));
@@ -180,12 +202,39 @@ QString JamRoomViewPanel::buildRoomDescriptionString()
         roomDescription += "  " + QString::number(roomInfo.getBpm()) + " BPM ";
     if (roomInfo.getBpi() > 0)
         roomDescription += "  " + QString::number(roomInfo.getBpi()) + " BPI";
+    if (roomInfo.cockosCapacity >= 0) roomDescription += "  Cockos";
     return roomDescription;
 }
 
 void JamRoomViewPanel::updateMap()
 {
-    if (!roomInfo.isEmpty()) {
+    const bool hasMap = roomInfo.getNonBotUsersCount() > 0;
+    if (auto* players = ui->content->findChild<QWidget*>("cockosPlayers")) {
+        auto* names = players->layout();
+        const int total = roomInfo.cockosPlayers.size();
+        while (names->count() > total)
+            delete names->itemAt(names->count() - 1)->widget();
+        for (int i = 0; i < total; ++i) {
+            QLabel* badge = nullptr;
+            if (i < names->count()) {
+                badge = static_cast<QLabel*>(names->itemAt(i)->widget());
+            } else {
+                badge = new QLabel(players);
+                badge->setTextFormat(Qt::PlainText);
+                badge->setWordWrap(true);
+                badge->setStyleSheet("QLabel { background-color: rgba(255,255,255,185); color: #121212; "
+                                     "font-weight: bold; padding: 1px 5px; border: none; }");
+                names->addWidget(badge);
+                names->setAlignment(badge, Qt::AlignLeft);
+                badge->show();
+            }
+            badge->setText(roomInfo.cockosPlayers.at(i));
+        }
+        names->invalidate();
+        players->setMinimumHeight(roomInfo.cockosPlayers.isEmpty() ? 0 : players->sizeHint().height());
+        players->setVisible(!roomInfo.cockosPlayers.isEmpty());
+    }
+    if (hasMap) {
         QList<login::UserInfo> userInfos = roomInfo.getUsers();
         qSort(userInfos.begin(), userInfos.end(), userInfoLessThan);
         QList<MapMarker> newMarkers;
@@ -196,6 +245,8 @@ void JamRoomViewPanel::updateMap()
                 QPointF latLong(userLocation.latitude, userLocation.longitude);
                 QPixmap flag(":/flags/flags/" + userLocation.countryCode.toLower() + ".png");
                 MapMarker marker(user.getName(), userLocation.countryName, latLong, flag.toImage());
+                if (auto* directory = mainController->getLoginService())
+                    marker.avatar = directory->avatar(user.avatarPath);
                 newMarkers.append(marker);
             }
         }
@@ -203,13 +254,15 @@ void JamRoomViewPanel::updateMap()
         map->setMarkers(newMarkers);
     }
 
-    map->setVisible(!roomInfo.isEmpty());
+    map->setVisible(hasMap);
     map->update();
 }
 
 void JamRoomViewPanel::refresh(const login::RoomInfo &roomInfo)
 {
     this->roomInfo = roomInfo;
+    ui->labelRoomStatus->setToolTip(roomInfo.cockosPlayers.isEmpty() ? QString() :
+        "<qt>" + roomInfo.cockosPlayers.join("\n").toHtmlEscaped().replace("\n", "<br>") + "</qt>");
 
     ui->labelRoomStatus->setText(buildRoomDescriptionString());
 
@@ -247,7 +300,8 @@ void JamRoomViewPanel::updateStyleSheet()
 
 void JamRoomViewPanel::updateButtonListen()
 {
-    ui->buttonListen->setVisible(roomInfo.hasStream() && !roomInfo.isEmpty());
+    ui->buttonListen->setEnabled(!roomInfo.isEmpty() && roomInfo.hasStream() && mainController->getRoomStreamer() != nullptr);
+    ui->buttonListen->setVisible(roomInfo.hasStream() && (!roomInfo.isEmpty() || roomInfo.hasListenOverride()));
 
     style()->unpolish(ui->buttonListen);
     style()->polish(ui->buttonListen);

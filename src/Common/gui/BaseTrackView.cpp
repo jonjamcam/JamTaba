@@ -41,6 +41,10 @@ BaseTrackView::BaseTrackView(MainController *mainController, long trackID) :
     createLayoutStructure();
     setupVerticalLayout();
 
+    // Display-only local strips have no controller or live track ID.
+    if (!mainController)
+        return;
+
     connect(muteButton, &QPushButton::clicked, this, &BaseTrackView::toggleMuteStatus);
     connect(soloButton, &QPushButton::clicked, this, &BaseTrackView::toggleSoloStatus);
     connect(levelSlider, &QSlider::valueChanged, this, &BaseTrackView::setGain);
@@ -310,7 +314,8 @@ void BaseTrackView::setPeaks(float peakLeft, float peakRight, float rmsLeft, flo
 
 BaseTrackView::~BaseTrackView()
 {
-    trackViews.remove(this->getTrackID()); // remove from static map
+    if (trackViews.value(getTrackID()) == this)
+        trackViews.remove(getTrackID());
 }
 
 void BaseTrackView::setPan(int value)

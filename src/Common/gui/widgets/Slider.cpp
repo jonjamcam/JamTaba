@@ -40,7 +40,17 @@ AudioSlider::AudioSlider(QWidget *parent) :
 {
     setMaximum(129); // up to +6dB
 
-    connect(this, &AudioSlider::valueChanged, this, &AudioSlider::showToolTip);
+    connect(this, &AudioSlider::valueChanged, this, [this] {
+        // The embedded meter already refreshes every 33 ms. Only defer its
+        // drag tooltip. Gain changes still reach the audio bridge immediately.
+        if (previewMeter && isSliderDown()) {
+            pendingPreviewToolTip = true;
+            return;
+        }
+        pendingPreviewToolTip = false;
+        showToolTip();
+    });
+    connect(this, &AudioSlider::sliderReleased, this, &AudioSlider::flushPreviewToolTip);
 
     currentPeak[0] = currentPeak[1] = 0;
     currentRms[0] = currentRms[1] = 0;
@@ -113,8 +123,29 @@ void AudioSlider::setPeak(float peak, float rms)
 }
 
 
+QPushButton* AudioSlider::createPeakIndicator(const QString& name)
+{
+    if (peakIndicator) return peakIndicator.data();
+    auto* light = new QPushButton(this);
+    peakIndicator = light;
+    light->setObjectName("faderPeakIndicator");
+    light->setAccessibleName(tr("%1 peak indicator").arg(name));
+    light->setToolTip(tr("%1 - red at 0 dBFS. Click to clear.").arg(name));
+    light->setFixedSize(18, 10);
+    light->setFocusPolicy(Qt::NoFocus);
+    light->setCheckable(true);
+    light->setStyleSheet("QPushButton#faderPeakIndicator { background:rgba(0,0,0,90);"
+                         " border:1px solid palette(mid); border-radius:2px; padding:0; margin:0; }"
+                         "QPushButton#faderPeakIndicator:checked { background:#e33838; border-color:#ff9898; }");
+    connect(light, &QPushButton::clicked, light, [light]{ light->setChecked(false); });
+    return light;
+}
+
 void AudioSlider::setPeak(float leftPeak, float rightPeak, float leftRms, float rightRms)
 {
+    if (peakIndicator && (leftPeak >= 1.f || rightPeak >= 1.f) && !peakIndicator->isChecked())
+        peakIndicator->setChecked(true);
+
     auto maxLinearValue = Utils::linearGainToPower(getMaxLinearValue());
 
     leftPeak = limitFloatValue(leftPeak, 0.0f, maxLinearValue);
@@ -170,6 +201,17 @@ void AudioSlider::updateToolTipValue()
         text = "+" + text;
 
     setToolTip(text);
+}
+
+void AudioSlider::flushPreviewToolTip()
+{
+    if (!pendingPreviewToolTip)
+        return;
+    pendingPreviewToolTip = false;
+    if (isVisible())
+        showToolTip();
+    else
+        updateToolTipValue();
 }
 
 void AudioSlider::showToolTip()
@@ -244,13 +286,12 @@ void AudioSlider::paintEvent(QPaintEvent *)
 
     paintSliderGroove(painter);
 
-    if (isEnabled() && !showSliderOnly) {
+    if ((isEnabled() || previewMeter) && !showSliderOnly) {
 
         const uint channels = stereo ? 2 : 1;
         const qreal rectSize = isVertical() ? height() : width();
 
         QRectF drawRect(getGrooveRect());
-
         const int parallelSegments = getParallelSegments();
 
         if (isVertical())
@@ -402,6 +443,7 @@ QColor AudioSlider::interpolateColor(const QColor &start, const QColor &end, flo
 
 void AudioSlider::paintSegments(QPainter &painter, const QRectF &rect, float peakPosition, const std::vector<QColor> &segmentsColors, bool drawSegments)
 {
+    if (segmentsColors.empty()) return;
     const quint32 segmentsToPaint = (quint32)peakPosition/SEGMENTS_SIZE;
 
     const bool isVerticalMeter = isVertical();
@@ -659,10 +701,23 @@ void AudioSlider::updateStyleSheet()
 PanSlider::PanSlider(QWidget *parent) :
     QSlider(parent)
 {
-    connect(this, &PanSlider::valueChanged, this, &PanSlider::showToolTip);
+    connect(this, &PanSlider::valueChanged, this, [this] {
+        pendingPreviewToolTip = throttlePreviewToolTip && isSliderDown();
+        if (!pendingPreviewToolTip)
+            showToolTip();
+    });
+    connect(this, &PanSlider::sliderReleased, this, &PanSlider::flushPreviewToolTip);
 
     setMinimum(-4);
     setMaximum(4);
+}
+
+void PanSlider::flushPreviewToolTip()
+{
+    if (!pendingPreviewToolTip)
+        return;
+    pendingPreviewToolTip = false;
+    showToolTip();
 }
 
 void PanSlider::updateToolTipValue()

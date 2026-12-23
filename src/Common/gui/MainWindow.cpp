@@ -1,4 +1,7 @@
 #include "MainWindow.h"
+#include "Vst3RoomPage.h"
+#include <QTabBar>
+#include <QAction>
 #include "LooperWindow.h"
 #include "LocalTrackView.h"
 #include "LocalTrackGroupView.h"
@@ -35,6 +38,9 @@
 #include "loginserver/MainChat.h"
 #include "TextEditorModifier.h"
 #include "widgets/InstrumentsMenu.h"
+#include <QFocusEvent>
+#include <QKeyEvent>
+#include <QTextDocument>
 #include "ninjam/client/Types.h"
 
 // to get versions
@@ -49,6 +55,25 @@
 #include <QImage>
 #include <QCameraInfo>
 #include <QToolTip>
+#include <QHelpEvent>
+#include <QHoverEvent>
+#include <QCursor>
+#include <QPointer>
+#include <QScrollBar>
+#include <QClipboard>
+#include <QSet>
+#include <QMenu>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QTcpSocket>
+#include <QtEndian>
+#include <QActionGroup>
+#include <QScopedValueRollback>
 
 const QSize MainWindow::MAIN_WINDOW_MIN_SIZE = QSize(1100, 695);
 const QString MainWindow::NIGHT_MODE_SUFFIX = "_nm";
@@ -110,7 +135,8 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     setupMainTabCornerWidgets();
     initializeCollapseButtons();
     initializeViewMenu();
-    initializeMasterFader();
+    if (!mainController->property("vst3ExternalMaster").toBool())
+        initializeMasterFader();
     initializeLanguageMenu();
     initializeTranslator();
     initializeThemeMenu();
@@ -188,6 +214,10 @@ void MainWindow::setupMainTabCornerWidgets()
     transferRateLayout->addWidget(receiveIcon);
     transferRateLayout->addWidget(receiveTransferRateLabel, 1);
 
+    auto* directoryLabel=new QLabel(frame);
+    directoryLabel->setObjectName("roomDirectoryStamp");
+    frameLayout->addWidget(directoryLabel);
+    frameLayout->addSpacing(6);
     frameLayout->addLayout(transferRateLayout);
     frameLayout->addSpacing(6);
     frameLayout->addWidget(performanceMonitorLabel);
@@ -499,7 +529,6 @@ void MainWindow::handleThemeChanged()
         }
     }
 
-
 }
 
 void MainWindow::setTheme(const QString &themeName)
@@ -544,7 +573,6 @@ void MainWindow::setTintColor(const QColor &color)
 
     if (ninjamWindow)
         ninjamWindow->setTintColor(color);
-
 
     for (auto looperWindow : looperWindows)
         looperWindow->setTintColor(color);
@@ -620,7 +648,7 @@ void MainWindow::initializeLanguageMenu()
     if (translationsDir.exists()) {
         QStringList locales = translationsDir.entryList();
         for (auto translationFile : locales) {
-            QLocale loc(translationFile);
+            QLocale loc(translationFile.section('.', 0, 0));
             QString nativeLanguageName = gui::capitalize(loc.nativeLanguageName());
             QString englishLanguageName = gui::capitalize(QLocale::languageToString(loc.language())); // QLocale::languageToString is returning capitalized String, but just to be shure (Qt can change in future) I'm using capitalize here too.
 
@@ -825,6 +853,15 @@ void MainWindow::showMessageBox(const QString &title, const QString &text, QMess
 void MainWindow::handlePublicRoomStreamError(const QString &msg)
 {
     stopCurrentRoomStream();
+    if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Listen"),
+            tr("Could not play this stream. You can enter another MP3 URL in Preferences > Listen."),
+            QMessageBox::Ok, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowModality(Qt::NonModal);
+        box->show();
+        return;
+    }
     showMessageBox(tr("Error!"), msg, QMessageBox::Critical);
 }
 
@@ -969,7 +1006,6 @@ void MainWindow::removeAllInputLocalTracks()
     }
 }
 
-
 // this function is overrided in MainWindowStandalone to load input selections and plugins
 void MainWindow::initializeLocalSubChannel(LocalTrackView *localTrackView, const SubChannel &subChannel)
 {
@@ -1055,6 +1091,38 @@ void MainWindow::initializeLoginService()
 {
     auto loginService = this->mainController->getLoginService();
 
+    auto updateStamp=[this,loginService]{
+        if(auto* label=ui.contentTabWidget->findChild<QLabel*>("roomDirectoryStamp")){
+            label->setText(loginService->directoryStamp());
+            label->setToolTip(tr("Last successful room list refresh"));
+        }
+    };
+    connect(loginService,&LoginService::roomsListAvailable,this,updateStamp);
+    QTimer::singleShot(0,this,updateStamp);
+
+    // A VST editor may attach after the first directory request.
+    auto notifyFallback = [this, loginService] {
+        if (!isVisible() || !loginService->takeFallbackNotice()) return;
+        auto* box = new QDialog(this, Qt::Tool);
+        box->setWindowTitle(tr("JamTaba room list"));
+        auto* layout = new QVBoxLayout(box);
+        auto* message = new QLabel(tr("Ninbot is unavailable. Switching to the Cockos room list. Retrying Ninbot every 30 seconds."), box);
+        message->setWordWrap(true);
+        message->setMinimumWidth(300);
+        layout->addWidget(message);
+        QTimer::singleShot(5000, box, &QDialog::close);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowModality(Qt::NonModal);
+        box->setAttribute(Qt::WA_ShowWithoutActivating);
+        connect(loginService, &LoginService::directoryFallbackChanged, box,
+                [box](bool active) { if (!active) box->close(); });
+        box->show();
+    };
+    connect(loginService, &LoginService::directoryFallbackChanged, this,
+            [notifyFallback](bool active) { if (active) notifyFallback(); });
+    connect(loginService, &LoginService::roomsListAvailable, this, notifyFallback);
+    QTimer::singleShot(0, this, notifyFallback);
+
     connect(loginService, &LoginService::roomsListAvailable, this, &MainWindow::refreshPublicRoomsList);
 
     connect(loginService, &LoginService::newVersionAvailableForDownload, this, &MainWindow::showNewVersionAvailableMessage);
@@ -1062,6 +1130,12 @@ void MainWindow::initializeLoginService()
 
 void MainWindow::closeContentTab(int index)
 {
+    auto* tab = ui.contentTabWidget->widget(index);
+    if (tab && tab->objectName() == QStringLiteral("vst3RoomPage")) {
+        auto* page = static_cast<vst3room::RoomPage*>(tab);
+        page->leaveButton()->click();
+        return;
+    }
     if (index > 0) { // the first tab (rooms to play) is not closeable
         if (index == 1) { // jam tab
             showBusyDialog(tr("disconnecting ..."));
@@ -1123,10 +1197,10 @@ void MainWindow::centerBusyDialog()
 
 bool MainWindow::jamRoomLessThan(const login::RoomInfo &r1, const login::RoomInfo &r2)
 {
-    if( r1.isPrivateServer())
-        return true;
+    if(r1.isPrivateServer()!=r2.isPrivateServer())
+        return r1.isPrivateServer();
 
-    return r1.getNonBotUsersCount() > r2.getNonBotUsersCount();
+    return r1.activityCount() > r2.activityCount();
 }
 
 void MainWindow::detachMainController()
@@ -1173,6 +1247,239 @@ void MainWindow::showNewVersionAvailableMessage(const QString &versionTag, const
     QMessageBox::information(this, tr("New Jamtaba version available!"), text);
 }
 
+// User-initiated, read-only check of the NINJAM greeting. Never send a login.
+static void openRoomCheck(QWidget* parent, const QString& address, const QString& host,
+                          quint16 port, const QString& details)
+{
+    auto* dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QObject::tr("Room details"));
+    auto* layout = new QVBoxLayout(dialog);
+    auto label = [dialog, layout](const QString& text) {
+        auto* line = new QLabel(dialog);
+        line->setTextFormat(Qt::PlainText);
+        line->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        line->setWordWrap(true);
+        line->setText(text);
+        layout->addWidget(line);
+        return line;
+    };
+    label(address);
+    label(details);
+    auto* status = label(QObject::tr("Check the server without joining or sending audio."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    auto* check = buttons->addButton(QObject::tr("Check connection"), QDialogButtonBox::ActionRole);
+    check->setAutoDefault(false);
+    check->setEnabled(!host.isEmpty() && port != 0);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    QObject::connect(check, &QPushButton::clicked, dialog, [dialog, check, status, host, port] {
+        check->setEnabled(false);
+        status->setText(QObject::tr("Waiting for a NINJAM greeting..."));
+        auto* socket = new QTcpSocket(dialog);
+        socket->setReadBufferSize(21);
+        auto finish = [socket, status, check](const QString& message) {
+            if (socket->property("finished").toBool()) return;
+            socket->setProperty("finished", true);
+            socket->abort();
+            socket->deleteLater();
+            status->setText(message);
+            check->setEnabled(true);
+        };
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, finish] {
+            // Five-byte frame header, eight challenge bytes, capabilities and version.
+            const auto data = socket->peek(21);
+            if (data.size() < 5) return;
+            const auto size = qFromLittleEndian<quint32>(data.constData() + 1);
+            if (data.at(0) != 0 || size < 16 || size > 1048576)
+                return finish(QObject::tr("Unexpected server greeting."));
+            if (data.size() < 21) return;
+            const auto version = qFromLittleEndian<quint32>(data.constData() + 17);
+            if ((version >> 16) != 2)
+                return finish(QObject::tr("Unrecognized NINJAM protocol version."));
+            finish(QObject::tr("NINJAM server responded. You have not joined."));
+        });
+        QObject::connect(socket, &QAbstractSocket::errorOccurred, socket,
+                         [socket, finish](QAbstractSocket::SocketError) {
+            finish(QObject::tr("Connection failed. %1").arg(socket->errorString()));
+        });
+        QTimer::singleShot(8000, socket, [finish] { finish(QObject::tr("Connection timed out.")); });
+        socket->connectToHost(host, port);
+    });
+    dialog->resize(390, dialog->sizeHint().height());
+    dialog->show();
+}
+
+void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QString& password)
+{
+    if(!mainController || room.getName().isEmpty() || room.getPort()<1 || room.getPort()>65535)return;
+    auto* tabs = ui.contentTabWidget;
+    if (auto* current = tabs->findChild<QWidget*>("vst3RoomPage")) {
+        tabs->setCurrentWidget(current);
+        return;
+    }
+    name=name.trimmed().replace(' ', '_');
+    static const QRegularExpression validName(QStringLiteral("^[a-zA-Z0-9_-]{1,16}\\z"));
+    if (!validName.match(name).hasMatch()) {
+        QMessageBox::information(this, tr("Room entry"),
+            tr("Enter a name under Your Controls using 1 to 16 letters, numbers, underscores or hyphens."));
+        ui.userNameLineEdit->setFocus();
+        ui.userNameLineEdit->selectAll();
+        return;
+    }
+    stopCurrentRoomStream();
+    auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
+        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
+    page->savePrefs=[this](const QVariantMap& prefs){
+        setProperty("roomPrefs",prefs);
+        if(saveRoomPrefs) saveRoomPrefs(prefs);
+    };
+    page->linkInput(0,ui.localTracksWidget->findChild<QWidget*>("firstInputStrip"));
+    if(auto* strip=ui.localTracksWidget->findChild<QWidget*>("secondInputStrip")){
+        page->linkInput(1,strip);
+
+        auto* state=ui.localTracksWidget->findChild<QAction*>("secondInputState");
+        if(state)page->reflectDual=[state](bool on){state->setChecked(on);};
+    }
+    if (auto* directory = mainController->getLoginService()) {
+        const QPointer<LoginService> source(directory);
+        page->directoryPause = [source](bool paused) { if (source) source->setRoomRefreshPaused(paused); };
+        const auto key = room.getUniqueName();
+        auto location = [source,key](const QString& musician,bool flag) -> QString {
+            if(!source) return {};
+            for(const auto& info:source->cachedPublicRooms()) {
+                if(info.getUniqueName()!=key) continue;
+                QString country;
+                int matches=0;
+                for(const auto& user:info.getUsers()) if(user.getName()==musician) {
+                    ++matches;
+                    country=flag?user.getLocation().countryCode:user.getLocation().countryName;
+                }
+                if(matches==1) return country;
+            }
+            return {};
+        };
+        page->country=[location](const QString& n){return location(n,false);};
+        page->flagCode=[location](const QString& n){return location(n,true);};
+        page->picture = [source,key](const QString& musician) -> QImage {
+            if (!source || !source->profilePicturesEnabled()) return {};
+            for (const auto& info : source->cachedPublicRooms()) {
+                if (info.getUniqueName() != key) continue;
+                QString path;
+                int matches = 0;
+                for (const auto& user : info.getUsers()) {
+                    if (user.getName() != musician) continue;
+                    ++matches;
+                    path = user.avatarPath;
+                }
+                if (matches == 1 && !path.isEmpty()) return source->avatar(path);
+            }
+            return {};
+        };
+        connect(directory, &LoginService::avatarReady, page, &vst3room::RoomPage::redraw);
+        connect(directory, &LoginService::profilePicturesChanged, page, &vst3room::RoomPage::redraw);
+        connect(directory, &LoginService::roomsListAvailable, page, &vst3room::RoomPage::redraw);
+    }
+    // Keep one master, including its existing gain and metering connections.
+    auto* footer=page->roomBottom;
+    ui.gridLayout->addWidget(footer,1,1,1,2);
+    connect(page,&QObject::destroyed,footer,&QObject::deleteLater);
+    connect(buttonCollapseBottomArea,&QPushButton::clicked,page,[page,tabs](bool expanded){
+        if(tabs->currentWidget()==page)page->foldButton->setChecked(!expanded);
+    });
+    connect(page->foldButton,&QPushButton::toggled,page,[this](bool hidden){
+        buttonCollapseBottomArea->setChecked(!hidden);
+    });
+    auto placeMaster=[this,page,tabs] {
+        const bool inRoom=tabs->currentWidget()==page;
+        page->roomBottom->setVisible(inRoom);
+        ui.masterTitleLabel->setVisible(inRoom || !property("vst3MasterHidden").toBool());
+        buttonCollapseBottomArea->setChecked(inRoom ? !page->foldButton->isChecked() : !ui.masterTitleLabel->isHidden());
+        if(inRoom) {
+            page->masterDock->addWidget(ui.masterControlsPanel,0,Qt::AlignCenter);
+            ui.bottomPanel->hide();
+        } else {
+            ui.bottomPanelLayout->addWidget(ui.masterControlsPanel,0,0,1,1,Qt::AlignCenter);
+            ui.bottomPanel->show();
+        }
+        ui.masterControlsPanel->show();
+    };
+    connect(tabs,&QTabWidget::currentChanged,page,[placeMaster](int){placeMaster();});
+    placeMaster();
+    page->bindTransmit(
+        [this]{ return mainController->getEncodingQuality(); });
+    // Share the lobby's right column and its saved collapse state.
+    auto* sidebar=page->roomSidebar;
+    ui.gridLayout->addWidget(sidebar,0,2);
+    auto showChat=[this,tabs,page,sidebar](bool collapsed) {
+        const bool room=tabs->currentWidget()==page && !collapsed;
+        sidebar->setVisible(room);
+        ui.chatTabWidget->setVisible(!room);
+    };
+    connect(ui.chatTabWidget,&ChatTabWidget::collapsedChanged,page,showChat);
+    connect(tabs,&QTabWidget::currentChanged,page,[this,showChat](int){
+        showChat(ui.chatTabWidget->property("collapsed").toBool());
+    });
+    showChat(ui.chatTabWidget->property("collapsed").toBool());
+    connect(page,&QObject::destroyed,sidebar,&QObject::deleteLater);
+    ui.userNameLineEdit->setReadOnly(true);
+    connect(page->leaveButton(), &QPushButton::clicked, this, [this,page,sidebar] {
+        sidebar->hide();
+        page->roomBottom->hide();
+        ui.gridLayout->removeWidget(page->roomBottom);
+        page->roomBottom->setParent(page);
+        ui.gridLayout->removeWidget(sidebar);
+        sidebar->setParent(page);
+        ui.chatTabWidget->show();
+        buttonCollapseChat->show();
+        ui.userNameLineEdit->setReadOnly(false);
+        updatePublicRoomsListLayout();
+    });
+}
+
+void MainWindow::showVstPrivateJoin(const login::RoomInfo* room)
+{
+    if(!mainController)return;
+    if(auto* current=ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage")){
+        ui.contentTabWidget->setCurrentWidget(current);
+        QMessageBox::information(this,tr("Private server"),tr("Leave the current room before joining another server."));
+        return;
+    }
+    if(auto* existing=findChild<PrivateServerDialog*>("vstPrivateJoin")){
+        existing->raise();existing->activateWindow();return;
+    }
+    auto* dialog=new PrivateServerDialog(ui.centralWidget,mainController);
+    dialog->setObjectName("vstPrivateJoin");
+    auto* host=dialog->findChild<QComboBox*>("comboBoxServers");
+    auto* port=dialog->findChild<QLineEdit*>("textFieldPort");
+    auto* name=dialog->findChild<QLineEdit*>("textFieldUserName");
+    auto* pass=dialog->findChild<QLineEdit*>("textFieldPassword");
+    auto* ok=dialog->findChild<QPushButton*>("okButton");
+    if(!host || !port || !name || !pass || !ok){dialog->deleteLater();return;}
+    pass->clear();
+    if(room)host->setEditText(room->getName());
+    else if(property("lastVstHost").isValid())host->setEditText(property("lastVstHost").toString());
+    port->setText(QString::number(room?room->getPort():property("lastVstPort").toInt()>0?property("lastVstPort").toInt():2049));
+    name->setText(room && !room->getPreferredUserName().isEmpty()?room->getPreferredUserName():ui.userNameLineEdit->text());
+    auto validate=[host,port,name,ok]{
+        const auto address=host->currentText().trimmed();
+        const int n=port->text().toInt();
+        const auto user=name->text().trimmed().replace(' ','_');
+        const bool valid=!address.isEmpty() && !address.contains(QRegularExpression(QStringLiteral("[\\\\/\\s@]")))
+            && (address.count(':')!=1) && n>0 && n<=65535
+            && QRegularExpression(QStringLiteral("^[a-zA-Z0-9_-]{1,16}$")).match(user).hasMatch();
+        ok->setEnabled(valid);
+    };
+    host->setToolTip(tr("Server name or IP address. Enter the port separately."));
+    connect(host,&QComboBox::currentTextChanged,dialog,validate);
+    connect(name,&QLineEdit::textChanged,dialog,validate);
+    connect(port,&QLineEdit::textChanged,dialog,validate);
+    validate();
+    connect(dialog,&PrivateServerDialog::connectionAccepted,this,&MainWindow::connectInPrivateServer);
+    centerDialog(dialog);
+    dialog->open();
+}
+
 JamRoomViewPanel *MainWindow::createJamRoomViewPanel(const login::RoomInfo &roomInfo)
 {
     auto newJamRoomView = new JamRoomViewPanel(roomInfo, mainController);
@@ -1181,9 +1488,613 @@ JamRoomViewPanel *MainWindow::createJamRoomViewPanel(const login::RoomInfo &room
 
     connect(newJamRoomView, &JamRoomViewPanel::finishingListeningTheRoom, this, &MainWindow::stopPublicRoomStream);
 
-    connect(newJamRoomView, SIGNAL(enteringInTheRoom(login::RoomInfo)), this, SLOT(tryEnterInRoom(login::RoomInfo)));
+    if (!ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        connect(newJamRoomView, SIGNAL(enteringInTheRoom(login::RoomInfo)), this, SLOT(tryEnterInRoom(login::RoomInfo)));
+    } else {
+        connect(newJamRoomView, &JamRoomViewPanel::enteringInTheRoom, this,
+                [this](const login::RoomInfo& room) {
+            if(room.isPrivateServer()){showVstPrivateJoin(&room);return;}
+            if(!room.isFull())openVstRoom(room,ui.userNameLineEdit->text(),QString());
+        });
+    }
+
+    if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        // A newly created map must never fall back to standalone underMouse().
+        // PreviewMapHelp alone decides which map can show the full legend.
+        for (auto* map : newJamRoomView->findChildren<MapWidget*>())
+            map->setProperty("vst3LegendHover", false);
+        // QScrollArea intercepts context menu events sent to its viewport.
+        auto targets = newJamRoomView->findChildren<QWidget*>();
+        targets.prepend(newJamRoomView);
+        for (auto* target : targets) {
+            target->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(target, &QWidget::customContextMenuRequested, this,
+                    [this, target, room = newJamRoomView](const QPoint& pos) {
+                const auto global = target->mapToGlobal(pos);
+                const auto info = room->getRoomInfo();
+                QString host = info.getName();
+                if (host.contains(':') && !host.startsWith('[')) host = "[" + host + "]";
+                const QString address = host + ":" + QString::number(info.getPort());
+                auto* menu = new QMenu(this);
+                connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                auto* details = menu->addAction(tr("Room details..."));
+                QObject::connect(details, &QAction::triggered, this, [this, info, address] {
+                    QStringList names = info.cockosPlayers;
+                    for (const auto& user : info.getUsers())
+                        if (!ninjam::client::Service::isBotName(user.getName())) names << user.getName();
+                    QStringList lines;
+                    if (info.isPrivateServer()) lines << tr("Private server");
+                    else if (info.getMaxUsers() < 0 && info.cockosCapacity < 0)
+                        lines << tr("Player count unavailable");
+                    else lines << tr("Players: %1").arg(info.activityCount());
+                    if (!names.isEmpty()) lines << names;
+                    if (info.getBpm() > 0 && info.getBpi() > 0)
+                        lines << tr("%1 BPM, %2 BPI").arg(info.getBpm()).arg(info.getBpi());
+                    if (info.hasListenOverride()) lines << tr("Custom Listen URL");
+                    else if (info.hasCachedStream()) lines << tr("Saved Ninbot Listen URL");
+                    else if (info.hasStream()) lines << tr("Directory Listen URL");
+                    openRoomCheck(this, address, info.getName(), info.getPort(), lines.join("\n"));
+                });
+                if (!info.isPrivateServer()) {
+                    if (auto* action = findChild<QAction*>("vst3EditListenUrl")) {
+                        auto* edit = menu->addAction(tr("Edit Listen URL..."));
+                        connect(edit, &QAction::triggered, action, [action, info] {
+                            action->setData(info.getUniqueName().toLower());
+                            action->trigger();
+                        });
+                    }
+                }
+                auto* copy = menu->addAction(tr("Copy room address"));
+                connect(copy, &QAction::triggered, this, [address] {
+                    QApplication::clipboard()->setText(address);
+                });
+                if (auto* directory = mainController->getLoginService()) {
+                    menu->addSeparator();
+                    menu->addAction(directory->directoryStatus())->setEnabled(false);
+                    auto* refresh = menu->addAction(tr("Refresh room list"));
+                    refresh->setEnabled(!directory->refreshingRooms());
+                    connect(refresh, &QAction::triggered, directory, &LoginService::refreshRoomList);
+                }
+                menu->popup(global);
+            });
+        }
+    }
 
     return newJamRoomView;
+}
+
+void MainWindow::restorePreviewRooms(const QList<login::RoomInfo> &rooms)
+{
+    refreshPublicRoomsList(rooms);
+}
+
+void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
+    std::function<void(const QString&, bool)> saveLayout)
+{
+    ui.allRoomsContent->setProperty("vst3RoomBrowser", true);
+    // The preview has no active room or network transfer statistics.
+    transmitTransferRateLabel->hide();
+    receiveTransferRateLabel->hide();
+    receiveIcon->hide();
+    transmitIcon->hide();
+
+    // Match initializeWindowSize without showing a separate top-level window.
+    ui.tabLayout->setContentsMargins(6, 6, 6, 6);
+    ui.allRoomsContent->layout()->setSpacing(6);
+
+    // Disable whole subtrees so room refreshes cannot re-enable Listen or Enter.
+    // Local input trial only. The normal commit also announces the name to chat.
+    disconnect(ui.userNameLineEdit, &UserNameLineEdit::editingFinished, this, &MainWindow::updateUserName);
+    ui.scrollArea->setEnabled(false);
+    // Keep this preview group outside the live channel list. addTrackView()
+    // normally registers a new input, but the VST3 bridge already owns one.
+    class PreviewGroup final : public LocalTrackGroupView {
+    public:
+        LocalTrackView* strip;
+        explicit PreviewGroup(MainWindow* window) : LocalTrackGroupView(0, window) {
+            setEnabled(false);
+            strip = new LocalTrackView(LocalTrackView::PreviewOnly{});
+            tracksLayout->addWidget(strip);
+        }
+        QWidget* options=nullptr;
+        void addOptions(QWidget* widget){
+            options=widget;
+            auto* grid=static_cast<QGridLayout*>(layout());
+            auto* tx=findChild<QPushButton*>("xmitButton");
+            grid->removeWidget(tx);
+            grid->removeItem(tracksLayout);
+            grid->setRowStretch(1,0);
+            grid->addLayout(tracksLayout,2,0);
+            grid->setRowStretch(2,1);
+            grid->addWidget(widget,3,0);
+            grid->addWidget(tx,4,0);
+        }
+    };
+    auto previewGroup = new PreviewGroup(this);
+    ui.localTracksLayout->addWidget(previewGroup);
+
+    auto* arrow = ui.localControlsCollapseButton;
+    auto* extra=new PreviewGroup(this);
+    ui.localTracksLayout->addWidget(extra);
+    previewGroup->setObjectName("firstInputStrip");
+    extra->setObjectName("secondInputStrip");
+
+    auto roomPage=[this]{
+        return static_cast<vst3room::RoomPage*>(ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage"));
+    };
+    auto lobbySave=[this,roomPage](QString key,QVariant value){
+        if(roomPage())return;
+        auto prefs=property("roomPrefs").toMap();
+        prefs.insert(key,value);setProperty("roomPrefs",prefs);
+        if(saveRoomPrefs)saveRoomPrefs(prefs);
+    };
+
+    auto* state=new QAction(previewGroup);
+    state->setObjectName("secondInputState");
+    state->setCheckable(true);
+    const auto initial=property("roomPrefs").toMap();
+    state->setChecked(initial.value("dualSend").toBool());
+    for(auto* group:{previewGroup,extra}){
+    const bool second=group==extra;
+    if (auto* tx=group->findChild<QPushButton*>("xmitButton")) {
+        QObject::disconnect(tx,SIGNAL(toggled(bool)),group,nullptr);
+        tx->setChecked(false);
+        tx->setEnabled(false);
+        tx->setToolTip(tr("Transmit the REAPER track to this room from the next interval"));
+    }
+    // Enable the fader, pan and local M/S buttons. The remaining controls
+    // have no live track bindings and must stay disabled.
+    if (auto* level = group->findChild<AudioSlider*>("levelSlider")) {
+        for (auto* child : group->findChildren<QWidget*>()) {
+            if (child != level && !child->isAncestorOf(level))
+                child->setEnabled(false);
+        }
+        for (QWidget* w = level; w && w != group; w = w->parentWidget())
+            w->setEnabled(true);
+        if (auto* pan = group->findChild<PanSlider*>("panSlider"))
+            pan->setEnabled(true);
+        for (const char* name : {"muteButton", "soloButton"}) {
+            if (auto* button = group->findChild<QPushButton*>(name))
+                button->setEnabled(true);
+        }
+        group->setEnabled(true);
+        ui.scrollArea->setEnabled(true);
+    }
+    auto* options=new QWidget;
+    group->addOptions(options);
+    auto* stack=new QVBoxLayout(options);
+    stack->setContentsMargins(2,0,2,0);
+    stack->setSpacing(2);
+    const QString key=second?"secondName":"channel";
+    const QString sourceKey=second?"local1_source":"local0_source";
+    auto* field=new QLineEdit(initial.value(key,second?"Channel 2":"REAPER").toString());
+    field->setObjectName("stripName");
+    field->setMaxLength(31);
+    field->setAlignment(Qt::AlignCenter);
+    field->setFixedWidth(98);
+    auto* route=new QComboBox;
+    route->setObjectName("stripRoute");
+    route->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4")});
+    route->setCurrentIndex(qBound(0,initial.value(sourceKey,second?4:0).toInt(),7));
+    route->setFixedWidth(98);
+    route->setToolTip(tr("REAPER input pins. Map track channels 3 and 4 to the second stereo bus in the pin connector."));
+    if(auto* bus=static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>())){
+        const int index=second?1:0;
+        bus->local[index].source=route->currentIndex();
+        connect(route,QOverload<int>::of(&QComboBox::currentIndexChanged),route,[bus,index](int source){
+            bus->local[index].source=source;
+        });
+    }
+    if(auto* meter=group->findChild<AudioSlider*>("levelSlider"))
+            stack->addWidget(meter->createPeakIndicator(second?tr("Input 2"):tr("Input 1")),0,Qt::AlignRight);
+        // Keep the bound channel name separate from uncommitted keystrokes.
+    field->setParent(group);
+    field->hide();
+    if(auto* icon=group->findChild<InstrumentsButton*>("instrumentsButton")){
+        class NameEditor final : public QLineEdit {
+        public:
+            using QLineEdit::QLineEdit;
+            void focusOutEvent(QFocusEvent* e) override {
+                QLineEdit::focusOutEvent(e);
+                hide();
+            }
+            void keyPressEvent(QKeyEvent* e) override {
+                if(e->key()==Qt::Key_Escape){
+                    setModified(false);
+                    hide();
+                    e->accept();
+                    return;
+                }
+                QLineEdit::keyPressEvent(e);
+            }
+        };
+        auto* editor=new NameEditor(group);
+        editor->setMaxLength(field->maxLength());
+        editor->setFixedWidth(98);
+        editor->setAlignment(Qt::AlignCenter);
+        editor->setAccessibleName(tr("Channel name"));
+        static_cast<QGridLayout*>(group->layout())->addWidget(editor,1,0,Qt::AlignCenter);
+        editor->hide();
+        auto updateTip=[this,field,icon]{
+            icon->setProperty("channelName",field->text());
+            icon->setToolTip(Qt::convertFromPlainText(field->text()+"\n"+tr("Click to select an instrument. Right-click to edit the channel name.")));
+        };
+        updateTip();
+        connect(field,&QLineEdit::textChanged,icon,[icon,updateTip](const QString& name){
+            updateTip();
+            const auto index=static_cast<InstrumentIndex>(icon->getSelectedIcon());
+            if(index!=InstrumentIndex::JamTabaIcon && instrumentIndexToString(index)!=name)
+                icon->setInstrumentIcon(quint8(InstrumentIndex::JamTabaIcon));
+        });
+        auto editName=[editor,field]{
+            editor->setText(field->text());
+            editor->show();
+            editor->setFocus(Qt::OtherFocusReason);
+            editor->selectAll();
+        };
+        icon->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(icon,&QWidget::customContextMenuRequested,editor,editName);
+        connect(icon,&InstrumentsButton::iconChanged,field,[field](quint8 index){
+            const auto name=instrumentIndexToString(static_cast<InstrumentIndex>(index));
+            if(name.isEmpty())return;
+            field->setText(name);
+            field->editingFinished();
+        });
+        connect(editor,&QLineEdit::editingFinished,editor,[editor,icon,field]{
+            if(editor->isHidden())return;
+            auto name=editor->text().simplified();
+            const bool changed=editor->isModified();
+            editor->setModified(false);
+            editor->hide();
+            if(!changed || name.isEmpty())return;
+            while(name.toUtf8().size()>31)name.chop(1);
+            if(!name.isEmpty() && name.at(name.size()-1).isHighSurrogate())name.chop(1);
+            icon->setInstrumentIcon(quint8(InstrumentIndex::JamTabaIcon));
+            field->setText(name);
+            field->editingFinished();
+        });
+    }
+    stack->addWidget(route,0,Qt::AlignCenter);
+    connect(field,&QLineEdit::editingFinished,this,[lobbySave,key,field]{lobbySave(key,field->text().simplified());});
+    connect(route,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[lobbySave,sourceKey](int n){lobbySave(sourceKey,n);});
+    if(auto* gear=group->findChild<QPushButton*>("toolButton")){
+        QObject::disconnect(gear,SIGNAL(clicked(bool)),group,nullptr);
+        for(QWidget* w=gear;w && w!=group;w=w->parentWidget())w->setEnabled(true);
+        gear->setToolTip(tr("Add or remove channel 2 and configure local sends"));
+        auto* menu=new QMenu(gear);
+        auto* toggle=menu->addAction(tr("Add channel"));
+        menu->addSeparator();
+        auto* edit=menu->addAction(tr("Local channels..."));
+        connect(menu,&QMenu::aboutToShow,menu,[this,state,toggle,edit,roomPage]{
+            toggle->setText(state->isChecked()?tr("Remove channel 2"):tr("Add channel"));
+            auto* page=roomPage();
+            edit->setEnabled(!page || page->editInputs);
+        });
+        connect(toggle,&QAction::triggered,this,[roomPage,state,lobbySave]{
+            if(auto* page=roomPage()){
+                if(page->toggleInput)page->toggleInput->click();
+            }else{
+
+                state->setChecked(!state->isChecked());
+                lobbySave("dualSend",state->isChecked());
+            }
+        });
+        connect(edit,&QAction::triggered,this,[this,roomPage,state,previewGroup,extra]{
+            if(auto* page=roomPage()){
+                if(auto* dialog=page->editInputs){
+                    dialog->show();dialog->raise();dialog->activateWindow();
+                }
+                return;
+            }
+            auto* dialog=new QDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setObjectName("roomSettingsDialog");
+            dialog->setWindowTitle(tr("Local channels"));
+            auto* grid=new QGridLayout(dialog);
+            auto* dual=new QCheckBox(tr("Use channel 2"));
+            dual->setChecked(state->isChecked());
+            grid->addWidget(dual,0,0,1,6);
+            int col=0;
+            for(const auto& title:{tr("Channel"),tr("Name"),tr("Input"),tr("Volume"),tr("Pan"),tr("Mute")})
+                grid->addWidget(new QLabel(title),1,col++);
+            const auto prefs=property("roomPrefs").toMap();
+            struct Row {
+                QLineEdit *name,*stripName;
+                QComboBox *source,*stripSource;
+                QSpinBox *volume,*pan;
+                QCheckBox* mute;
+            };
+            QVector<Row> rows;
+            for(auto* strip:{previewGroup,extra}){
+                const int i=rows.size();
+                const auto prefix=QStringLiteral("local%1_").arg(i);
+                Row r{};
+                r.stripName=strip->findChild<QLineEdit*>("stripName");
+                r.stripSource=strip->findChild<QComboBox*>("stripRoute");
+                r.name=new QLineEdit(r.stripName->text());
+                r.name->setMaxLength(31);
+                r.source=new QComboBox;
+                for(int n=0;n<r.stripSource->count();++n)
+                    r.source->addItem(r.stripSource->itemText(n));
+                r.source->setCurrentIndex(r.stripSource->currentIndex());
+                r.volume=new QSpinBox;
+                r.volume->setRange(0,150);r.volume->setSuffix("%");
+                r.volume->setValue(prefs.value(prefix+"volume",100).toInt());
+                r.pan=new QSpinBox;
+                r.pan->setRange(-100,100);
+                r.pan->setValue(prefs.value(prefix+"pan",0).toInt());
+                r.mute=new QCheckBox;
+                r.mute->setChecked(prefs.value(prefix+"mute",false).toBool());
+                col=0;
+                for(auto* w:QList<QWidget*>{new QLabel(QString::number(i+1)),r.name,r.source,r.volume,r.pan,r.mute}){
+                    grid->addWidget(w,i+2,col++);
+                    if(i){
+                        w->setEnabled(dual->isChecked());
+                        connect(dual,&QCheckBox::toggled,w,&QWidget::setEnabled);
+                    }
+                }
+                rows.append(r);
+            }
+            auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+            grid->addWidget(buttons,4,0,1,6);
+            connect(buttons,&QDialogButtonBox::rejected,dialog,&QDialog::reject);
+            connect(buttons,&QDialogButtonBox::accepted,dialog,&QDialog::accept);
+            connect(dialog,&QDialog::accepted,this,[this,roomPage,rows,state,dual]{
+                if(roomPage())return;
+                auto settings=property("roomPrefs").toMap();
+                settings["dualSend"]=dual->isChecked();
+                for(int i=0;i<rows.size();++i){
+                    const auto& r=rows.at(i);
+                    const auto prefix=QStringLiteral("local%1_").arg(i);
+                    const QString name=r.name->text().simplified();
+                    r.stripName->setText(name);
+                    r.stripSource->setCurrentIndex(r.source->currentIndex());
+                    settings[i?"secondName":"channel"]=name;
+                    settings[prefix+"source"]=r.source->currentIndex();
+                    settings[prefix+"volume"]=r.volume->value();
+                    settings[prefix+"pan"]=r.pan->value();
+                    settings[prefix+"mute"]=r.mute->isChecked();
+                }
+                state->setChecked(dual->isChecked());
+                setProperty("roomPrefs",settings);
+                if(saveRoomPrefs)saveRoomPrefs(settings);
+            });
+            dialog->open();
+        });
+        connect(gear,&QPushButton::clicked,menu,[gear,menu]{menu->popup(gear->mapToGlobal(QPoint(0,gear->height())));});
+    }
+    }
+    disconnect(arrow, &QPushButton::clicked, this, &MainWindow::toggleLocalTracksCollapseStatus);
+    arrow->setEnabled(true);
+    arrow->setFocusPolicy(Qt::NoFocus);
+    auto setCompact = [this, previewGroup, arrow, state, extra](bool compact) {
+        arrow->setChecked(compact);
+        buttonCollapseLocalChannels->setChecked(!compact);
+        ui.userNamePanel->setVisible(!compact);
+        ui.labelYourControls->setVisible(!compact);
+        previewGroup->setPeakMeterMode(compact);
+        // The preview strip is intentionally outside the live track list.
+        extra->setVisible(state->isChecked());
+        extra->setPeakMeterMode(compact);
+        extra->strip->setPeakMetersOnlyMode(compact);
+        for(auto* group:{previewGroup,extra}){
+            group->options->setVisible(!compact);
+            if(auto* m=group->findChild<AudioSlider*>("levelSlider"))
+                m->setAttribute(Qt::WA_TransparentForMouseEvents,compact);
+        }
+        previewGroup->strip->setPeakMetersOnlyMode(compact);
+        if (auto* meter = previewGroup->findChild<AudioSlider*>("levelSlider"))
+            meter->setAttribute(Qt::WA_TransparentForMouseEvents, compact);
+        // Recompute nested hints before locking the panel width on this click.
+        for (QWidget* w = previewGroup->strip; w && w != ui.localTracksWidget; w = w->parentWidget()) {
+            if (auto* nested = w->layout()) nested->activate();
+        }
+        ui.localTracksLayout->invalidate();
+        ui.localTracksWidget->updateGeometry();
+        // Reserve one meter column in logical pixels. The scroll content
+        // can retain a much wider preferred size after hiding controls.
+        ui.leftPanel->setProperty("vst3CompactInputs", compact);
+        ui.leftPanel->setFixedWidth((compact ? (state->isChecked()?90:42) : ui.localTracksWidget->sizeHint().width()) + 12);
+    };
+    // Older previews could hide the entire strip. Restore those as compact.
+    ui.leftPanel->show();
+    setCompact(!controlsVisible || property("vst3CompactInputs").toBool());
+    connect(state,&QAction::toggled,this,[this,setCompact](bool){setCompact(ui.leftPanel->property("vst3CompactInputs").toBool());});
+    if (!controlsVisible && saveLayout) {
+        saveLayout("vst3CompactInputs", true);
+        saveLayout("vst3ShowControls", true);
+    }
+    connect(arrow, &QPushButton::clicked, this, [setCompact, saveLayout](bool compact) {
+        setCompact(compact);
+        if (saveLayout) saveLayout("vst3CompactInputs", compact);
+    });
+
+    ui.userNameLineEdit->setReadOnly(false);
+    updateUserNameLineEditToolTip();
+    ui.userNameLineEdit->setFocusPolicy(Qt::ClickFocus);
+    ui.bottomPanel->setEnabled(false);
+    ui.menuBar->setEnabled(false);
+    for (auto action : findChildren<QAction *>())
+        action->setEnabled(false);
+    ui.contentTabWidget->tabBar()->setEnabled(true);
+    ui.contentTabWidget->setFocusPolicy(Qt::NoFocus);
+    ui.allRoomsScroll->setFocusPolicy(Qt::NoFocus);
+    if (auto* streamer = mainController->getRoomStreamer())
+        connect(streamer, &AbstractMp3Streamer::error, this, &MainWindow::handlePublicRoomStreamError, Qt::UniqueConnection);
+    ui.allRoomsContent->setEnabled(true);
+    ui.allRoomsContent->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+
+    // Keep wheel events on the viewport. Relay only hover help to the
+    // original marker handler, using coordinates after scrolling.
+    class PreviewMapHelp final : public QObject {
+        bool forwarding = false;
+    public:
+        QPointer<MapWidget> hovered;
+        QWidget* viewport;
+        QWidget* editor;
+        PreviewMapHelp(QWidget* view, QWidget* owner) : QObject(view), viewport(view), editor(owner) {
+            viewport->setAttribute(Qt::WA_Hover);
+            viewport->installEventFilter(this);
+            editor->installEventFilter(this);
+        }
+        void track(const QPoint& pos) {
+            MapWidget* hit = nullptr;
+            if (viewport->rect().contains(pos)) {
+                const auto global = viewport->mapToGlobal(pos);
+
+                for (auto* map : viewport->findChildren<MapWidget*>()) {
+                    if (map->isVisible() && map->rect().contains(map->mapFromGlobal(global))) {
+                        hit = map;
+                        break;
+                    }
+                }
+            }
+            if (hovered && hovered != hit) {
+                hovered->setProperty("vst3ProfilePoint", QVariant());
+                hovered->setProperty("vst3LegendHover", false);
+                hovered->update();
+            }
+            hovered = hit;
+            if (hit) {
+                hit->setProperty("vst3ProfilePoint", hit->mapFromGlobal(viewport->mapToGlobal(pos)));
+                hit->setProperty("vst3LegendHover", editor->property("vst3MapCountryList").toBool());
+                hit->update();
+            }
+        }
+        void refresh() {
+            track(viewport->underMouse() ? viewport->mapFromGlobal(QCursor::pos()) : QPoint(-1, -1));
+        }
+        bool eventFilter(QObject* target, QEvent* event) override {
+            if (target == editor) {
+                if (event->type() == QEvent::DynamicPropertyChange &&
+                    static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "vst3MapCountryList")
+                    QTimer::singleShot(0, this, [this] { refresh(); });
+                return false;
+            }
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::HoverEnter)
+                track(static_cast<QHoverEvent*>(event)->pos());
+            else if (event->type() == QEvent::HoverLeave || event->type() == QEvent::Leave || event->type() == QEvent::Hide)
+                track(QPoint(-1, -1));
+            else if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
+                QTimer::singleShot(0, this, [this] { refresh(); });
+            if (forwarding || event->type() != QEvent::ToolTip) return false;
+            const auto global = static_cast<QHelpEvent*>(event)->globalPos();
+            for (auto* map : target->findChildren<MapWidget*>()) {
+                if (!map->isVisible()) continue;
+                const auto pos = map->mapFromGlobal(global);
+                if (!map->rect().contains(pos)) continue;
+                QScopedValueRollback<bool> guard(forwarding, true);
+                QHelpEvent help(QEvent::ToolTip, pos, global);
+                QCoreApplication::sendEvent(map, &help);
+                event->setAccepted(help.isAccepted());
+                return true;
+            }
+            return false;
+        }
+    };
+    auto* viewport = ui.allRoomsScroll->viewport();
+    auto* mapHelp = new PreviewMapHelp(viewport, this);
+    for (auto* bar : {ui.allRoomsScroll->verticalScrollBar(), ui.allRoomsScroll->horizontalScrollBar()})
+        connect(bar, &QScrollBar::valueChanged, mapHelp, [mapHelp] { mapHelp->refresh(); });
+    auto corner = ui.contentTabWidget->cornerWidget();
+    for (auto button : corner->findChildren<QPushButton *>()) {
+        button->setEnabled(false);
+        button->hide();
+    }
+    // Construct only the original widgets. MainWindow::createMainChat also
+    // connects the live service, which is outside this offline layout preview.
+    disconnect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged,
+               this, &MainWindow::chatCollapseChanged);
+    auto chatPanel = ui.chatTabWidget->createMainChat(nullptr);
+    chatPanel->setTopicMessage(tr("Public chat (offline preview)"));
+    chatPanel->setEnabled(false);
+    buttonCollapseChat->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseChat->setEnabled(true);
+    buttonCollapseChat->show();
+    // Match standalone browsing. Only the title collapses. Keep the
+    // existing master fader and its meter in the same layout.
+    disconnect(buttonCollapseBottomArea, &QPushButton::clicked,
+               this, &MainWindow::toggleBottomAreaCollapseStatus);
+    buttonCollapseBottomArea->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseBottomArea->setEnabled(true);
+    buttonCollapseBottomArea->show();
+    ui.masterControlsLayout->removeWidget(ui.masterFader);
+    auto* masterRow = new QHBoxLayout;
+    masterRow->setSpacing(3);
+    masterRow->addWidget(ui.masterFader, 1);
+    masterRow->addWidget(ui.masterFader->createPeakIndicator(tr("Master")));
+    ui.masterControlsLayout->addLayout(masterRow);
+    auto setMasterExpanded = [this](bool expanded) {
+        setProperty("vst3MasterHidden", !expanded);
+        ui.masterTitleLabel->setVisible(expanded);
+        buttonCollapseBottomArea->setChecked(expanded);
+    };
+    // Keep Build 31's saved collapse choice.
+    setMasterExpanded(!property("vst3MasterHidden").toBool());
+    connect(buttonCollapseBottomArea, &QPushButton::clicked, this,
+            [this,setMasterExpanded, saveLayout](bool expanded) {
+        if(ui.contentTabWidget->currentWidget() && ui.contentTabWidget->currentWidget()->objectName()=="vst3RoomPage")return;
+        setMasterExpanded(expanded);
+        if (saveLayout) saveLayout("vst3MasterHidden", !expanded);
+    });
+
+    auto updateChatButton = [this](bool collapsed) {
+        buttonCollapseChat->setChecked(!collapsed);
+    };
+    ui.chatTabWidget->collapse(collapsed);
+    updateChatButton(collapsed);
+    connect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged, this,
+            [saveLayout, updateChatButton](bool hidden) {
+        updateChatButton(hidden);
+        if (saveLayout) saveLayout("vst3ChatCollapsed", hidden);
+    });
+
+    // Both controls share the triangle's compact mode and persistence.
+    disconnect(buttonCollapseLocalChannels, &QPushButton::clicked,
+               this, &MainWindow::toggleLocalTracksCollapseStatus);
+    buttonCollapseLocalChannels->setCheckable(true);
+    buttonCollapseLocalChannels->setChecked(!arrow->isChecked());
+    buttonCollapseLocalChannels->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseLocalChannels->setEnabled(true);
+    buttonCollapseLocalChannels->show();
+    buttonCollapseLocalChannels->setText(QString());
+    translateCollapseButtonsToolTips();
+    buttonCollapseLocalChannels->setAccessibleName(tr("Local channels"));
+    connect(buttonCollapseLocalChannels, &QPushButton::clicked, arrow, &QPushButton::click);
+    // Use only bundled catalogs. Never write standalone controller settings.
+    disconnect(ui.menuLanguage, &QMenu::triggered, this, &MainWindow::setLanguage);
+    auto* languages = new QActionGroup(ui.menuLanguage);
+    languages->setObjectName("vst3Languages");
+    languages->setExclusive(true);
+    QAction* english = nullptr;
+    QAction* selected = nullptr;
+    for (auto* item : ui.menuLanguage->actions()) {
+        const QString file = item->data().toString();
+        if (!file.endsWith(".qm")) continue;
+        item->setEnabled(true);
+        item->setCheckable(true);
+        languages->addAction(item);
+        if (file == "en.qm") english = item;
+        if (file == property("vst3Language").toString()) selected = item;
+    }
+    auto applyLanguage = [this, chatPanel](QAction* item) {
+        if (!item) return;
+        const auto file = item->data().toString();
+        if (!jamtabaTranslator.load(":/tr/" + file)) {
+            qWarning() << "Cannot load bundled translation" << file;
+            return;
+        }
+        item->setChecked(true);
+        setProperty("vst3Language", file);
+        ui.retranslateUi(this);
+        translateCollapseButtonsToolTips();
+        updateUserNameLineEditToolTip();
+        ui.chatTabWidget->retranslateUi();
+        chatPanel->setTopicMessage(QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
+    };
+    applyLanguage(selected ? selected : english);
+    connect(languages, &QActionGroup::triggered, this, applyLanguage);
+
 }
 
 bool MainWindow::canUseTwoColumnLayoutInPublicRooms() const
@@ -1233,6 +2144,19 @@ QList<login::RoomInfo> MainWindow::loadPrivateServersFromJson(const QFileInfo &p
     return privateServers;
 }
 
+int MainWindow::restoreCachedPublicRooms()
+{
+    if (!mainController)
+        return 0;
+    auto service = mainController->getLoginService();
+    if (!service)
+        return 0;
+    const auto rooms = service->cachedPublicRooms();
+    if (!rooms.isEmpty())
+        refreshPublicRoomsList(rooms);
+    return rooms.size();
+}
+
 void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRooms)
 {
     auto privateServersFilePath = Configurator::getInstance()->getPrivateServersFilePath();
@@ -1245,6 +2169,11 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
     hideBusyDialog();
 
     QList<login::RoomInfo> sortedRooms(publicRooms);
+    const auto overrides = property("vst3ListenUrls").toMap();
+    for (auto& room : sortedRooms) {
+        const auto url = overrides.value(room.getUniqueName().toLower()).toString();
+        if (!url.isEmpty()) room.setListenOverride(url);
+    }
     qSort(sortedRooms.begin(), sortedRooms.end(), jamRoomLessThan);
 
     // put the private servers (if available) at the first positions
@@ -1259,6 +2188,47 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
 
     int index = 0;
     bool twoCollumns = canUseTwoColumnLayoutInPublicRooms();
+    auto* grid = static_cast<QGridLayout*>(ui.allRoomsContent->layout());
+    // Discard only our temporary column layouts. Qt keeps the room widgets
+    // parented to allRoomsContent for reuse on refresh or resize.
+    for (int i = grid->count() - 1; i >= 0; --i) {
+        auto* column = grid->itemAt(i)->layout();
+        if (column && column->objectName() == "vst3RoomColumn")
+            delete grid->takeAt(i);
+    }
+    // The backup directory and Ninbot may list different rooms.
+    if (!publicRooms.isEmpty()) {
+        QSet<QString> currentIds;
+        for (const auto& room : sortedRooms)
+            currentIds.insert(room.getUniqueName());
+        for (const auto& id : roomViewPanels.keys()) {
+            if (currentIds.contains(id)) continue;
+            if (mainController->isPlayingRoomStream() && mainController->getCurrentStreamingRoomID() == id)
+                stopCurrentRoomStream();
+            if (auto* old = roomViewPanels.take(id)) {
+                grid->removeWidget(old);
+                old->hide();
+                old->deleteLater();
+            }
+        }
+    }
+    QVBoxLayout* columns[2] = {nullptr, nullptr};
+    int heights[2] = {0, 0};
+    if (twoCollumns && ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        for (int i = 1; i < sortedRooms.size(); i += 2) {
+            const auto& left = sortedRooms.at(i - 1);
+            const auto& right = sortedRooms.at(i);
+            if (left.isPrivateServer() || right.isPrivateServer() || left.isEmpty() == right.isEmpty())
+                continue;
+            for (int c = 0; c < 2; ++c) {
+                columns[c] = new QVBoxLayout();
+                columns[c]->setObjectName("vst3RoomColumn");
+                columns[c]->setSpacing(grid->verticalSpacing());
+                grid->addLayout(columns[c], 0, c);
+            }
+            break;
+        }
+    }
     for (const auto &roomInfo : sortedRooms) {
         int rowIndex = twoCollumns ? (index / 2) : (index);
         int collumnIndex = twoCollumns ? (index % 2) : 0;
@@ -1276,10 +2246,35 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
             roomViewPanel = createJamRoomViewPanel(roomInfo);
             roomViewPanels.insert(roomInfo.getUniqueName(), roomViewPanel);
         }
-        auto layout = dynamic_cast<QGridLayout *>(ui.allRoomsContent->layout());
-        layout->addWidget(roomViewPanel, rowIndex, collumnIndex);
+        if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+            if (auto* enter = roomViewPanel->findChild<QPushButton*>("buttonEnter")) {
+                const bool full = roomInfo.cockosCapacity >= 0
+                    ? roomInfo.activityCount() >= roomInfo.cockosCapacity : roomInfo.isFull();
+                enter->setEnabled(roomInfo.isPrivateServer() || !full);
+                enter->setToolTip(roomInfo.isPrivateServer() ? tr("Join private server...") :
+                    full ? tr("Room full") : tr("Join public room for chat. Audio is off."));
+            }
+            if (auto* listen = roomViewPanel->findChild<QPushButton*>("buttonListen")) {
+                listen->setToolTip(roomInfo.isEmpty() ? tr("No players in this room") :
+                    (roomInfo.hasListenOverride() ? tr("Listen using your custom URL") : roomInfo.hasCachedStream() ? tr("Listen using the saved Ninbot URL") : tr("Listen")));
+            }
+        }
+        if (columns[0]) {
+            // Keep maps in their original order, then fill the shorter side.
+            int c = collumnIndex;
+            if (roomInfo.isEmpty() && !roomInfo.isPrivateServer())
+                c = heights[0] <= heights[1] ? 0 : 1;
+            columns[c]->addWidget(roomViewPanel);
+            heights[c] += static_cast<QWidget*>(roomViewPanel)->sizeHint().height() + columns[c]->spacing();
+        } else {
+            grid->addWidget(roomViewPanel, rowIndex, collumnIndex);
+        }
 
         index++;
+    }
+    if (columns[0]) {
+        columns[0]->addStretch(1);
+        columns[1]->addStretch(1);
     }
 
     if (mainController->isPlayingInNinjamRoom())
@@ -1290,6 +2285,7 @@ void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRoom
 
 void MainWindow::playPublicRoomStream(const login::RoomInfo &roomInfo)
 {
+    if (roomInfo.isEmpty()) return;
     // clear all plots
     for (auto viewPanel : this->roomViewPanels.values())
         viewPanel->clear(roomInfo.getUniqueName() != viewPanel->getRoomInfo().getUniqueName());
@@ -1594,8 +2590,6 @@ bool MainWindow::canShowBlockButtonInChatMessage(const QString &userFullName) co
     bool currentUserIsPostingTheChatMessage = ninjam::client::extractUserName(userFullName) == mainController->getUserName(); // chat message author and the current user name are the same?
     return !userIsBot && !currentUserIsPostingTheChatMessage && !userFullName.isEmpty();
 }
-
-
 
 void MainWindow::addPrivateChatMessage(const User &remoteUser, const QString &message)
 {
@@ -2150,6 +3144,23 @@ void MainWindow::setInputTracksPreparingStatus(bool preparing)
     }
 }
 
+void MainWindow::refreshRoomStreamPlot()
+{
+    if (!mainController || !mainController->isPlayingRoomStream()) return;
+    auto* room = roomViewPanels.value(mainController->getCurrentStreamingRoomID(), nullptr);
+    auto* stream = mainController->getRoomStreamer();
+    if (!room || !stream || !room->isVisible()) return;
+
+    const bool buffering = stream->isBuffering();
+    room->setShowBufferingState(buffering);
+    if (buffering) {
+        room->setBufferingPercentage(stream->getBufferingPercentage());
+    } else {
+        auto peak = mainController->getRoomStreamPeak();
+        room->addPeak(peak.getMaxPeak());
+    }
+}
+
 void MainWindow::timerEvent(QTimerEvent *)
 {
     if (!mainController)
@@ -2198,22 +3209,7 @@ void MainWindow::timerEvent(QTimerEvent *)
     if (mainController->isPlayingInNinjamRoom())
         screensaverBlocker->update();
 
-    // update public server stream plot
-    if (mainController->isPlayingRoomStream()) {
-        auto roomID = mainController->getCurrentStreamingRoomID();
-        JamRoomViewPanel *roomView = roomViewPanels[roomID];
-        if (roomView) {
-            bool buffering = mainController->getRoomStreamer()->isBuffering();
-            roomView->setShowBufferingState(buffering);
-            if (!buffering) {
-                auto peak = mainController->getRoomStreamPeak();
-                roomView->addPeak(peak.getMaxPeak());
-            } else {
-                int percentage = mainController->getRoomStreamer()->getBufferingPercentage();
-                roomView->setBufferingPercentage(percentage);
-            }
-        }
-    }
+    refreshRoomStreamPlot();
 
     // update looper window sound waves
     for (auto looperWindow : looperWindows.values()) {
@@ -2256,7 +3252,7 @@ void MainWindow::timerEvent(QTimerEvent *)
                                             .arg(tr("Downloading"))
                                             .arg(receiveTransferRate);
             receiveTransferRateLabel->setToolTip(receiveText);
-            receiveIcon->setToolTip(transmitTransferRateLabel->toolTip());
+            receiveIcon->setToolTip(receiveTransferRateLabel->toolTip());
 
             lastNetworkTransferRateUpdate = now;
         }
@@ -2292,6 +3288,9 @@ void MainWindow::changeEvent(QEvent *ev)
         translateCollapseButtonsToolTips();
 
         ui.chatTabWidget->retranslateUi(); // translate the main chat tab title
+        if (property("vst3Language").isValid() && ui.chatTabWidget->getPublicChat())
+            ui.chatTabWidget->getPublicChat()->setTopicMessage(
+                QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
 
         translatePublicChatCountryNames();
     }
@@ -2359,6 +3358,13 @@ MainWindow::~MainWindow()
 void MainWindow::connectInPrivateServer(const QString &server, int serverPort,
                                             const QString &userName, const QString &password)
 {
+    if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+        const auto host=server.trimmed();
+        setProperty("lastVstHost",host);
+        setProperty("lastVstPort",serverPort);
+        openVstRoom(login::RoomInfo(host,serverPort,32,32),userName,password);
+        return;
+    }
     mainController->storePrivateServerSettings(server, serverPort, password);
     mainController->setUserName(userName);
     ui.userNameLineEdit->setText(userName);
@@ -2400,10 +3406,16 @@ void MainWindow::showPrivateServerWindow()
 {
     if (!privateServerWindow) {
         privateServerWindow.reset(new PrivateServerWindow());
+        if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+            if(auto* button=privateServerWindow->findChild<QPushButton*>("pushButtonStart")){
+                button->setText(tr("Start (UPnP)"));
+                button->setToolTip(tr("Starts the server and requests router port forwarding on port 2049."));
+            }
+        }
 
         connect(privateServerWindow.data(), &PrivateServerWindow::userConnectingInPrivateServer, [=](QString server, quint16 port){
             if (mainController)
-                connectInPrivateServer(server, port, mainController->getUserName(), QString());
+                connectInPrivateServer(server, port, ui.allRoomsContent->property("vst3RoomBrowser").toBool()?ui.userNameLineEdit->text():mainController->getUserName(), QString());
         });
     }
 
@@ -2416,6 +3428,10 @@ void MainWindow::showPrivateServerWindow()
 
 void MainWindow::showConnectWithPrivateServerDialog()
 {
+    if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+        showVstPrivateJoin(nullptr);
+        return;
+    }
     auto privateServerDialog = new PrivateServerDialog(ui.centralWidget, mainController);
 
     connect(privateServerDialog, &PrivateServerDialog::connectionAccepted, this, &MainWindow::connectInPrivateServer);
@@ -2441,12 +3457,12 @@ void MainWindow::centerDialog(QWidget *dialog)
 
 void MainWindow::showNinjamCommunityWebPage()
 {
-    QDesktopServices::openUrl(QUrl("http://www.ninbot.com"));
+    QDesktopServices::openUrl(QUrl("https://ninbot.com/"));
 }
 
 void MainWindow::showNinjamOfficialWebPage()
 {
-    QDesktopServices::openUrl(QUrl("http://www.cockos.com/ninjam/"));
+    QDesktopServices::openUrl(QUrl("https://www.cockos.com/ninjam/"));
 }
 
 // preferences menu
@@ -2710,13 +3726,30 @@ bool MainWindow::isTransmiting(int channelID) const
 void MainWindow::showJamtabaCurrentVersion()
 {
     auto title = tr("About Jamtaba");
-    auto text = tr("Jamtaba version is %1").arg(QApplication::applicationVersion());
+    const QString pluginVersion = property("vst3BuildLabel").toString();
+    auto text = pluginVersion.isEmpty()
+        ? tr("Jamtaba version is %1").arg(QApplication::applicationVersion())
+        : pluginVersion;
     text += QString(" (%1 bits) \n\n").arg(QSysInfo::WordSize);
     text += QString("Qt: \t %1 \n").arg(qVersion());
     text += QString("FFMpeg:\t %1 \n").arg(av_version_info());
     text += QString("Vorbis:\t %1 \n").arg(vorbis_version_string());
     text += QString("MiniUpnP:\t %1 \n").arg(MINIUPNPC_VERSION);
     text += QString("Architecture:\t %1 \n").arg(QSysInfo::buildCpuArchitecture());
+
+    if (!pluginVersion.isEmpty()) {
+        auto* info = findChild<QMessageBox*>("vst3VersionInfo");
+        if (!info) {
+            info = new QMessageBox(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+            info->setObjectName("vst3VersionInfo");
+            info->setWindowIcon(windowIcon());
+            info->setTextFormat(Qt::PlainText);
+        }
+        info->show();
+        info->raise();
+        info->activateWindow();
+        return;
+    }
 
     auto box = new QMessageBox();
     box->setWindowIcon(this->windowIcon());
@@ -2911,7 +3944,8 @@ void MainWindow::setupSignals()
 
     connect(mainController->getRoomStreamer(), &AbstractMp3Streamer::error, this, &MainWindow::handlePublicRoomStreamError);
 
-    connect(ui.masterFader, &QSlider::valueChanged, this, &MainWindow::setMasterGain);
+    if (!mainController->property("vst3ExternalMaster").toBool())
+        connect(ui.masterFader, &QSlider::valueChanged, this, &MainWindow::setMasterGain);
 
     connect(ui.menuLanguage, &QMenu::triggered, this, &MainWindow::setLanguage);
 

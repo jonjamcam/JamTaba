@@ -37,6 +37,12 @@ void MainWindowStandalone::initialize()
 {
     MainWindow::initialize();
 
+    // Restore fullscreen only after the base GUI and public chat are initialized.
+    // setFullScreenStatus processes pending events, including network replies.
+    if (mainController->getSettings().windowsWasFullScreenViewMode()) {
+        setFullScreenStatus(true);
+    }
+
 #ifdef Q_OS_WIN
     if (MainController::crashedInLastExecution()) {
         CrashReportDialog dialog(this);
@@ -109,9 +115,7 @@ void MainWindowStandalone::doWindowInitialization()
     MainWindow::doWindowInitialization();
 
     auto settings = mainController->getSettings();
-    if (settings.windowsWasFullScreenViewMode()) {
-        setFullScreenStatus(true);
-    } else { // not full screen. Is maximized or normal?
+    if (!settings.windowsWasFullScreenViewMode()) { // not full screen. Is maximized or normal?
         if (settings.windowWasMaximized()) {
             qCDebug(jtGUI)<< "setting window state to maximized";
             showMaximized();

@@ -188,6 +188,7 @@ void MainController::finishUploads()
 
 void MainController::quitFromNinjamServer(const QString &error)
 {
+    loginService.setRoomRefreshPaused(false);
     qCWarning(jtCore) << error;
 
     stopNinjamController();
@@ -198,6 +199,7 @@ void MainController::quitFromNinjamServer(const QString &error)
 
 void MainController::disconnectFromNinjamServer(const ServerInfo &server)
 {
+    loginService.setRoomRefreshPaused(false);
     Q_UNUSED(server);
 
     stopNinjamController();
@@ -227,6 +229,7 @@ void MainController::setupNinjamControllerSignals()
 void MainController::connectInNinjamServer(const ServerInfo &server)
 {
     qCDebug(jtCore) << "connected in ninjam server";
+    loginService.setRoomRefreshPaused(true);
 
     stopNinjamController();
 

@@ -109,6 +109,21 @@ private:
 
 LocalTrackView::LooperIconFactory LocalTrackView::looperIconFactory(":/images/loop.png");
 
+LocalTrackView::LocalTrackView(PreviewOnly) :
+    BaseTrackView(nullptr, -1),
+    inputNode(nullptr),
+    buttonStereoInversion(createStereoInversionButton()),
+    buttonLooper(createLooperButton()),
+    peakMetersOnly(false)
+{
+    setEnabled(false);
+    disconnect(buttonStereoInversion, &QPushButton::clicked, this, &LocalTrackView::setStereoInversion);
+    secondaryChildsLayout->addWidget(buttonLooper, 0, Qt::AlignCenter);
+    secondaryChildsLayout->addWidget(buttonStereoInversion, 0, Qt::AlignCenter);
+    setTintColor(Qt::black);
+    translateUI();
+}
+
 LocalTrackView::LocalTrackView(controller::MainController *mainController, int channelIndex) :
     BaseTrackView(mainController, channelIndex),
     inputNode(nullptr),

@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.19)
+project(JamTabaRevivalVST3 VERSION 1.0.0 LANGUAGES C CXX)
+set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
+add_subdirectory("${VST3_SDK_ROOT}" sdk)
+find_package(Qt5 REQUIRED COMPONENTS Core Gui Network WebSockets Widgets Concurrent Multimedia MultimediaWidgets)
+set(CMAKE_AUTOMOC ON)
+set(AUDIO_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/Common/audio/core")
+set(JAMTABA_QRC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/resources/jamtaba.qrc")
+if(NOT EXISTS "${JAMTABA_QRC}")
+    message(FATAL_ERROR "Original JamTaba resource file missing")
+endif()
+qt5_add_resources(JAMTABA_RESOURCES "${JAMTABA_QRC}")
+smtg_add_vst3plugin(JamTabaRevival prototype.cpp ${JAMTABA_RESOURCES})
+target_include_directories(JamTabaRevival PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
+set(LEGACY_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/static/win64-msvc")
+target_link_directories(JamTabaRevival PRIVATE "${LEGACY_LIBS}")
+target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent Qt5::Multimedia Qt5::MultimediaWidgets sdk minimp3 vorbisfile vorbis ogg x264 avcodec avutil avformat swscale swresample stackwalker miniupnpc winmm ole32 ws2_32 Advapi32 User32 IPHlpApi Secur32 Mfplat mfuuid D3D9 Mf Dxva2 Mfreadwrite evr Wtsapi32 wmcodecdspuuid)
+target_link_options(JamTabaRevival PRIVATE "/NODEFAULTLIB:libcmt")
+
+# Preserve release settings and emit symbols outside the installable bundle.
+target_compile_options(JamTabaRevival PRIVATE /Z7)
+set_target_properties(JamTabaRevival PROPERTIES
+    PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}"
+    PDB_NAME_RELEASE JamTabaRevival)
+target_link_options(JamTabaRevival PRIVATE /DEBUG:FULL /INCREMENTAL:NO /OPT:REF /OPT:ICF
+    "/MAP:${CMAKE_BINARY_DIR}/JamTabaRevival.map")
+
+target_include_directories(JamTabaRevival PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/vorbis" "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/ogg")

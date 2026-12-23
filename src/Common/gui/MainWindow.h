@@ -2,6 +2,7 @@
 #define MAIN_WINDOW_H
 
 #include "ui_MainWindow.h"
+#include <functional>
 
 #include <QTranslator>
 #include <QMainWindow>
@@ -75,6 +76,12 @@ public:
     virtual ~MainWindow();
 
     virtual void initialize();
+    int restoreCachedPublicRooms();
+    void refreshRoomStreamPlot();
+    std::function<void(const QVariantMap&)> saveRoomPrefs;
+    void enableRoomBrowsingPreview(bool collapsed = false, bool controlsVisible = true,
+        std::function<void(const QString&, bool)> saveLayout = {});
+    void restorePreviewRooms(const QList<login::RoomInfo> &rooms);
 
     void detachMainController();
 
@@ -437,6 +444,8 @@ private:
 
     ChordsPanel *createChordsPanel();
 
+    void openVstRoom(const login::RoomInfo& room, QString name, const QString& password);
+    void showVstPrivateJoin(const login::RoomInfo* room);
     JamRoomViewPanel *createJamRoomViewPanel(const login::RoomInfo &roomInfo);
 
     void setupSignals();

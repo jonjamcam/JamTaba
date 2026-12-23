@@ -26,6 +26,7 @@ public:
     void setFileCreatedFlag();
 
     bool setUp();
+    bool setUpForVst3(const QDir &root);
 
     bool folderTreeExists() const; // check if Jamtaba 2 folder exists in application data
 

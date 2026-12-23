@@ -2,6 +2,8 @@
 #define _JTBA_SLIDER_
 
 #include <QSlider>
+#include <QPointer>
+#include <QPushButton>
 
 #include "Utils.h"
 
@@ -19,6 +21,7 @@ class AudioSlider : public QSlider
 
 public:
     explicit AudioSlider(QWidget *parent = nullptr);
+    QPushButton* createPeakIndicator(const QString& name);
 
     void setMeterDecayTime(quint32 decayTimeInMiliseconds);
 
@@ -55,6 +58,8 @@ public:
     void setSliderOnly(bool showSliderOnly); // slider only?
 
 public slots:
+    void flushPreviewToolTip();
+    void setPreviewMeter(bool enabled) { previewMeter = enabled; }
     void setStereo(bool stereo);
 
 protected:
@@ -67,6 +72,7 @@ private slots:
     void updateToolTipValue();
 
 private:
+    QPointer<QPushButton> peakIndicator;
     void drawMarker(QPainter &painter);
     qreal getMarkerPosition() const;
 
@@ -118,10 +124,10 @@ private:
     static bool paintingRMS;
 
     float currentPeak[2];
-    float maxPeak[2];
+    float maxPeak[2] = {};
     float currentRms[2];
 
-    qint64 lastMaxPeakTime[2];
+    qint64 lastMaxPeakTime[2] = {};
 
     bool stereo; // draw 2 meters?
 
@@ -134,6 +140,8 @@ private:
 
     bool showMeterOnly; // only meter
 
+    bool previewMeter = false;
+    bool pendingPreviewToolTip = false;
     bool showSliderOnly; // slider only, no meters
 
     static const quint8 SEGMENTS_SIZE;
@@ -173,6 +181,8 @@ class PanSlider : public QSlider
 
 public:
     explicit PanSlider(QWidget *parent = nullptr);
+    void enablePreviewToolTipThrottle() { throttlePreviewToolTip = true; }
+    void flushPreviewToolTip();
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent *ev) override;
@@ -182,6 +192,8 @@ private slots:
     void updateToolTipValue();
 
 private:
+    bool throttlePreviewToolTip = false;
+    bool pendingPreviewToolTip = false;
     void drawMarker(QPainter &painter);
     void showToolTip();
 };

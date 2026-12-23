@@ -285,13 +285,15 @@ void Service::process(const UserInfoChangeNotifyMessage &msg)
 void Service::setChannelReceiveStatus(const QString &userFullName, quint8 channelIndex, bool receiveChannel)
 {
     if (currentServer->containsUser(userFullName)) {
-        currentServer->updateUserChannelReceiveStatus(userFullName, channelIndex, receiveChannel);
+        // Removal notifications have already erased this index. Still refresh the mask.
+        if (currentServer->getUser(userFullName).hasChannel(channelIndex))
+            currentServer->updateUserChannelReceiveStatus(userFullName, channelIndex, receiveChannel);
 
         User user = currentServer->getUser(userFullName);
         quint32 channelsMask = 0;
         for (const UserChannel &channel : user.getChannels()) {
             if (channel.isActive() || (channel.getIndex() == channelIndex && receiveChannel))
-                channelsMask |= 1 << channel.getIndex();
+                channelsMask |= quint32(1) << channel.getIndex();
         }
         sendMessageToServer(ClientSetUserMask(userFullName, channelsMask));
     }

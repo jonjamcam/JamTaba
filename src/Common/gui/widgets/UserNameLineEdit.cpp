@@ -46,7 +46,19 @@ void UserNameLineEdit::updateText()
 void UserNameLineEdit::sanitizeBlankSpaces()
 {
     QString currentText = text();
-    setText( currentText.replace(" ", "_") );
+    if (!currentText.contains(' '))
+        return;
+
+    const int cursor = cursorPosition();
+    const int start = selectionStart();
+    const int length = selectedText().size();
+    setText(currentText.replace(' ', '_'));
+    if (start < 0)
+        setCursorPosition(cursor);
+    else if (cursor == start)
+        setSelection(start + length, -length);
+    else
+        setSelection(start, length);
 }
 
 void UserNameLineEdit::resizeEvent(QResizeEvent *e)

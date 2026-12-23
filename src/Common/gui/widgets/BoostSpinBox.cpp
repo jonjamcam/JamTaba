@@ -45,7 +45,7 @@ void BoostSpinBox::updateStyleSheet()
 
 void BoostSpinBox::setOrientation(Qt::Orientation orientation)
 {
-    QBoxLayout *boxLayout = static_cast<QHBoxLayout *>(layout());
+    QBoxLayout *boxLayout = qobject_cast<QBoxLayout *>(layout());
     if (boxLayout) {
         if (orientation == Qt::Vertical) {
             boxLayout->setDirection(QBoxLayout::TopToBottom);

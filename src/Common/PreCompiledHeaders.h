@@ -68,6 +68,7 @@
 #include <QNetworkRequest>
 #include <QObject>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPaintEvent>
 #include <QPushButton>
 #include <QRegExp>

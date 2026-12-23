@@ -214,6 +214,8 @@ void MapWidget::setMarkers(const QList<MapMarker> &newMarkers)
 {
     markers.clear();
     markers.append(newMarkers);
+    mapPositions.clear();
+    update();
 
     setCenter(getCenterLatLong());
 }
@@ -355,13 +357,24 @@ void MapWidget::paintEvent(QPaintEvent *event)
 
     drawMapTiles(p, event->rect());
 
+    hoveredProfile = QImage();
     drawPlayersMarkers(p);
 
     if (blurActivated) {
         p.fillRect(rect(), QColor(0, 0, 0, 140)); // draw a transparent black layer and create more contrast to show the sound wave
     }
 
-    if (underMouse()) {
+    // The VST3 viewport handles hovering while room clicks are disabled.
+    const QVariant legendHover = property("vst3LegendHover");
+    if (!hoveredProfile.isNull() && width() > 8 && height() > 8) {
+        const int side = qMin(80, qMin(width(), height()) - 8);
+        const int x = qBound(4, int(hoveredLabel.center().x()) - side/2, width()-side-4);
+        int y = int(hoveredLabel.bottom()) + 5;
+        if (y + side + 4 > height()) y = qMax(4, int(hoveredLabel.top()) - side - 5);
+        const QRect photo(x, y, side, side);
+        p.fillRect(photo.adjusted(-2,-2,2,2), markerTextBackgroundColor);
+        p.drawImage(photo, hoveredProfile);
+    } else if (legendHover.isValid() ? legendHover.toBool() : underMouse()) {
         drawCountriesLegend(p);
     }
 }
@@ -517,6 +530,15 @@ void MapWidget::drawPlayersMarkers(QPainter &p)
                 auto latLngIsValid = marker.getLatLong() != QPointF(-200, -200);
                 auto drawLineConnector = !qIsNaN(markerPosition.x()) && !qIsNaN(markerPosition.y()) && QRectF(rect()).contains(markerPosition) && latLngIsValid;
                 drawMarker(marker, p, markerPosition, rectPosition, drawLineConnector);
+                const auto point = property("vst3ProfilePoint");
+                if (point.isValid() && !marker.avatar.isNull()) {
+                    QRectF nameRect(rectPosition, getMarkerSize(marker));
+                    nameRect.setWidth(TEXT_MARGIM + fontMetrics().width(marker.getPlayerName()));
+                    if (nameRect.contains(point.toPoint())) {
+                        hoveredProfile = marker.avatar;
+                        hoveredLabel = nameRect;
+                    }
+                }
             }
         }
     }
@@ -677,10 +699,12 @@ QSizeF MapWidget::getMarkerSize(const MapMarker &marker) const
     markerWidth += metrics.width(marker.getPlayerName());
     markerWidth += TEXT_MARGIM; // space between player and country name
 
+
     markerWidth += TEXT_MARGIM + flag.width();
     markerWidth += TEXT_MARGIM; // right margin
 
     qreal markerHeight = qMax(metrics.height(), flag.height()) + TEXT_MARGIM * 2;
+
 
     return QSizeF(markerWidth, markerHeight);
 }
@@ -714,4 +738,3 @@ bool MapWidget::eventFilter(QObject *object, QEvent *ev)
     }
     return QWidget::eventFilter(object, ev);
 }
-

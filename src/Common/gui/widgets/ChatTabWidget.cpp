@@ -67,7 +67,11 @@ void ChatTabWidget::initialize(MainController *mainController, UsersColorsPool *
     this->ninjamColorsPool = colorsPool;
     this->mainController = mainController;
 
-    connect(mainController, &MainController::ipResolved, [=](const QString &ip){
+    connect(mainController, &MainController::ipResolved, this, [this, mainController](const QString &ip) {
+        // The embedded preview can receive location updates before chat creation.
+        if (!mainChat)
+            return;
+
         mainChat->updateUsersLocation(ip, mainController->getGeoLocation(ip));
     });
 }
@@ -272,7 +276,7 @@ bool ChatTabWidget::isCollapsed() const
 
 void ChatTabWidget::toggleCollapse()
 {
-    collapse(!isCollapsed());
+    collapse(isHidden() ? !property("collapsed").toBool() : !isCollapsed());
 }
 
 void ChatTabWidget::collapse(bool collapse)
