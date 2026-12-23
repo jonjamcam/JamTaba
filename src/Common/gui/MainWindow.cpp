@@ -1795,6 +1795,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         // The standalone slot addresses a native track group. These are host inputs.
         QObject::disconnect(mic,SIGNAL(toggled(bool)),group,nullptr);
         for(QWidget* w=mic;w && w!=group;w=w->parentWidget())w->setEnabled(true);
+        mic->show();
         mic->setAccessibleName(tr("Voice mode for input %1").arg(second?2:1));
         mic->setToolTip(tr("Voice mode: stream this REAPER input with low delay and reduced quality. Transmit controls sending."));
         mic->setStyleSheet("QPushButton#voiceChatButton:checked { background-color:#ad3838; border:1px solid #ff9999; }");
@@ -1916,30 +1917,31 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         buttonCollapseLocalChannels->setChecked(!compact);
         ui.userNamePanel->setVisible(!compact);
         ui.labelYourControls->setVisible(!compact);
-        previewGroup->setPeakMeterMode(compact);
-        // The preview strip is intentionally outside the live track list.
+        if (cameraCombo)
+            cameraCombo->setVisible(!compact && cameraView->isActivated() && cameraCombo->count() > 1);
         extra->setVisible(state->isChecked());
-        extra->setPeakMeterMode(compact);
-        extra->strip->setPeakMetersOnlyMode(compact);
-        for(auto* group:{previewGroup,extra}){
+        for (auto* group : {previewGroup, extra}) {
+            group->setPeakMeterMode(compact);
+            // Preview strips are outside the native track list. Keep the mic
+            // above the meter in both modes, as LocalTrackGroupView does.
+            group->strip->setPeakMetersOnlyMode(compact);
             group->options->setVisible(!compact);
-            if(auto* mic=group->findChild<QPushButton*>("voiceChatButton"))mic->setVisible(!compact);
-            if(auto* m=group->findChild<AudioSlider*>("levelSlider"))
-                m->setAttribute(Qt::WA_TransparentForMouseEvents,compact);
-        }
-        previewGroup->strip->setPeakMetersOnlyMode(compact);
-        if (auto* meter = previewGroup->findChild<AudioSlider*>("levelSlider"))
-            meter->setAttribute(Qt::WA_TransparentForMouseEvents, compact);
-        // Recompute nested hints before locking the panel width on this click.
-        for (QWidget* w = previewGroup->strip; w && w != ui.localTracksWidget; w = w->parentWidget()) {
-            if (auto* nested = w->layout()) nested->activate();
+            if (auto* meter = group->findChild<AudioSlider*>("levelSlider"))
+                meter->setAttribute(Qt::WA_TransparentForMouseEvents, compact);
+
+            // Refresh both columns before measuring, including a newly shown input.
+            for (QWidget* w = group->strip; w && w != ui.localTracksWidget; w = w->parentWidget()) {
+                if (auto* nested = w->layout()) {
+                    nested->invalidate();
+                    nested->activate();
+                }
+            }
         }
         ui.localTracksLayout->invalidate();
+        ui.localTracksLayout->activate();
         ui.localTracksWidget->updateGeometry();
-        // Reserve one meter column in logical pixels. The scroll content
-        // can retain a much wider preferred size after hiding controls.
         ui.leftPanel->setProperty("vst3CompactInputs", compact);
-        ui.leftPanel->setFixedWidth((compact ? (state->isChecked()?90:42) : ui.localTracksWidget->sizeHint().width()) + 12);
+        ui.leftPanel->setFixedWidth(ui.localTracksWidget->sizeHint().width() + 12);
     };
     // Older previews could hide the entire strip. Restore those as compact.
     ui.leftPanel->show();

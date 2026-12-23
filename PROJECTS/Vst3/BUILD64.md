@@ -83,3 +83,7 @@ use a test input before sending anything.
    Stop sharing or turn the camera off and restart to verify it stays off.
    Unplug the saved camera and check that another device never starts
    automatically. Check that each client remembers its own choice.
+8. In the lobby and again in a room, collapse and expand the input panel
+   with one and two strips. Check that each mic stays visible above its meter,
+   the panel fits the visible strips after theme changes and editor reopen,
+   and toggling one mic leaves the other input and Transmit state unchanged.

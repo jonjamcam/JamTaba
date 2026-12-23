@@ -1766,8 +1766,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                             auto* tracks = window->findChild<QWidget*>("localTracksWidget");
                             if (panel && tracks) {
                                 tracks->ensurePolished();
-                                if (!panel->property("vst3CompactInputs").toBool())
-                                    panel->setFixedWidth(tracks->sizeHint().width() + 12);
+                                panel->setFixedWidth(tracks->sizeHint().width() + 12);
                             }
                             for (auto* meter : window->findChildren<AudioSlider*>())
                                 meter->updateStyleSheet();
