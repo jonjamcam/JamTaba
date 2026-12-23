@@ -72,6 +72,8 @@ protected:
     void populateAllTabs() override;
 
 private:
+    QComboBox *panLaw;
+    QComboBox *meterRate;
 
     audio::AudioDriver *audioDriver;
     midi::MidiDriver *midiDriver;

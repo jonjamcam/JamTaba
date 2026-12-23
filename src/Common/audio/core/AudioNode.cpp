@@ -180,11 +180,25 @@ void AudioNode::reset()
     setSolo(false);
 }
 
+void AudioNode::setPanLaw(int mode)
+{
+    if (panLaw == mode)
+        return;
+    panLaw = mode;
+    updateGains();
+}
+
 void AudioNode::updateGains()
 {
+    if (panLaw == 2) { // Stereo balance, unity on the favored side
+        leftGain = pan > 0 ? 1.0f - pan : 1.0f;
+        rightGain = pan < 0 ? 1.0f + pan : 1.0f;
+        return;
+    }
+    const double scale = panLaw == 1 ? 1.0 : ROOT_2_OVER_2;
     double angle = pan * PI_OVER_2 * 0.5;
-    leftGain = (float)(ROOT_2_OVER_2 * (cos(angle) - sin(angle)));
-    rightGain = (float)(ROOT_2_OVER_2 * (cos(angle) + sin(angle)));
+    leftGain = (float)(scale * (cos(angle) - sin(angle)));
+    rightGain = (float)(scale * (cos(angle) + sin(angle)));
 }
 
 AudioNode::~AudioNode()

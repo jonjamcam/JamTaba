@@ -59,6 +59,7 @@ public:
     QString audioInputDevice;
     QString audioOutputDevice;
     float encodingQuality;
+    int localPanLaw = 0;
 };
 
 // +++++++++++++++++++++++++++++++++++++
@@ -449,6 +450,8 @@ public:
     quint8 getLastWaveDrawingMode() const;
 
     float getEncodingQuality() const;
+    int getLocalPanLaw() const { return audioSettings.localPanLaw; }
+    void setLocalPanLaw(int mode) { audioSettings.localPanLaw = mode; }
     void setEncodingQuality(float quality);
 
     void setBuiltInMetronome(const QString &metronomeAlias);

@@ -171,8 +171,13 @@ SamplesBuffer LocalInputNode::getLastBufferMixedToMono() const
     SamplesBuffer lastBuffer(1, samples);
     float *samplesArray = lastBuffer.getSamplesArray(0);
     float *internalArrays[2] = {internalOutputBuffer.getSamplesArray(0), internalOutputBuffer.getSamplesArray(1)};
+    // The stereo buffer is already panned. Keep a centered mono send at unity
+    // for both new laws, preserving the original equal-power mix unchanged.
+    const float left = leftGain, right = rightGain;
+    const float norm = panLaw ? qMax(1.0f, left * left + right * right) : 1.0f;
+    const float mixL = left / norm, mixR = right / norm;
     for (uint s = 0; s < samples; ++s) {
-        samplesArray[s] = internalArrays[0][s] * leftGain + internalArrays[1][s] * rightGain;
+        samplesArray[s] = internalArrays[0][s] * mixL + internalArrays[1][s] * mixR;
     }
 
     return lastBuffer;

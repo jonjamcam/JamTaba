@@ -3524,6 +3524,13 @@ void MainWindow::setupPreferencesDialogSignals(PreferencesDialog *dialog)
 
     connect(dialog, &PreferencesDialog::customMetronomeSelected, this, &MainWindow::setCustomMetronome);
 
+    connect(dialog, &PreferencesDialog::localPanLawChanged, mainController, &MainController::setLocalPanLaw);
+    connect(dialog, &PreferencesDialog::meterRefreshRateChanged, this, [this](quint8 hz) {
+        mainController->setMeterRefreshRate(hz);
+        killTimer(timerID);
+        initializeGuiRefreshTimer();
+    });
+
     connect(dialog, &PreferencesDialog::encodingQualityChanged, mainController, &MainController::setEncodingQuality);
 
     connect(dialog, &PreferencesDialog::looperAudioEncodingFlagChanged, mainController, &MainController::storeLooperAudioEncodingFlag);

@@ -261,6 +261,9 @@ void AudioSettings::read(const QJsonObject &in)
     audioInputDevice = getValueFromJson(in, "audioInputDevice", QString(""));
     audioOutputDevice = getValueFromJson(in, "audioOutputDevice", QString(""));
 
+    localPanLaw = in.value("localPanLaw").toInt();
+    if (localPanLaw < 0 || localPanLaw > 2)
+        localPanLaw = 0;
     encodingQuality = getValueFromJson(in, "encodingQuality", vorbis::EncoderQualityNormal); // using normal quality as fallback value.
 
     // ensure vorbis quality is in accepted range
@@ -293,6 +296,7 @@ void AudioSettings::write(QJsonObject &out) const
     out["audioInputDevice"] = audioInputDevice;
     out["audioOutputDevice"] = audioOutputDevice;
 
+    out["localPanLaw"] = localPanLaw;
     out["encodingQuality"] = encodingQuality;
 }
 

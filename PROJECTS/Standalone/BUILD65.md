@@ -77,3 +77,16 @@ horizontal 18 × 10 light centered above the meter. Check local inputs in
 compact and expanded views, remote channels when changing layout, and the
 Master, Room and metronome controls. Drive one channel to 0 dBFS, lower it,
 and click the latched red light. Other indicators should retain their state.
+
+### Pending audio preference checks for the next build
+
+- In Audio, verify the device, channel range, sample rate and buffer controls
+  alongside Pan law, Meter refresh rate and Encoder quality. Cancel changes
+  and reopen. Then accept changes and verify persistence after restart.
+- With a quiet stereo signal, compare original (-3 dB center), compensated
+  (0 dB center, +3 dB at the extremes) and balance (0 dB center, no boost).
+  Check existing and newly added inputs, mono transmission and remote playback.
+- Switch from 10 to 60 Hz and check the meters immediately after OK.
+  Standalone shares the refresh timer with MIDI and room animations.
+- Test Highest (~320 kbps) on a music channel before joining and during a
+  session. Listen from a second client. Voice chat uses its own low rate.

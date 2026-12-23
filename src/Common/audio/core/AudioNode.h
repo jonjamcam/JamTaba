@@ -47,6 +47,7 @@ public:
     float getBoost() const;
     float getGain() const;
 
+    void setPanLaw(int mode);
     void setPan(float pan);
     float getPan() const;
 
@@ -82,6 +83,7 @@ protected:
     QMutex mutex; // used to protected connections manipulation because nodes can be added or removed by different threads
 
     // pan
+    int panLaw = 0;
     float pan;
     float leftGain;
     float rightGain;

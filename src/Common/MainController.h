@@ -271,6 +271,8 @@ public:
 
     bool userIsBlockedInChat(const QString &userName) const;
 
+    void setLocalPanLaw(int mode);
+    void setMeterRefreshRate(quint8 hz) { settings.storeMeterRefreshRate(hz); }
     void storeMeteringSettings(bool showingMaxPeaks, quint8 meterOption);
 
     static QString getSuggestedUserName();

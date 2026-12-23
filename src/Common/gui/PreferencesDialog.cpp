@@ -198,11 +198,12 @@ void PreferencesDialog::accept()
 void PreferencesDialog::populateEncoderQualityComboBox()
 {
     ui->comboBoxEncoderQuality->clear();
-    ui->comboBoxEncoderQuality->addItem(tr("Low (good for slow internet connections)"), vorbis::EncoderQualityLow);
-    ui->comboBoxEncoderQuality->addItem(tr("Normal (default)"), vorbis::EncoderQualityNormal);
-    ui->comboBoxEncoderQuality->addItem(tr("High (for good internet connections only)"), vorbis::EncoderQualityHigh);
+    ui->comboBoxEncoderQuality->addItem(tr("Low (~45 kbps)"), vorbis::EncoderQualityLow);
+    ui->comboBoxEncoderQuality->addItem(tr("Normal (~64 kbps, default)"), vorbis::EncoderQualityNormal);
+    ui->comboBoxEncoderQuality->addItem(tr("High (~112 kbps)"), vorbis::EncoderQualityHigh);
 
-    ui->comboBoxEncoderQuality->addItem(tr("Highest (~320 kbps stereo)"), vorbis::EncoderQualityHighest);
+    ui->comboBoxEncoderQuality->addItem(tr("Highest (~320 kbps)"), vorbis::EncoderQualityHighest);
+    ui->comboBoxEncoderQuality->setToolTip(tr("Estimated stereo rates at 44.1 or 48 kHz. Actual rates vary with content, channels and sample rate."));
     bool usingCustomQuality = usingCustomEncodingQuality();
     if (usingCustomQuality)
         ui->comboBoxEncoderQuality->addItem(tr("Custom quality"));

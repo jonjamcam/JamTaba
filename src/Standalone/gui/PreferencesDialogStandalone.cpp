@@ -25,6 +25,22 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
     midiDriver(midiDriver),
     showAudioDriverControlPanelButton(showAudioControlPanelButton)
 {
+    panLaw = new QComboBox(ui->tabAudio);
+    panLaw->setObjectName("localPanLaw");
+    panLaw->addItem(tr("Original JamTaba (-3 dB center)"));
+    panLaw->addItem(tr("Equal power compensated (0 dB center)"));
+    panLaw->setItemData(1, tr("+3 dB at the extremes"), Qt::ToolTipRole);
+    panLaw->addItem(tr("Stereo balance (0 dB center, no boost)"));
+    panLaw->setToolTip(tr("Applies to local input tracks."));
+    ui->formLayout->insertRow(2, tr("Pan law:"), panLaw);
+
+    meterRate = new QComboBox(ui->tabAudio);
+    meterRate->setObjectName("meterRate");
+    for (int hz = 10; hz <= 60; hz += 10)
+        meterRate->addItem(tr("%1 Hz").arg(hz), hz);
+    meterRate->setToolTip(tr("Refreshes meters, MIDI activity and room animations. Default 30 Hz."));
+    ui->formLayout->insertRow(3, tr("Meter refresh rate:"), meterRate);
+
     if (UseSingleAudioIODevice)
     {
         ui->comboAudioOutputDevice->setVisible(false);
@@ -51,6 +67,12 @@ void PreferencesDialogStandalone::notifySampleRateChanged()
 void PreferencesDialogStandalone::initialize(PreferencesTab initialTab, const persistence::Settings *settings, const QMap<QString, QString> &jamRecorders)
 {
     PreferencesDialog::initialize(initialTab, settings, jamRecorders);
+    panLaw->setCurrentIndex(settings->getLocalPanLaw());
+    const int hz = qBound(10, int(settings->getMeterRefreshRate()), 60);
+    if (meterRate->findData(hz) < 0)
+        meterRate->addItem(tr("%1 Hz").arg(hz), hz); // Preserve custom rates.
+    meterRate->setCurrentIndex(meterRate->findData(hz));
+
     int tabIndex = static_cast<int>(initialTab);
     ui->prefsTab->setCurrentIndex(tabIndex);
 }
@@ -479,6 +501,12 @@ void PreferencesDialogStandalone::accept()
     emit ioPreferencesChanged(midiInputsStatus, syncOutputsStatus,
                               selectedAudioInputDevice, selectedAudioOutputDevice,
                               firstIn, lastIn, firstOut, lastOut);
+
+    if (panLaw->currentIndex() != settings->getLocalPanLaw())
+        emit localPanLawChanged(panLaw->currentIndex());
+    const int hz = meterRate->currentData().toInt();
+    if (hz != settings->getMeterRefreshRate())
+        emit meterRefreshRateChanged(quint8(hz));
 
     PreferencesDialog::accept();
 }

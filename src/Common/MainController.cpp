@@ -499,6 +499,7 @@ void MainController::removeInputTrackNode(int inputTrackIndex)
 int MainController::addInputTrackNode(audio::LocalInputNode *inputTrackNode)
 {
     int inputTrackID = lastInputTrackID++; // input tracks are not created concurrently, no worries about thread safe in this track ID generation, I hope :)
+    inputTrackNode->setPanLaw(settings.getLocalPanLaw());
     inputTracks.insert(inputTrackID, inputTrackNode);
     addTrack(inputTrackID, inputTrackNode);
 
@@ -1153,6 +1154,13 @@ QString MainController::getSuggestedUserName()
         return userName;
 
     return ""; // returning empty name as suggestion
+}
+
+void MainController::setLocalPanLaw(int mode)
+{
+    settings.setLocalPanLaw(mode);
+    for (auto *track : inputTracks)
+        track->setPanLaw(mode);
 }
 
 void MainController::storeMeteringSettings(bool showingMaxPeaks, quint8 meterOption)

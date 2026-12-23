@@ -41,6 +41,8 @@ signals:
     void jamRecorderStatusChanged(const QString &writerId, bool status);
     void recordingPathSelected(const QString &newRecordingPath);
     void jamDateFormatChanged(QString dateFormat);
+    void localPanLawChanged(int mode);
+    void meterRefreshRateChanged(quint8 hz);
     void encodingQualityChanged(float newEncodingQuality);
     void looperAudioEncodingFlagChanged(bool savingEncodedAudio);
     void looperWaveFilesBitDepthChanged(quint8 bitDepth);
