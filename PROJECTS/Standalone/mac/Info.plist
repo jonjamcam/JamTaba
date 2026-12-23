@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIdentifier</key><string>com.jamtaba.revival.standalone</string>
+    <key>CFBundleName</key><string>JamTaba Revival</string>
+    <key>CFBundleExecutable</key><string>Jamtaba2</string>
+    <key>CFBundleIconFile</key><string>Jamtaba.icns</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleVersion</key><string>65</string>
+    <key>CFBundleShortVersionString</key><string>65.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>JamTaba uses your selected audio input for monitoring, recording and playing with other musicians.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>JamTaba uses the camera when you choose to share video in a room.</string>
+</dict>
+</plist>

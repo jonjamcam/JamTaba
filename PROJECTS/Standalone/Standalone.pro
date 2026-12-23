@@ -82,16 +82,12 @@ win32{
 }
 macx{
 
-    AU_SDK_PATH = "$$PWD/../../AU_SDK"
-    VPATH += $$AU_SDK_PATH
-
-    SOURCES += audio/MacPortAudioDriver.cpp
-    OBJECTIVE_SOURCES += vst/MacVstPluginChecker.mm
-
-    HEADERS += AU/AudioUnitPlugin.h
-    OBJECTIVE_SOURCES += AU/AudioUnitPlugin.mm
-
-    INCLUDEPATH += $$AU_SDK_PATH
+    include(../mac-standalone.pri)
+    QMAKE_INFO_PLIST = $$PWD/mac/Info.plist
+    INCLUDEPATH += $$PWD/compat
+    INCLUDEPATH = $$SOURCE_PATH/Common/minimp3 $$INCLUDEPATH
+    SOURCES += $$SOURCE_PATH/Common/minimp3/minimp3.c audio/MacPortAudioDriver.cpp
+    OBJECTIVE_SOURCES += vst/MacVstPluginChecker.mm AU/AudioUnitPlugin.mm
 }
 linux{
     SOURCES += audio/LinuxPortAudioDriver.cpp
@@ -139,13 +135,18 @@ win32{
 }
 
 macx{
-    #message("Mac x86_64 build")
-    LIBS_PATH = "static/mac64"
-    LIBS += -lz
-    LIBS += -L$$PWD/../../libs/$$LIBS_PATH -lportaudio -lminimp3 -lvorbisfile -lvorbisenc -lvorbis -logg -lx264 -lavcodec -lavutil -lavformat -lswscale -lswresample -liconv -lminiupnpc
+    MAC_DEPS = $$(JAMTABA_MAC_DEPS)
+    isEmpty(MAC_DEPS) {
+        MAC_LIBDIR = $$ROOT_PATH/libs/static/mac64
+    } else {
+        INCLUDEPATH = $$quote($$MAC_DEPS/include) $$quote($$MAC_DEPS/include/miniupnpc) $$INCLUDEPATH
+        MAC_LIBDIR = $$MAC_DEPS/lib
+    }
+    for(lib, MAC_ARCHIVES): LIBS += $$quote($$MAC_LIBDIR/lib$${lib}.a)
+    LIBS += -lz -liconv
     LIBS += -framework IOKit
     LIBS += -framework CoreAudio
-    LIBS += -framework CoreMidi
+    LIBS += -framework CoreMIDI
     LIBS += -framework AudioToolbox
     LIBS += -framework AudioUnit
     LIBS += -framework CoreServices

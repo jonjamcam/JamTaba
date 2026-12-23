@@ -30,9 +30,13 @@ linux{ #avoid errors in VST SDK when compiling in Linux
     QMAKE_LFLAGS = -no-pie
 }
 
-macx{
-    QMAKE_CXXFLAGS += -mmacosx-version-min=10.7 -stdlib=libc++ -D__MACOSX_CORE__
-    LIBS += -mmacosx-version-min=10.7 -stdlib=libc++
+macx {
+    contains(DEFINES, JAMTABA_STANDALONE) {
+        DEFINES += __MACOSX_CORE__
+    } else {
+        QMAKE_CXXFLAGS += -mmacosx-version-min=10.7 -stdlib=libc++ -D__MACOSX_CORE__
+        LIBS += -mmacosx-version-min=10.7 -stdlib=libc++
+    }
 }
 
 win32 {

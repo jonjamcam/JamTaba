@@ -1,9 +1,12 @@
-// Minimal x64 host ABI for the legacy DLLs supported by JamTaba.
-// No Steinberg SDK source is required. Only used by the Windows CI build.
+// Minimal 64-bit host ABI for legacy plug-ins loaded by JamTaba.
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#ifdef _WIN32
 #define VSTCALLBACK __cdecl
+#else
+#define VSTCALLBACK
+#endif
 using VstIntPtr = std::intptr_t;
 using VstInt32 = std::int32_t;
 struct AEffect;

@@ -26,6 +26,7 @@ win32{
 TEMPLATE = app
 
 ROOT_PATH = "../.."
+macx:ROOT_PATH = "$$PWD/../.."
 SOURCE_PATH = $$ROOT_PATH/src
 
 INCLUDEPATH += $$SOURCE_PATH/Common
@@ -78,13 +79,13 @@ win32{
 
 
 macx{
-    # message("VstScanner Mac build")
-
+    include(../mac-standalone.pri)
+    INCLUDEPATH += $$PWD/../Standalone/compat
     QMAKE_CXXFLAGS_WARN_ON += -Wno-reorder
     LIBS+= -dead_strip
     LIBS += -framework Cocoa
 
     #mac osx doc icon
-    ICON = Jamtaba.icns
+    ICON = ../Jamtaba.icns
     CONFIG += console  #in windows we need the /SUBSYSTEM:CONSOLE,5.01 to work in Win XP
 }

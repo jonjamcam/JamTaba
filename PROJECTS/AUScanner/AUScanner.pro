@@ -15,10 +15,9 @@ LIBS += -framework AudioToolbox
 LIBS += -framework AudioUnit
 LIBS += -framework CoreServices
 
-QMAKE_CXXFLAGS += -mmacosx-version-min=10.7 -stdlib=libc++
-LIBS += -mmacosx-version-min=10.7 -stdlib=libc++
+include(../mac-standalone.pri)
 
-ROOT_PATH = "../.."
+ROOT_PATH = "$$PWD/../.."
 SOURCE_PATH = $$ROOT_PATH/src
 
 INCLUDEPATH += $$SOURCE_PATH/Common
@@ -41,6 +40,6 @@ QMAKE_CXXFLAGS_WARN_ON += -Wno-reorder
 LIBS+= -dead_strip
 
 #mac osx doc icon
-ICON = Jamtaba.icns
+ICON = ../Jamtaba.icns
 CONFIG += console
 

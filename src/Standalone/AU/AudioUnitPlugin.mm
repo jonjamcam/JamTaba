@@ -4,8 +4,8 @@
 #include "log/Logging.h"
 #include "audio/core/SamplesBuffer.h"
 
-#include "PublicUtility/CAStreamBasicDescription.h"
-#include "PublicUtility/CABufferList.h"
+#include <cstdlib>
+#include <cstring>
 #include <QtGlobal>
 #include <QLayout>
 #include <QDialog>

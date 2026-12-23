@@ -11,7 +11,7 @@
 #include "AU/AudioUnitHost.h"
 
 #include <AudioUnit/AudioUnit.h>
-#include "PublicUtility/CABufferList.h"
+#include <AudioToolbox/AudioToolbox.h>
 
 namespace au {
 
