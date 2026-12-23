@@ -171,3 +171,4 @@ linux{
     LIBS += -ldl
     LIBS += -lz
 }
+win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp

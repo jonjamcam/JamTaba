@@ -51,3 +51,4 @@ HEADERS += $$SOURCE_PATH/Plugins/PreferencesDialogPlugin.h
 SOURCES += $$SOURCE_PATH/Plugins/PreferencesDialogPlugin.cpp
 HEADERS += $$SOURCE_PATH/Plugins/TopLevelTextEditorModifier.h
 SOURCES += $$SOURCE_PATH/Plugins/TopLevelTextEditorModifier.cpp
+win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp

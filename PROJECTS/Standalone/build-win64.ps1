@@ -22,3 +22,14 @@ foreach ($exe in 'Jamtaba2.exe','VstScanner.exe') {
 Copy-Item C:/jt/audio/*.txt libs/notices
 Copy-Item C:/jt/qt/notices/* libs/notices -Recurse
 Copy-Item libs/notices,libs/versions.txt,imports.log package -Recurse
+# The hosted image may have no sound card. Report any startup dialog.
+$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'jt[\\/]qt' }) -join ';'
+$process = Start-Process -FilePath "$pwd/package/Jamtaba2.exe" -WorkingDirectory "$pwd/package" -PassThru
+try {
+    Start-Sleep -Seconds 15
+    $process.Refresh()
+    if ($process.HasExited) { throw "Standalone exited on startup ($($process.ExitCode))" }
+    "Startup after 15s - title [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log
+} finally {
+    if (!$process.HasExited) { $process.Kill() }
+}
