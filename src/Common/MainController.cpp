@@ -330,17 +330,25 @@ void MainController::updateBpm(int newBpm)
     }
 }
 
+void MainController::finishAudioUpload(quint8 channelIndex)
+{
+    if (!audioIntervalsToUpload.contains(channelIndex))
+        return;
+    auto interval = audioIntervalsToUpload.take(channelIndex);
+    if (ninjamService && ninjamService->getCurrentServer())
+        ninjamService->sendIntervalPart(interval.getGUID(), interval.getData(), true);
+}
+
 void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, quint8 channelIndex, bool isFirstPart)
 {
+    // Queued encoder output may outlive a removed input. Its slot can now carry JTBv.
+    if (mainWindow && channelIndex >= mainWindow->getChannelGroupsCount())
+        return;
+
     Q_ASSERT(encodedData.left(4) == "OggS");
 
     if (isFirstPart) {
-        if (audioIntervalsToUpload.contains(channelIndex)) {
-            auto &audioInterval = audioIntervalsToUpload[channelIndex];
-
-            // flush the end of previous interval
-            ninjamService->sendIntervalPart(audioInterval.getGUID(), audioInterval.getData(), true); // is the last part of interval
-        }
+        finishAudioUpload(channelIndex);
 
         UploadIntervalData newInterval; // generate a new GUID
         audioIntervalsToUpload.insert(channelIndex, newInterval);
@@ -382,7 +390,7 @@ void MainController::enqueueVideoDataToUpload(const QByteArray &encodedData, boo
         return;
 
     const int videoChannelIndex = mainWindow->getChannelGroupsCount();
-    if (videoChannelIndex >= server->getMaxChannels())
+    if (videoChannelIndex < 1 || videoChannelIndex >= server->getMaxChannels())
         return;
 
     if (isFirstPart) {

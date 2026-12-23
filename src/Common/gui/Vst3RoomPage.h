@@ -384,7 +384,13 @@ class RoomPage final : public QWidget {
             const auto id=uploads[i];
             uploads[i].clear();
             const auto& bytes=endings[i];
-            if(id.isEmpty() || bytes.isEmpty())continue;
+            if(id.isEmpty())continue;
+            if(bytes.isEmpty()){
+                // Close the audio GUID before this slot can be announced as video.
+                if(notify && joined && !ended && client)
+                    client->sendIntervalPart(id,QByteArray(),true);
+                continue;
+            }
             client->sentBytes+=bytes.size();
             for(int pos=0;pos<bytes.size() && joined && !ended;pos+=4096)
                 client->sendIntervalPart(id,bytes.mid(pos,4096),pos+4096>=bytes.size());

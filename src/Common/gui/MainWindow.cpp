@@ -840,6 +840,7 @@ void MainWindow::removeChannelsGroup(int channelIndex)
             auto channel = localGroupChannels.at(channelIndex);
             if (cameraIsActivated())
                 mainController->finishVideoUpload();
+            mainController->finishAudioUpload(channelIndex);
             ui.localTracksLayout->removeWidget(channel);
             localGroupChannels.removeAt(channelIndex);
 

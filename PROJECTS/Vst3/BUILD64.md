@@ -68,6 +68,11 @@ use a test input before sending anything.
    On a two-channel server, verify that starting video with two sends or
    adding a second send during video is refused without losing a stream.
    Also try joining with the standalone camera already on.
+   Repeat with ReaNINJAM listening alongside JamTaba. Use distinct audio
+   sources and verify uninterrupted reception of each retained send when
+   starting and stopping video. Check that OGGv and JTBv never overlap on
+   the same channel and that channel 1 never carries video. Verify that
+   removing input 2 ends its audio interval before video moves to channel 2.
 6. Test missing, busy and denied cameras. Stop sharing, close the panel,
    leave, reconnect and close the editor. Verify camera release and no
    automatic restart. Check host CPU, memory, audio continuity and the
