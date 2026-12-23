@@ -2,6 +2,10 @@ name: Windows x64 VST3 Build 64
 on:
   workflow_dispatch:
     inputs:
+      test_certificate:
+        description: 'Optional base64 DER public certificate for an encrypted private REAPER test copy'
+        type: string
+        required: false
       distribute:
         description: 'Upload public bundle only after confirming redistribution rights and corresponding source'
         type: boolean
@@ -79,4 +83,24 @@ jobs:
             build-vst3-win64/VST3/Release/JamTabaRevival.vst3/**
             libs/notices/
             PROJECTS/Vst3/BUILD64.md
+          if-no-files-found: error
+
+      - name: Package private test copy
+        if: success() && inputs.test_certificate != ''
+        env:
+          CERT: ${{ inputs.test_certificate }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          Compress-Archive -Path build-vst3-win64/VST3/Release/JamTabaRevival.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          Get-FileHash test.zip | Format-List
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        if: success() && inputs.test_certificate != ''
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
           if-no-files-found: error
