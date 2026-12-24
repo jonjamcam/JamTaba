@@ -1,6 +1,7 @@
 #include "UsersColorsPool.h"
 #include <QtGlobal>
 #include <algorithm>
+#include <random>
 #include <QDateTime>
 
 const int UsersColorsPool::TOTAL_COLORS = 8;
@@ -52,7 +53,7 @@ QList<QColor> UsersColorsPool::createColors(int totalColors) const
         color.setHsvF(h, 0.25, 0.95, 0.85);
         colors.append(color);
     }
-    srand(QDateTime::currentMSecsSinceEpoch());
-    std::random_shuffle(colors.begin(), colors.end());
+    std::mt19937 generator(static_cast<unsigned>(QDateTime::currentMSecsSinceEpoch()));
+    std::shuffle(colors.begin(), colors.end(), generator);
     return colors;
 }

@@ -29,7 +29,7 @@ project() {
     (cd "$build/$dir"
      qmake "$root/PROJECTS/$file" CONFIG+=release CONFIG+=jt_system_deps \
        "QMAKE_APPLE_DEVICE_ARCHS=$cpu" JT_MAC_TARGET=12.0 "$@"
-     make -s -j3)
+     make -ks -j3)
 }
 
 for proj in VstScanner AUScanner Standalone; do
