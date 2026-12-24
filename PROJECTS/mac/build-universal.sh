@@ -8,10 +8,30 @@ JT_WORK=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/jamtaba.XXXXXX")
 echo "Build directory: $JT_WORK"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 # Separate prefixes avoid accidentally linking an ARM library into the Intel slice.
-if [[ ! -x /usr/local/bin/brew && "${GITHUB_ACTIONS:-}" == true ]]; then
-    # Use Homebrew's official Intel installer only on an ephemeral hosted runner.
-    git clone --depth 1 https://github.com/Homebrew/install.git "$JT_WORK/installer"
-    NONINTERACTIVE=1 arch -x86_64 /bin/bash "$JT_WORK/installer/install.sh"
+# Use the same bottle set on both architectures. New Homebrew releases
+# dropped Intel installation and no longer publish Intel ffmpeg@4 bottles.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+    export HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ANALYTICS=1
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    snapshot() {
+        git init -q "$1"
+        git -C "$1" remote add origin "https://github.com/Homebrew/$2.git"
+        git -C "$1" fetch -q --depth 1 origin "$3"
+        git -C "$1" checkout -q --detach "$3"
+    }
+    snapshot "$JT_WORK/brew" brew 4135badeddc3899aa2e89d3ea1caee320c55d299
+    snapshot "$JT_WORK/brew/Library/Taps/homebrew/homebrew-core" homebrew-core e2143822bb9620e29493bf3588705ac9d59af6b7
+    # Keep the runner's preinstalled Cellar separate from the pinned packages.
+    test ! -e /usr/local/Homebrew
+    test ! -e /usr/local/bin/brew
+    sudo mv /opt/homebrew "$JT_WORK/runner-brew"
+    trap 'sudo mv /opt/homebrew "$JT_WORK/test-brew" && sudo mv "$JT_WORK/runner-brew" /opt/homebrew' EXIT
+    sudo mkdir -p /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
+    sudo chown "$(id -un)" /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
+    cp -R "$JT_WORK/brew/." /opt/homebrew/
+    cp -R "$JT_WORK/brew/." /usr/local/Homebrew/
+    ln -s ../Homebrew/bin/brew /usr/local/bin/brew
+    export PATH=/opt/homebrew/bin:$PATH
 fi
 test -x /opt/homebrew/bin/brew && test -x /usr/local/bin/brew || {
     echo "Install native and Intel Homebrew before running locally." >&2
