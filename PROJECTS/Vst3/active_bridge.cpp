@@ -2015,6 +2015,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
     SetWindowLongPtrW(hwnd,GWL_STYLE,(GetWindowLongPtrW(hwnd,GWL_STYLE)&~WS_POPUP)|WS_CHILD);
     trace32("show preview");
     preview->show();
+    preview->setVstCameraPreviewEnabled(true);
     SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
     const int count = preview->restoreCachedPublicRooms();
     trace32("cached public rooms", count);
@@ -2076,6 +2077,7 @@ extern "C" void hideOriginalWindowPreview(void* p) {
         dialog->reject();
     if (auto* info = preview->findChild<QDialog*>("vst3VersionInfo"))
         info->reject();
+    preview->setVstCameraPreviewEnabled(false);
     preview->hide();
     SetParent(reinterpret_cast<HWND>(preview->winId()),nullptr);
 }

@@ -1218,6 +1218,9 @@ public:
         connect(timer,&QTimer::timeout,this,&RoomPage::drainTx);
         timer->start(15);
     }
+    void setCameraHandoff(const std::function<void(bool)>& handoff){
+        if(video)video->cameraHandoff=handoff;
+    }
     std::function<void(bool)> directoryPause;
     ~RoomPage() override {
         if(video){video->onSharing={};delete video;video=nullptr;}

@@ -78,7 +78,11 @@ use a test input before sending anything.
    automatic transmission. Check host CPU, memory, audio continuity and the
    absence of stale video after each transition.
 7. Restart with the camera on and off in each client. Standalone restores
-   local preview at startup. VST3 restores preview when Video opens.
+   local preview at startup. In VST3, enable the camera beneath the inputs,
+   then reopen the REAPER editor and restart REAPER. Check that the same
+   device previews in the sidebar. Open Video in a room, verify the sidebar
+   releases the device, then close Video and check the sidebar resumes.
+   Closing the editor must release the camera without clearing the preference.
    Verify that restored preview sends no JTBv until Share camera is pressed.
    Stop sharing or turn the camera off and restart to verify it stays off.
    Unplug the saved camera and check that another device never starts

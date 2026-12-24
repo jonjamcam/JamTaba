@@ -55,6 +55,7 @@
 #include <QDateTime>
 #include <QImage>
 #include <QCameraInfo>
+#include <QSignalBlocker>
 #include "video/CameraPreference.h"
 #include <QToolTip>
 #include <QHelpEvent>
@@ -272,7 +273,10 @@ void MainWindow::initializeCamera(const QString &cameraDeviceName)
         const auto message = source->errorString();
         QTimer::singleShot(0, this, [this, source, message] {
             if (!mainController || source != camera) return;
-            cameraView->activate(false);
+            if (mainController->property("vst3ExternalMaster").toBool())
+                releaseCameraPreview();
+            else
+                cameraView->activate(false);
             showMessageBox(tr("Camera"), message, QMessageBox::Warning);
         });
     });
@@ -300,6 +304,8 @@ void MainWindow::initializeCamera(const QString &cameraDeviceName)
     }
 
     setCameraComboVisibility(camera->state() == QCamera::ActiveState);
+    if (mainController->property("vst3ExternalMaster").toBool() && camera->state() == QCamera::ActiveState)
+        cameraPreference::remember(QStringLiteral("VST3"), preferredCameraName);
 #ifdef JAMTABA_STANDALONE
     if (camera->state() == QCamera::ActiveState)
         cameraPreference::remember(QStringLiteral("Standalone"), preferredCameraName);
@@ -337,30 +343,71 @@ QSize MainWindow::getBestCameraResolution(const QList<QSize> resolutions) const
     return bestResolution;
 }
 
+void MainWindow::releaseCameraPreview()
+{
+    QSignalBlocker quiet(cameraView);
+    cameraView->activate(false);
+    previewOnly = false;
+    if (camera) {
+        camera->unload();
+        camera->deleteLater();
+        camera = nullptr;
+    }
+    if (videoFrameGrabber) {
+        videoFrameGrabber->deleteLater();
+        videoFrameGrabber = nullptr;
+    }
+    setCameraComboVisibility(false);
+}
+
+void MainWindow::setVstCameraPreviewEnabled(bool enabled)
+{
+    if (!cameraView || !mainController || !mainController->property("vst3ExternalMaster").toBool())
+        return;
+
+    cameraView->setEnabled(enabled);
+    if (!enabled) {
+        // Releasing the device for the room panel or host is not a user toggle.
+        releaseCameraPreview();
+        return;
+    }
+
+    if (cameraView->isActivated() || !isVisible())
+        return;
+    const auto saved = cameraPreference::device(QStringLiteral("VST3"));
+    if (saved.isEmpty())
+        return;
+    for (const auto &info : QCameraInfo::availableCameras()) {
+        if (info.deviceName() != saved)
+            continue;
+        preferredCameraName = saved;
+        cameraView->activate(true);
+        break;
+    }
+}
+
 void MainWindow::changeCameraStatus(bool activated)
 {
+    const bool hostPreview = mainController->property("vst3ExternalMaster").toBool();
     if (!activated) {
-        previewOnly = false;
         if (sharePreview) sharePreview->hide();
 #ifdef JAMTABA_STANDALONE
         cameraPreference::remember(QStringLiteral("Standalone"), QString());
 #endif
-        mainController->finishVideoUpload();
-        if (camera) {
-            camera->unload();
-            camera->deleteLater();
-            camera = nullptr;
+        if (hostPreview) {
+            cameraPreference::remember(QStringLiteral("VST3"), QString());
+        } else {
+            mainController->finishVideoUpload();
         }
-        if (videoFrameGrabber) {
-            videoFrameGrabber->deleteLater();
-            videoFrameGrabber = nullptr;
-        }
-        setCameraComboVisibility(false);
-        updateChannelsNames();
+        releaseCameraPreview();
+        if (!hostPreview)
+            updateChannelsNames();
         return;
     }
 
-    auto service = mainController->getNinjamService();
+    if (hostPreview)
+        previewOnly = true;
+    auto service = hostPreview ? nullptr : mainController->getNinjamService();
     auto server = service ? service->getCurrentServer() : nullptr;
     if (server && server->getMaxChannels() <= localGroupChannels.size()) {
         cameraView->activate(false);
@@ -383,9 +430,12 @@ void MainWindow::changeCameraStatus(bool activated)
 
     initializeCamera(preferredCameraName);
 
-    if (!camera || camera->state() != QCamera::ActiveState)
-        cameraView->activate(false);
-    else
+    if (!camera || camera->state() != QCamera::ActiveState) {
+        if (hostPreview)
+            releaseCameraPreview();
+        else
+            cameraView->activate(false);
+    } else if (!hostPreview)
         updateChannelsNames();
 }
 
@@ -1360,6 +1410,16 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
         static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
     page->setProperty("vst3Remember",property("vst3Remember"));
+    page->setCameraHandoff([this](bool inPanel) {
+        setProperty("vst3VideoPanelOpen", inPanel);
+        if (inPanel)
+            setVstCameraPreviewEnabled(false);
+        else
+            QTimer::singleShot(0, this, [this] {
+                if (isVisible() && !property("vst3VideoPanelOpen").toBool())
+                    setVstCameraPreviewEnabled(true);
+            });
+    });
     page->savePrefs=[this](const QVariantMap& prefs){
         setProperty("roomPrefs",prefs);
         if(saveRoomPrefs) saveRoomPrefs(prefs);

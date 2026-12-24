@@ -118,6 +118,7 @@ public:
     QImage pickCameraFrame() const;
 
     bool cameraIsActivated() const;
+    void setVstCameraPreviewEnabled(bool enabled);
 
     void closeAllFloatingWindows();
 
@@ -434,6 +435,7 @@ private:
     void initializeGuiRefreshTimer();
 
     void initializeCameraWidget();
+    void releaseCameraPreview();
 
     QCamera::FrameRateRange getBestSupportedFrameRate() const;
     QSize getBestCameraResolution(const QList<QSize> resolutions) const;

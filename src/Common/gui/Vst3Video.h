@@ -158,6 +158,7 @@ protected:
     }
 public:
     bool sharing=false;
+    std::function<void(bool)> cameraHandoff;
     std::function<bool(bool)> onSharing;
     std::function<bool(const QByteArray&,bool)> sendFrame;
     VideoPanel(QWidget* owner,Receive& source):QDialog(owner),bus(source){
@@ -183,9 +184,10 @@ public:
         connect(&tick,&QTimer::timeout,this,[this]{refresh();});
         tick.setTimerType(Qt::PreciseTimer);
     }
-    ~VideoPanel() override {onSharing={};shutdown();workers.waitForDone();}
+    ~VideoPanel() override {cameraHandoff={};onSharing={};shutdown();workers.waitForDone();}
     void openPanel(){
         if(!isVisible()){
+            if(cameraHandoff)cameraHandoff(true);
             clearRemote(); gridGeneration=bus.generation(); devices->clear();
             for(const auto& info:QCameraInfo::availableCameras())
                 devices->addItem(info.description(),info.deviceName().toUtf8());
@@ -203,7 +205,9 @@ public:
         show();raise();activateWindow();
     }
     void shutdown(){
+        const bool hadPanel=tick.isActive();
         tick.stop();stopCamera();clearRemote();players->clear();
+        if(hadPanel && cameraHandoff)cameraHandoff(false);
     }
     void restartInterval(){
         ++generation;
