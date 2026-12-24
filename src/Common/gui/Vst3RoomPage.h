@@ -815,7 +815,7 @@ class RoomPage final : public QWidget {
         outer->addLayout(strips,1);
         // The camera belongs below the musician's controls, inside the same frame.
         if(hasVideo){
-            auto* display=new QLabel;
+            auto* display=new RemoteVideoView;
             const int edge=stripWidth();
             display->setFixedSize(edge,qRound(edge*0.75));
             display->setToolTip(tr("Video • Channel 2"));

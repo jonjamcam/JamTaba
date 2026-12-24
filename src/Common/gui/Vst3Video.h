@@ -12,6 +12,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QComboBox>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QTimer>
@@ -19,6 +20,34 @@
 #include <functional>
 
 namespace vst3room {
+// Draw from the complete frame at paint time, including after a strip resize.
+class RemoteVideoView final : public QLabel {
+    QImage image;
+public:
+    void showFrame(const QImage& frame){
+        image=frame;
+        update();
+    }
+    void showMessage(const QString& message){
+        image=QImage();
+        setText(message);
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        if(image.isNull()){
+            QLabel::paintEvent(event);
+            return;
+        }
+        QPainter painter(this);
+        painter.fillRect(rect(),Qt::black);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        QRectF target(QPointF(),QSizeF(image.size()).scaled(QSizeF(size()),Qt::KeepAspectRatio));
+        target.moveCenter(QRectF(rect()).center());
+        painter.drawImage(target,image,QRectF(image.rect()));
+    }
+};
+
 class VideoPanel final : public QObject {
     Receive& bus;
     QThreadPool workers;
@@ -29,7 +58,7 @@ class VideoPanel final : public QObject {
     unsigned generation=0,txToken=0,gridGeneration=0;
     qint64 first=-1,lastCapture=-1;
     struct Player {
-        QPointer<QLabel> display;
+        QPointer<RemoteVideoView> display;
         QByteArray incoming,download;
         VideoCodec::Frames current;
         QMap<qint64,VideoCodec::Frames> queued;
@@ -61,8 +90,7 @@ class VideoPanel final : public QObject {
             if(p->current.isEmpty())continue;
             const auto index=(grid.now-p->playAt)*10/bus.rate;
             if(index>=0 && index<p->current.size())
-                p->display->setPixmap(QPixmap::fromImage(p->current.at(int(index))).scaled(
-                    p->display->contentsRect().size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+                p->display->showFrame(p->current.at(int(index)));
             else if(index>=p->current.size())p->current.clear();
         }
         if(!sharing || latest.isNull() || encoding || lastCapture==grid.now)return;
@@ -119,13 +147,13 @@ public:
         first=-1;
         encoder.reset();
     }
-    void attach(const QString& user,QLabel* display){
+    void attach(const QString& user,RemoteVideoView* display){
         display->setScaledContents(false);
         display->setStyleSheet("padding:0; margin:0; border:none; background:black; color:white;");
         display->setAlignment(Qt::AlignCenter);
-        display->setText(tr("Waiting for video"));
+        display->showMessage(tr("Waiting for video"));
         if(!players.contains(user)){
-            if(players.size()>=8){display->setText(tr("Video limit reached"));return;}
+            if(players.size()>=8){display->showMessage(tr("Video limit reached"));return;}
             players.insert(user,std::make_shared<Player>());
         }
         players[user]->display=display;
@@ -163,7 +191,7 @@ public:
                         player->queued.insert(at,frames);
                         while(player->queued.size()>2)player->queued.erase(player->queued.begin());
                     }
-                    else if(player->display)player->display->setText(tr("Could not decode video"));
+                    else if(player->display)player->display->showMessage(tr("Could not decode video"));
                 }
             });
             watcher->setFuture(QtConcurrent::run(&workers,[data]{return VideoCodec().decode(data);}));
