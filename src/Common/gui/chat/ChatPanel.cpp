@@ -17,7 +17,11 @@
 #include "gui/IconFactory.h"
 #include "loginserver/LoginService.h"
 
+#ifdef JAMTABA_STANDALONE
+const qint8 ChatPanel::MAX_FONT_OFFSET = 16;
+#else
 const qint8 ChatPanel::MAX_FONT_OFFSET = 3;
+#endif
 const qint8 ChatPanel::MIN_FONT_OFFSET = -2;
 
 const QColor ChatPanel::BOT_COLOR(255, 255, 255, 30);
@@ -67,6 +71,7 @@ ChatPanel::ChatPanel(const QStringList &botNames, UsersColorsPool *colorsPool,
     setupSignals();
 
     instances.append(this);
+    setMessagesFontSizeOffset(fontSizeOffset);
 
     auto root = new QTreeWidgetItem(ui->treeWidget, QStringList());
     root->setFirstColumnSpanned(true); // the root col span
@@ -312,7 +317,7 @@ void ChatPanel::setupSignals()
 
 void ChatPanel::setFontSizeOffset(qint8 sizeOffset)
 {
-    ChatPanel::fontSizeOffset = sizeOffset;
+    ChatPanel::fontSizeOffset = qBound(MIN_FONT_OFFSET, sizeOffset, MAX_FONT_OFFSET);
 
     for (auto chatPanel : ChatPanel::instances)
         chatPanel->setMessagesFontSizeOffset(fontSizeOffset);
@@ -320,6 +325,8 @@ void ChatPanel::setFontSizeOffset(qint8 sizeOffset)
 
 void ChatPanel::setMessagesFontSizeOffset(qint8 offset)
 {
+    ui->toolButtonPlus->setEnabled(offset < MAX_FONT_OFFSET);
+    ui->toolButtonMinus->setEnabled(offset > MIN_FONT_OFFSET);
     auto messages = ui->scrollContent->findChildren<ChatMessagePanel *>();
     for (auto msg : messages)
         msg->setFontSizeOffset(offset);
