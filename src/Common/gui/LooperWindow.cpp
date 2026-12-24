@@ -206,6 +206,13 @@ void LooperWindow::updateDrawings()
         update(); // paint vertical lines, current beat and wait count
     }
 
+    // Drain every layer, including hidden slots, to avoid replaying old peaks.
+    for (auto it = layerViews.cbegin(); it != layerViews.cend(); ++it) {
+        const float peak = looper->takeLayerPeak(it.key());
+        if (it.value().wavePanel->isVisible())
+            it.value().controlsLayout->gainSlider->setPeak(peak, 0.f);
+    }
+
     // update peak meters
     AudioPeak lastPeak = looper->getLastPeak();
     ui->mainLevelSlider->setPeak(lastPeak.getLeftPeak(), lastPeak.getRightPeak(), lastPeak.getLeftRMS(), lastPeak.getRightRMS());
@@ -473,7 +480,7 @@ LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 la
     panFaderLayout->addWidget(panSlider);
     panFaderLayout->addWidget(labelPanR);
 
-    addWidget(gainSlider);
+    addLayout(gainSlider->createFaderLayout(LooperWindow::tr("Layer %1").arg(layerIndex + 1)));
     addLayout(panFaderLayout);
 }
 

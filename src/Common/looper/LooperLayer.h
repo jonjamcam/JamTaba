@@ -1,6 +1,7 @@
 #ifndef _AUDIO_LOOPER_LAYER_
 #define _AUDIO_LOOPER_LAYER_
 
+#include <atomic>
 #include <vector>
 #include <QtGlobal>
 
@@ -14,6 +15,9 @@ public:
 
     LooperLayer();
     virtual ~LooperLayer();
+
+    void reportOutputPeak(float peak);
+    float takeOutputPeak() { return outputPeak.exchange(0.f, std::memory_order_relaxed); }
 
     void setGain(float gain);
     void setPan(float pan);
@@ -62,6 +66,7 @@ public:
     uint getAvailableSamples() const;
 
 private:
+    std::atomic<float> outputPeak{0.f};
     std::vector<float> leftChannel;
     std::vector<float> rightChannel;
 

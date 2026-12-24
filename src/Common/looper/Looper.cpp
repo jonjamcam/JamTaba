@@ -696,6 +696,15 @@ void Looper::processBufferUsingCurrentLayerSettings(SamplesBuffer &buffer)
     float leftGain = layers[currentLayerIndex]->getLeftGain();
     float rightGain = layers[currentLayerIndex]->getRightGain();
     buffer.applyGain(layerGain * mainGain, leftGain, rightGain, 1.0);
+
+    // The monitored input bypasses LooperLayer::mixTo during the count-in.
+    float peak = 0.f;
+    for (int channel = 0; channel < buffer.getChannels(); ++channel) {
+        const float *samples = buffer.getSamplesArray(channel);
+        for (uint frame = 0; frame < buffer.getFrameLenght(); ++frame)
+            peak = qMax(peak, qAbs(samples[frame]));
+    }
+    layers[currentLayerIndex]->reportOutputPeak(peak);
 }
 
 QString Looper::getModeString(Mode mode)

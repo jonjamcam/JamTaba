@@ -56,6 +56,9 @@ public:
     float getMainGain() const;
 
     AudioPeak getLastPeak() const;
+    float takeLayerPeak(quint8 index) {
+        return index < MAX_LOOP_LAYERS ? layers[index]->takeOutputPeak() : 0.f;
+    }
 
     void setLayerSamples(quint8 layer, const SamplesBuffer &samples);
 

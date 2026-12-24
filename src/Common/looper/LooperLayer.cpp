@@ -44,6 +44,7 @@ void LooperLayer::reset()
 
 void LooperLayer::zero()
 {
+    outputPeak.store(0.f, std::memory_order_relaxed);
     std::fill(leftChannel.begin(), leftChannel.end(), static_cast<float>(0));
     std::fill(rightChannel.begin(), rightChannel.end(), static_cast<float>(0));
 
@@ -161,6 +162,14 @@ void LooperLayer::overdub(const SamplesBuffer &samples, uint samplesToMix, uint 
     }
 }
 
+void LooperLayer::reportOutputPeak(float peak)
+{
+    // Keep short transients between GUI refreshes, including across audio blocks.
+    float previous = outputPeak.load(std::memory_order_relaxed);
+    while (peak > previous && !outputPeak.compare_exchange_weak(
+               previous, peak, std::memory_order_relaxed)) {}
+}
+
 void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain)
 {
     bool canMix = samplesToMix > 0 && (muteState == LooperLayer::Unmuted || muteState == LooperLayer::WaitingToMute);
@@ -174,12 +183,16 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
         const float finalLeftGain = mainGain * leftGain;
         const float finalRightGain = mainGain * rightGain;
         float gains[] = {finalLeftGain, finalRightGain};
+        float peak = 0.f;
         for (uint c = 0; c < channels; ++c) {
             for (uint s = 0; s < samplesToMix; ++s) {
                 const uint offset = s + intervalPosition;
-                bufferChannels[c][s] += internalChannels[c][offset] * gains[c];
+                const float sample = internalChannels[c][offset] * gains[c];
+                bufferChannels[c][s] += sample;
+                peak = qMax(peak, qAbs(sample));
             }
         }
+        reportOutputPeak(peak);
     }
 }
 
