@@ -419,7 +419,7 @@ class RoomPage final : public QWidget {
             for(int pos=0;pos<bytes.size() && joined && !ended;pos+=4096)
                 client->sendIntervalPart(id,bytes.mid(pos,4096),pos+4096>=bytes.size());
         }
-        if(joined && !ended) status->setText(tr("Joined as %1. Audio transmission off.").arg(nickname));
+        if(joined && !ended) showActivity(tr("Joined as %1. Audio transmission off.").arg(nickname));
     }
     void toggleTx(bool on) {
         if(on && receive && receive->follow.load()==Receive::Waiting){
@@ -445,7 +445,7 @@ class RoomPage final : public QWidget {
         syncTransmit();
         announce();
         txLevel->show();
-        status->setText((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
+        showActivity((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
     void drainTx() {
         if(pendingMask && joined && !ended && receive && receive->follow.load()!=Receive::Waiting){
@@ -483,7 +483,7 @@ class RoomPage final : public QWidget {
                 }
                 upload=QUuid::createUuid().toRfc4122();
                 client->sendIntervalBegin(upload,quint8(wire),true);
-                status->setText((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
+                showActivity((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
             }
             client->sentBytes+=part.bytes.size();
             for(int i=0;announced && i<part.bytes.size();i+=4096)
@@ -499,7 +499,6 @@ class RoomPage final : public QWidget {
     }
     RoomClient* client = nullptr;
     QPushButton *retry, *licence;
-    QLabel* count;
     QFile roomLog;
     QDateTime logStart;
     QAction* autoSaveChat=nullptr;
@@ -678,6 +677,11 @@ class RoomPage final : public QWidget {
     }
     QComboBox* outputs=nullptr;
     QLabel *status, *tempo, *topic;
+    void showActivity(const QString& detail){
+        const auto name=User(nickname).getName();
+        status->setText(QCoreApplication::translate("NinjamRoomWindow","Connected as %1").arg(name));
+        status->setToolTip(Qt::convertFromPlainText(detail));
+    }
     QScrollArea* roster;
     QGridLayout* tracks;
     int columns=0;
@@ -1152,7 +1156,7 @@ public:
                 addTrack(strips,channelKey(it.key(),ch.key()),label,it.key(),ch.key());
             }
         }
-        count->setText(tr("Other musicians: %1").arg(musicianCount));
+        tempo->setToolTip(tr("Other musicians: %1").arg(musicianCount));
     }
 private:
     void stop(const QString& reason) {
@@ -1184,7 +1188,8 @@ private:
         conversations.clear();
         musicians.clear();
         clearTracks();
-        count->clear();
+        tempo->setToolTip(QString());
+        status->setToolTip(QString());
         topic->clear();
         tempo->clear();
         retry->show();
@@ -1232,7 +1237,7 @@ public:
                 return;
             }
             announce();
-            status->setText(voice?tr("Voice mode on for input %1.").arg(i+1)
+            showActivity(voice?tr("Voice mode on for input %1.").arg(i+1)
                                  :tr("Input %1 returns to music on the next interval.").arg(i+1));
         });
         stripIcons[i]=group->findChild<InstrumentsButton*>("instrumentsButton");
@@ -1254,7 +1259,7 @@ public:
             lobbyMask=checked?(lobbyMask|bit):(lobbyMask&~bit);
             pendingMask=next;
             syncTransmit();
-            if(joined)status->setText(next?tr("Preparing transmission…"):tr("Transmission off."));
+            if(joined)showActivity(next?tr("Preparing transmission…"):tr("Transmission off."));
         });
         syncTransmit();
 
@@ -1320,7 +1325,14 @@ public:
         tempo = new QLabel(this);
         leave = new QPushButton(tr("Cancel"), this);
         leave->setObjectName("vst3LeaveRoom");
-        top->addWidget(tempo, 1);
+        // Match the standalone room's two-line identity and tempo header.
+        auto* identity=new QVBoxLayout;
+        identity->setSpacing(0);
+        status=line(identity);
+        status->setObjectName("labelUserName");
+        tempo->setObjectName("labelBpmBpi");
+        identity->addWidget(tempo);
+        top->addLayout(identity,1);
         auto* traffic=new QLabel(this);
         traffic->setToolTip(tr("Encoded audio and video sent and received in kilobits per second"));
         top->setSpacing(4);
@@ -1352,14 +1364,14 @@ public:
             client->sentBytes=client->receivedBytes=0;
         });
         stats->start(1000);
-        count = new QLabel(this);
         txLevel=new QProgressBar(this);
         txLevel->setRange(0,1000);
         txLevel->setFixedWidth(96);
         txLevel->setFormat("TX %p%");
         txLevel->hide();
 
-        count->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        top->addWidget(txLevel);
+        top->addWidget(traffic);
         licence = new QPushButton(tr("Server license"), this);
         if(receive){
             video=new VideoPanel(this,*receive);
@@ -1400,15 +1412,6 @@ public:
             dialog->show();
         });
         layout->addLayout(top);
-        auto* infoRow=new QHBoxLayout;
-        infoRow->addWidget(new QLabel(host.toHtmlEscaped()+":"+QString::number(port)+tr("    |    VST3 Build 64")));
-        infoRow->addWidget(count,1);
-        infoRow->addWidget(txLevel);
-        infoRow->addWidget(traffic);
-        layout->addLayout(infoRow);
-        status = line(layout);
-        status->setText(tr("Connecting to %1...").arg(host));
-        topic = line(layout);
         auto* compactBeat=new IntervalProgressDisplay(this);
         compactBeat->setPaintMode(IntervalProgressDisplay::LINEAR);
         compactBeat->setFixedHeight(32);
@@ -2278,6 +2281,7 @@ public:
         header->addWidget(menuButton);
         header->addWidget(clearChat);
         chat->addLayout(header);
+        topic=line(chat);
         chat->addWidget(history,1);
         sidebar->setFixedWidth(qBound(230,prefs.value("chatWidth",250).toInt(),420));
         auto* widths=menu->addMenu(tr("Chat width"));
@@ -2409,9 +2413,9 @@ private:
             syncTransmit();
             watchdog.stop();
             nickname = client->getConnectedUserName();
-            status->setText((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
-            if(video && video->sharing)status->setText(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
-            if(pendingMask)status->setText(tr("Preparing transmission…"));
+            showActivity((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
+            if(video && video->sharing)showActivity(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
+            if(pendingMask)showActivity(tr("Preparing transmission…"));
             licence->setEnabled(!client->getCurrentServerLicence().trimmed().isEmpty());
             redraw();
             input->setEnabled(true);
