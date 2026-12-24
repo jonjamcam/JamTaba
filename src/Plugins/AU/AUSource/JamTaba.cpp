@@ -1,4 +1,6 @@
 #include "JamTaba.h"
+#include <cstring>
+#include <dispatch/dispatch.h>
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //	Standard DSP AudioUnit implementation
@@ -48,9 +50,9 @@ OSStatus JamTaba::SetProperty(AudioUnitPropertyID inID,
 
 void JamTaba::updateHostState()
 {
-    Boolean hostIsPlaying;
+    Boolean hostIsPlaying = false;
     Boolean hostTransportChanged;
-    Float64 currentSampleInTimeLine;
+    Float64 currentSampleInTimeLine = 0;
     Boolean hostIsCycling;
     Float64 cycleStartBeat;
     Float64 cycleEndBeat;
@@ -59,19 +61,26 @@ void JamTaba::updateHostState()
     
     
     UInt32 deltaSampleOffsetToNextBeat;
-    Float32 timeSigNumerator;
-    UInt32 timeSigDenominator;
+    Float32 timeSigNumerator = 4;
+    UInt32 timeSigDenominator = 4;
     Float64 currentMeasureDownBeat;
     
     CallHostMusicalTimeLocation(&deltaSampleOffsetToNextBeat, &timeSigNumerator, &timeSigDenominator, &currentMeasureDownBeat);
     
     
     Float64 currentBeat;
-    Float64 currentTempo;
+    Float64 currentTempo = 120;
     CallHostBeatAndTempo(&currentBeat, &currentTempo);
     
     
-    hostState.sampleRate            = GetOutput(0)->GetStreamFormat().mSampleRate;
+    // Some hosts omit transport callbacks during scanning and offline use.
+    if (!(currentTempo > 0)) currentTempo = 120;
+    if (!(timeSigNumerator > 0) || !timeSigDenominator) {
+        timeSigNumerator = 4;
+        timeSigDenominator = 4;
+    }
+    hostState.sampleRate = GetOutput(0)->GetStreamFormat().mSampleRate;
+    if (!(hostState.sampleRate > 0)) hostState.sampleRate = 44100;
     hostState.tempo                 = currentTempo;
     hostState.timeSigDenominator    = timeSigDenominator;
     hostState.timeSigNumerator      = timeSigNumerator;
@@ -102,6 +111,12 @@ OSStatus JamTaba::Render(AudioUnitRenderActionFlags &ioActionFlags, const AudioT
     
     AUInputElement *firstInputBus = GetInput(0);
     AUOutputElement *outputBus = GetOutput(0);
+    const auto stereo = [](const AUIOElement *bus) {
+        return bus->GetStreamFormat().mChannelsPerFrame == 2 && !bus->IsInterleaved();
+    };
+    if (!stereo(firstInputBus) || !stereo(outputBus) ||
+        (secondInputChannelIsActivated && !stereo(GetInput(1))))
+        return kAudioUnitErr_FormatNotSupported;
     
     
 	OSStatus status = firstInputBus->PullInput(ioActionFlags, timeStamp, 0, framesToProcess);
@@ -109,7 +124,7 @@ OSStatus JamTaba::Render(AudioUnitRenderActionFlags &ioActionFlags, const AudioT
         return status;
     
     const UInt16 inputsCount = secondInputChannelIsActivated ? 4 : 2;
-    Float32 *inputs[inputsCount];
+    Float32 *inputs[4] = {};
     inputs[0] = firstInputBus->GetFloat32ChannelData(0);
     inputs[1] = firstInputBus->GetFloat32ChannelData(1);
     
@@ -122,9 +137,7 @@ OSStatus JamTaba::Render(AudioUnitRenderActionFlags &ioActionFlags, const AudioT
         inputs[2] = secondInputBus->GetFloat32ChannelData(0);
         inputs[3] = secondInputBus->GetFloat32ChannelData(1);
     }
-    else {
-        inputs[2] = inputs[3] = nullptr;
-    }
+
     
     const UInt16 outputsCount = 2;
     Float32 *outputs[outputsCount];
@@ -134,6 +147,11 @@ OSStatus JamTaba::Render(AudioUnitRenderActionFlags &ioActionFlags, const AudioT
     if (JamTaba::jamTabaInstance) {
         updateHostState();
         JamTaba::jamTabaInstance->processAudio(inputs, outputs, inputsCount, outputsCount, framesToProcess);
+    } else {
+        // The legacy Cocoa editor creates the controller on first open.
+        for (unsigned c = 0; c < outputsCount; ++c)
+            if (outputs[c] != inputs[c])
+                std::memmove(outputs[c], inputs[c], framesToProcess * sizeof(Float32));
     }
     
     

@@ -1,6 +1,10 @@
 # macOS standalone preparation
 
-The proposed deployment target is macOS 11.0. Set JT_MAC_TARGET consistently
+The [Universal 2 workflow](../../mac/README.md) uses separate native builds,
+shared libraries and a requested macOS 12.0 target. The instructions below
+describe the alternative manually staged static standalone build.
+
+The proposed static deployment target is macOS 11.0. Set JT_MAC_TARGET consistently
 for all three qmake projects if Qt or a dependency needs a newer system.
 Use a separate build tree and dependency prefix for each CPU. An Intel
 process under Rosetta needs Intel plug-ins. An arm64 process needs arm64
@@ -11,7 +15,7 @@ plug-ins. A universal plug-in can serve either if it contains the right slice.
 Use Xcode and a Qt 5.15 desktop kit for the chosen CPU with Widgets,
 Network, Concurrent, WebSockets, Multimedia and MultimediaWidgets.
 Use an Apple Silicon compatible Qt 5.15 patch release for arm64. Verify
-the Qt architecture and minimum OS independently. No external Audio Unit
+the Qt architecture and minimum OS independently. For standalone, no external Audio Unit
 utility SDK is required. The app uses the system frameworks, the repository's
 legacy VST host declarations and its bundled minimp3 source.
 

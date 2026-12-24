@@ -8,7 +8,8 @@
 #include <cstring>
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
-#include <windows.h>
+#include "host_view.h"
+#include <thread>
 #include <memory>
 #include "SamplesBuffer.h"
 #include "AudioMixer.h"
@@ -33,9 +34,9 @@ static std::atomic<unsigned> originalBlocks{0}, fallbackBlocks{0};
 extern "C" void closeDiagnosticSession(void*);
 extern "C" void noteSessionResume(void*);
 extern "C" bool processDiagnosticAudio(void*, const audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, int, double, double, double, bool, bool, bool);
-extern "C" void* createQtEditorProbe(HWND, const wchar_t*);
+extern "C" void* createQtEditorProbe(HostView, const wchar_t*);
 extern "C" void destroyQtEditorProbe(void*);
-extern "C" void* createOriginalWindowPreview(HWND, int, int);
+extern "C" void* createOriginalWindowPreview(HostView, int, int);
 extern "C" void resizeOriginalWindowPreview(void*, int, int);
 extern "C" void originalEditorSize(int*, int*);
 extern "C" void hideOriginalWindowPreview(void*);
@@ -44,7 +45,9 @@ extern "C" void finishUsernameEdit(void*);
 class DiagnosticView final : public CPluginView {
     void* editorHandle = nullptr;
     void* qtWidget = nullptr;
-    HWND child = nullptr;
+#ifdef _WIN32
+    HostView child = nullptr;
+#endif
 public:
     tresult PLUGIN_API onKeyDown(char16 key, int16 code, int16 modifiers) override {
         if (!editorHandle || (modifiers & (kAlternateKey | kControlKey))) return kResultFalse;
@@ -90,27 +93,45 @@ public:
         originalEditorSize(&width, &height);
         rect = ViewRect(0,0,width,height);
     }
-    ~DiagnosticView() override { if (editorHandle) hideOriginalWindowPreview(editorHandle); if (qtWidget) destroyQtEditorProbe(qtWidget); if (child) DestroyWindow(child); }
+    ~DiagnosticView() override { if (editorHandle) hideOriginalWindowPreview(editorHandle); if (qtWidget) destroyQtEditorProbe(qtWidget);
+#ifdef _WIN32
+        if (child) DestroyWindow(child);
+#endif
+    }
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override {
-        return type && std::strcmp(type,kPlatformTypeHWND)==0 ? kResultTrue : kResultFalse;
+#ifdef _WIN32
+        const auto platform = kPlatformTypeHWND;
+#else
+        const auto platform = kPlatformTypeNSView;
+#endif
+        return type && std::strcmp(type,platform)==0 ? kResultTrue : kResultFalse;
     }
     tresult PLUGIN_API attached(void* parent, FIDString type) override {
-        if (!parent || child || qtWidget || editorHandle || isPlatformTypeSupported(type)!=kResultTrue) return kResultFalse;
+#ifdef _WIN32
+        if (child) return kResultFalse;
+#endif
+        if (!parent || qtWidget || editorHandle || isPlatformTypeSupported(type)!=kResultTrue) return kResultFalse;
 
-        editorHandle = createOriginalWindowPreview(static_cast<HWND>(parent), rect.getWidth(), rect.getHeight());
+        editorHandle = createOriginalWindowPreview(static_cast<HostView>(parent), rect.getWidth(), rect.getHeight());
         if (editorHandle) return CPluginView::attached(parent,type);
+#ifdef _WIN32
         wchar_t status[256];
         std::swprintf(status,256,L"V1.2 Build 64: %d Hz | block %d / %d\n%ls\nPrevious blocks: original %u / fallback %u", observedRate.load(), observedBlock.load(), observedCapacity.load(), originalBlocks.load()?L"Original controller processed audio":L"Awaiting original audio",originalBlocks.load(),fallbackBlocks.load());
-        qtWidget = createQtEditorProbe(static_cast<HWND>(parent),status);
+        qtWidget = createQtEditorProbe(static_cast<HostView>(parent),status);
         if (qtWidget) return CPluginView::attached(parent,type);
-        child = CreateWindowExW(0,L"STATIC",status,WS_CHILD|WS_VISIBLE|SS_CENTER,0,0,420,100,static_cast<HWND>(parent),nullptr,GetModuleHandleW(nullptr),nullptr);
+        child = CreateWindowExW(0,L"STATIC",status,WS_CHILD|WS_VISIBLE|SS_CENTER,0,0,420,100,static_cast<HostView>(parent),nullptr,GetModuleHandleW(nullptr),nullptr);
         if (!child) return kResultFalse;
+#else
+        return kResultFalse;
+#endif
         return CPluginView::attached(parent,type);
     }
     tresult PLUGIN_API removed() override {
         if (editorHandle) { hideOriginalWindowPreview(editorHandle); editorHandle=nullptr; }
         if (qtWidget) { destroyQtEditorProbe(qtWidget); qtWidget=nullptr; }
+#ifdef _WIN32
         if (child) { DestroyWindow(child); child=nullptr; }
+#endif
         return CPluginView::removed();
     }
 };
@@ -144,7 +165,7 @@ class Prototype final : public AudioEffect {
     static std::mutex lifecycle;
     static Prototype* owner;
     bool active = false;
-    DWORD sessionThread = 0;
+    std::thread::id sessionThread;
     void* originalBridge = nullptr;
     void* session = nullptr;
     std::unique_ptr<HostInputNode> hostInput;
@@ -179,7 +200,7 @@ private:
         if (session) { closeDiagnosticSession(session); session=nullptr; }
         mixer.reset();
         hostInput.reset();
-        sessionThread = 0;
+        sessionThread = {};
         if (owner == this) owner = nullptr;
     }
 public:
@@ -187,11 +208,11 @@ public:
         std::unique_lock<std::mutex> lock(lifecycle, std::try_to_lock);
         if (!lock.owns_lock()) return kResultFalse;
         if (state && owner && owner != this) {
-            if (owner->active || owner->sessionThread != GetCurrentThreadId())
+            if (owner->active || owner->sessionThread != std::this_thread::get_id())
                 return kResultFalse;
             owner->releaseMixer();
         }
-        if (state && owner == this && sessionThread != GetCurrentThreadId())
+        if (state && owner == this && sessionThread != std::this_thread::get_id())
             return kResultFalse;
         const auto result = AudioEffect::setActive(state);
         if (result != kResultOk) {
@@ -207,7 +228,7 @@ public:
         }
         if (!owner) {
             owner = this;
-            sessionThread = GetCurrentThreadId();
+            sessionThread = std::this_thread::get_id();
             hostInput.reset(new HostInputNode(capacity));
             mixer.reset(new audio::AudioMixer(rate));
             mixer->addNode(hostInput.get());
@@ -240,7 +261,7 @@ public:
         std::lock_guard<std::mutex> lock(lifecycle);
         const bool changed = capacity != setup.maxSamplesPerBlock ||
                              rate != static_cast<int>(setup.sampleRate);
-        if (changed && owner == this && (active || sessionThread != GetCurrentThreadId()))
+        if (changed && owner == this && (active || sessionThread != std::this_thread::get_id()))
             return kResultFalse;
         auto result = AudioEffect::setupProcessing(setup);
         if (result != kResultOk) return result;

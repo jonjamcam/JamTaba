@@ -138,17 +138,18 @@ jobs:
   desktop:
     if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64' && (inputs.platform == 'macos' || inputs.platform == 'linux')
     runs-on: ${{ inputs.platform == 'macos' && 'macos-latest' || 'ubuntu-22.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build Audio Unit
+      - name: Build and verify Universal 2 app, AU and VST3
         if: runner.os == 'macOS'
-        id: au
-        continue-on-error: true
-        run: xcodebuild -project PROJECTS/AUPlugin/JamTaba.xcodeproj -target JamTaba -configuration Deployment ARCHS=arm64 SDKROOT=macosx MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/au-build" build
-      - name: Build desktop and scanners
+        run: bash PROJECTS/mac/build-universal.sh
+        env:
+          CERT: ${{ inputs.test_certificate }}
+      - name: Build Linux desktop and scanner
+        if: runner.os == 'Linux'
         run: bash PROJECTS/Standalone/build-unix.sh
         env:
           CERT: ${{ inputs.test_certificate }}
@@ -159,5 +160,3 @@ jobs:
           path: test.cms
           retention-days: 2
           if-no-files-found: error
-      - if: steps.au.outcome == 'failure'
-        run: exit 1

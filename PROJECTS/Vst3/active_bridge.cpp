@@ -62,8 +62,17 @@
 #include <memory>
 #include <mutex>
 #include "audio/core/LocalInputNode.h"
-#include <windows.h>
+#include "host_view.h"
+#ifdef _WIN32
 #include <mmsystem.h>
+#else
+#include <QMacNativeWidget>
+#include <QScreen>
+#include <pthread.h>
+#include "../mac/qt_host.h"
+void attachMacView(QMacNativeWidget*, void*, int, int);
+void detachMacView(QMacNativeWidget*);
+#endif
 #include <QEvent>
 #include <QTimer>
 #include <QTabWidget>
@@ -75,6 +84,7 @@ namespace {
 // One complete line per write so the last checkpoint survives a host crash.
 // Never called by processDiagnosticAudio.
 void trace32(const char* stage, int detail = 0) {
+#ifdef _WIN32
     const DWORD saved = GetLastError();
     wchar_t path[MAX_PATH] = {};
     DWORD n = GetTempPathW(MAX_PATH, path);
@@ -91,6 +101,9 @@ void trace32(const char* stage, int detail = 0) {
         }
     }
     SetLastError(saved);
+#else
+    Q_UNUSED(stage); Q_UNUSED(detail);
+#endif
 }
 
 // Sample settled tab geometry, including changes caused by hiding the sidebar.
@@ -156,9 +169,9 @@ public:
 // The host view can outlive several processor activations. Only the VST3
 // view owns the attachment. Removing it cancels any queued reattachment.
 struct EditorAttachment {
-    HWND parent;
+    HostView parent;
     int width, height;
-    EditorAttachment(HWND window, int w, int h) : parent(window), width(w), height(h) {}
+    EditorAttachment(HostView window, int w, int h) : parent(window), width(w), height(h) {}
 };
 using EditorHandle = std::shared_ptr<EditorAttachment>;
 // Single GUI/state target. Only the audio thread owns the ramp.
@@ -785,6 +798,9 @@ struct DiagnosticSession {
     std::unique_ptr<QApplication> app;
     std::unique_ptr<BridgePlugin> plugin;
     vst3room::Receive receive;
+#ifdef __APPLE__
+    std::unique_ptr<QMacNativeWidget> container;
+#endif
     std::unique_ptr<MainWindowPlugin> preview;
     ~DiagnosticSession() { if (preview) { preview->detachMainController(); preview.reset(); } if (plugin) plugin->shutdown(); }
 };
@@ -794,12 +810,23 @@ static DiagnosticSession* activeSession = nullptr;
 static void initializeJamTabaResources() {
     Q_INIT_RESOURCE(jamtaba);
 }
-static bool attachPreview(DiagnosticSession& session, HWND parent, int width, int height);
+static bool validHostView(HostView parent) {
+#ifdef _WIN32
+    return IsWindow(parent);
+#else
+    return parent && pthread_main_np();
+#endif
+}
+static bool attachPreview(DiagnosticSession& session, HostView parent, int width, int height);
 extern "C" void* openDiagnosticSession(int rate, void* owner) {
     trace32("open session Hz", rate);
     std::lock_guard<std::mutex> guard(sessionMutex);
     if (JamTabaPlugin::pluginIsInitialized()) return nullptr;
     auto session = std::unique_ptr<DiagnosticSession>(new DiagnosticSession);
+#ifdef __APPLE__
+    if (!pthread_main_np()) return nullptr;
+    prepareMacQtHost();
+#endif
     if (!QCoreApplication::instance()) session->app.reset(new QApplication(session->argc, session->argv));
     if (!qobject_cast<QApplication*>(QCoreApplication::instance()) ||
         QThread::currentThread() != QCoreApplication::instance()->thread()) return nullptr;
@@ -947,14 +974,15 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
 }
 
 
-extern "C" void* createQtEditorProbe(HWND parent, const wchar_t* status) {
+#ifdef _WIN32
+extern "C" void* createQtEditorProbe(HostView parent, const wchar_t* status) {
     if (!qApp || QThread::currentThread() != qApp->thread() || !parent) return nullptr;
     auto label = std::unique_ptr<QLabel>(new QLabel(QStringLiteral("Qt widget embedded successfully\n") + QString::fromWCharArray(status)));
     label->setAlignment(Qt::AlignCenter);
     label->setWindowFlags(Qt::FramelessWindowHint);
     label->setAttribute(Qt::WA_NativeWindow);
     label->resize(420,100);
-    HWND hwnd = reinterpret_cast<HWND>(label->winId());
+    HostView hwnd = reinterpret_cast<HostView>(label->winId());
     SetLastError(0);
     if (!SetParent(hwnd,parent) && GetLastError()!=0) return nullptr;
     SetWindowLongPtrW(hwnd,GWL_STYLE,(GetWindowLongPtrW(hwnd,GWL_STYLE)&~WS_POPUP)|WS_CHILD);
@@ -962,6 +990,7 @@ extern "C" void* createQtEditorProbe(HWND parent, const wchar_t* status) {
     SetWindowPos(hwnd,nullptr,0,0,420,100,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
     return label.release();
 }
+#endif
 extern "C" void destroyQtEditorProbe(void* p) {
     delete static_cast<QLabel*>(p);
 }
@@ -1032,8 +1061,8 @@ extern "C" bool usernameKey(void* p, unsigned ch, int vk, bool shift, bool ctrl)
     return true;
 }
 
-static bool attachPreview(DiagnosticSession& session, HWND parent, int width, int height) {
-    if (!qApp || QThread::currentThread()!=qApp->thread() || !IsWindow(parent))
+static bool attachPreview(DiagnosticSession& session, HostView parent, int width, int height) {
+    if (!qApp || QThread::currentThread()!=qApp->thread() || !validHostView(parent))
         return false;
     auto& preview = session.preview;
     if (!preview) {
@@ -1173,6 +1202,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
             auto refreshStatus = [status] {
                 if (!status->window()->isVisible()) return;
                 QString message;
+#ifdef _WIN32
                 MEMORYSTATUSEX memory{};
                 memory.dwLength = sizeof(memory);
                 if (GlobalMemoryStatusEx(&memory) && memory.ullTotalPhys) {
@@ -1186,6 +1216,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
                     if (!message.isEmpty()) message += QLatin1Char(' ');
                     message += QStringLiteral("BAT: %1%").arg(int(power.BatteryLifePercent));
                 }
+#endif
                 if (status->text() != message) status->setText(message);
                 status->setVisible(!message.isEmpty());
             };
@@ -2003,20 +2034,34 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
             });
             new UsernameEvents(field);
         }
+#ifdef _WIN32
         preview->setWindowFlags(Qt::FramelessWindowHint);
         preview->setAttribute(Qt::WA_NativeWindow);
+#else
+        session.container.reset(new QMacNativeWidget);
+        preview->setParent(session.container.get(), Qt::Widget);
+        session.container->setAttribute(Qt::WA_NativeWindow);
+#endif
     }
     trace32("resize preview");
     preview->resize(width,height);
     trace32("native handle");
-    HWND hwnd = reinterpret_cast<HWND>(preview->winId());
+#ifdef _WIN32
+    HostView hwnd = reinterpret_cast<HostView>(preview->winId());
     SetLastError(0);
     if (!SetParent(hwnd,parent) && GetLastError()!=0) return false;
     SetWindowLongPtrW(hwnd,GWL_STYLE,(GetWindowLongPtrW(hwnd,GWL_STYLE)&~WS_POPUP)|WS_CHILD);
+#else
+    session.container->resize(width,height);
+    attachMacView(session.container.get(),parent,width,height);
+    session.container->show();
+#endif
     trace32("show preview");
     preview->show();
     preview->setVstCameraPreviewEnabled(true);
+#ifdef _WIN32
     SetWindowPos(hwnd,nullptr,0,0,width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+#endif
     const int count = preview->restoreCachedPublicRooms();
     trace32("cached public rooms", count);
     if (!count && !session.editor->rooms.isEmpty())
@@ -2025,7 +2070,7 @@ static bool attachPreview(DiagnosticSession& session, HWND parent, int width, in
     return true;
 }
 
-extern "C" void* createOriginalWindowPreview(HWND parent, int width, int height) {
+extern "C" void* createOriginalWindowPreview(HostView parent, int width, int height) {
     if (!activeSession || !activeSession->editor->attached.expired() ||
         !attachPreview(*activeSession, parent, width, height))
         return nullptr;
@@ -2041,22 +2086,36 @@ extern "C" void resizeOriginalWindowPreview(void* p, int width, int height) {
     handle->width = width;
     handle->height = height;
     if (!activeSession || activeSession->editor->attached.lock() != handle ||
-        !activeSession->preview || !IsWindow(handle->parent)) return;
+        !activeSession->preview || !validHostView(handle->parent)) return;
     auto* preview = activeSession->preview.get();
-    HWND hwnd = reinterpret_cast<HWND>(preview->winId());
+#ifdef _WIN32
+    HostView hwnd = reinterpret_cast<HostView>(preview->winId());
     if (GetParent(hwnd) == handle->parent)
         SetWindowPos(hwnd, nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+#else
+    if (activeSession->container) {
+        activeSession->container->resize(width,height);
+        preview->resize(width,height);
+    }
+#endif
 }
 
 // VST3 asks for the view rectangle before the native child is attached.
 extern "C" void originalEditorSize(int* width, int* height) {
     const QSize saved = Vst3Profile::editorSize(Vst3Profile::iniPath());
+#ifdef _WIN32
     RECT work = {};
     if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) return;
     if (saved.width() >= 990 && saved.width() <= work.right - work.left)
         *width = saved.width();
     if (saved.height() >= 600 && saved.height() <= work.bottom - work.top)
         *height = saved.height();
+#else
+    if (!qApp || !QGuiApplication::primaryScreen()) return;
+    const auto area = QGuiApplication::primaryScreen()->availableSize();
+    if (saved.width() >= 990 && saved.width() <= area.width()) *width = saved.width();
+    if (saved.height() >= 600 && saved.height() <= area.height()) *height = saved.height();
+#endif
 }
 
 extern "C" void hideOriginalWindowPreview(void* p) {
@@ -2079,5 +2138,12 @@ extern "C" void hideOriginalWindowPreview(void* p) {
         info->reject();
     preview->setVstCameraPreviewEnabled(false);
     preview->hide();
-    SetParent(reinterpret_cast<HWND>(preview->winId()),nullptr);
+#ifdef _WIN32
+    SetParent(reinterpret_cast<HostView>(preview->winId()),nullptr);
+#else
+    if (activeSession->container) {
+        activeSession->container->hide();
+        detachMacView(activeSession->container.get());
+    }
+#endif
 }

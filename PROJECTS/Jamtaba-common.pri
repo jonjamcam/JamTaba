@@ -31,7 +31,7 @@ linux{ #avoid errors in VST SDK when compiling in Linux
 }
 
 macx {
-    contains(DEFINES, JAMTABA_STANDALONE) {
+    contains(DEFINES, JAMTABA_STANDALONE)|jt_mac_plugin {
         DEFINES += __MACOSX_CORE__
     } else {
         QMAKE_CXXFLAGS += -mmacosx-version-min=10.7 -stdlib=libc++ -D__MACOSX_CORE__

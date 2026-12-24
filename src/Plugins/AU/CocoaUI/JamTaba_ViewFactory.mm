@@ -3,6 +3,8 @@
 
 #include <QMacNativeWidget>
 #include <QApplication>
+#include <QTimer>
+#include "Configurator.h"
 #include <QVBoxLayout>
 #include "JamTabaAUPlugin.h"
 #import "MainWindowPlugin.h"
@@ -10,8 +12,13 @@
 #import "Logging.h"
 
 #include <QtPlugin>
+#ifdef QT_STATIC
 Q_IMPORT_PLUGIN(QCocoaIntegrationPlugin);
 Q_IMPORT_PLUGIN(AVFServicePlugin) // Camera
+
+#else
+#include "qt_host.h"
+#endif
 
 #define APP_VERSION VERSION  // VERSION is defined in Configurator.h
 
@@ -27,11 +34,15 @@ Q_IMPORT_PLUGIN(AVFServicePlugin) // Camera
 
 - (NSView *)uiViewForAudioUnit:(AudioUnit)inAU withSize:(NSSize)inPreferredSize {
     
+#ifndef QT_STATIC
+    prepareMacQtHost();
+#else
     QApplication::setApplicationName("JamTaba 2");
     QApplication::setAttribute(Qt::AA_MacPluginApplication);
     QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar); // not working in qt 5.6.2
     QGuiApplication::setAttribute(Qt::AA_EnableHighDpiScaling); // fixing issue https://github.com/elieserdejesus/JamTaba/issues/1216
     
+#endif
     JamTabaAUPlugin *auPlugin = nullptr;
     UInt32 size = sizeof(JamTabaAUInterface *);
     OSStatus error = AudioUnitGetProperty(inAU, kJamTabaGetInstance, kAudioUnitScope_Global, 0, &auPlugin, &size);
@@ -47,8 +58,10 @@ Q_IMPORT_PLUGIN(AVFServicePlugin) // Camera
     
     if (!QApplication::instance())
     {
-        int argc = 0;
-        QApplication *application = new QApplication(argc, 0);
+        static int argc = 1;
+        static char name[] = "JamTabaAU";
+        static char *argv[] = {name, nullptr};
+        QApplication *application = new QApplication(argc, argv);
         application->setStyle("fusion"); // same visual in all plataforms
     }
 

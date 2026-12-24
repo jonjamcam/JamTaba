@@ -3,6 +3,12 @@ project(JamTabaRevivalVST3 VERSION 1.0.0 LANGUAGES C CXX)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_CXX_STANDARD 17)
+    set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
+    set(SMTG_RUN_VST_VALIDATOR OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory("${VST3_SDK_ROOT}" sdk)
 find_package(Qt5 REQUIRED COMPONENTS Core Gui Network WebSockets Widgets Concurrent Multimedia MultimediaWidgets)
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +20,19 @@ endif()
 qt5_add_resources(JAMTABA_RESOURCES "${JAMTABA_QRC}")
 smtg_add_vst3plugin(JamTabaRevival prototype.cpp ${JAMTABA_RESOURCES})
 target_include_directories(JamTabaRevival PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
+if(APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
+        libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
+    smtg_target_set_bundle(JamTabaRevival BUNDLE_IDENTIFIER com.jamtaba.revival.vst3
+        COMPANY_NAME "JamTaba Revival")
+    target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" sdk
+        Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
+        Qt5::Multimedia Qt5::MultimediaWidgets PkgConfig::JT_CODECS
+        "-framework Cocoa" "-framework AudioToolbox" "-framework CoreMIDI"
+        "-framework CoreAudio" "-framework IOKit" "-framework Carbon")
+    return()
+endif()
 set(LEGACY_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/static/win64-msvc")
 target_link_directories(JamTabaRevival PRIVATE "${LEGACY_LIBS}")
 target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent Qt5::Multimedia Qt5::MultimediaWidgets sdk minimp3 vorbisfile vorbis ogg x264 avcodec avutil avformat swscale swresample stackwalker miniupnpc bcrypt winmm ole32 ws2_32 Advapi32 User32 IPHlpApi Secur32 Mfplat mfuuid D3D9 Mf Dxva2 Mfreadwrite evr Wtsapi32 wmcodecdspuuid)

@@ -59,6 +59,13 @@ public:
    
 	bool StreamFormatWritable (AudioUnitScope scope, AudioUnitElement element) override;
     
+    UInt32 SupportedNumChannels(const AUChannelInfo **info) override
+    {
+        static const AUChannelInfo stereo = {2, 2};
+        if (info) *info = &stereo;
+        return 1;
+    }
+
     OSStatus Render(AudioUnitRenderActionFlags &ioActionFlags, const AudioTimeStamp &inTimeStamp, UInt32 nFrames) override;
     
     
@@ -67,7 +74,7 @@ private:
     static  JamTabaAUInterface* jamTabaInstance; // this is the real JamTaba instance created in JamTabaAUPlugin.mm
     static bool recentlyCreated;
     
-    AUHostState hostState;
+    AUHostState hostState{};
     
     void updateHostState();
     

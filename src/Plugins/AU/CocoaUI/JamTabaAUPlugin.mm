@@ -1,3 +1,4 @@
+#import <Cocoa/Cocoa.h>
 #include "JamTabaAUPlugin.h"
 
 #include "JamTaba.h"
@@ -85,7 +86,7 @@ void JamTabaAUPlugin::resizeWindow(int newWidth, int newHeight)
         //cast voodoo learned from http://lists.qt-project.org/pipermail/interest/2014-January/010655.html
         NSView *nativeWidgetView = (__bridge NSView *)reinterpret_cast<void*>(nativeView->winId());
         
-        NSRect frame;
+        NSRect frame = NSZeroRect;
         frame.size.width  = mainWindow->width();
         frame.size.height = mainWindow->height();
         [nativeWidgetView setFrame: frame];
@@ -118,6 +119,7 @@ void JamTabaAUPlugin::processAudio(Float32 **inputs, Float32 **outputs, UInt16 i
     
     // ++++++++++ Audio processing +++++++++++++++
     inputBuffer.setFrameLenght(framesToProcess);
+    inputBuffer.zero();
     quint32 bytesToCopy = sizeof(float) * framesToProcess;
     quint8 channelsToCopy = qMin((quint8)inputBuffer.getChannels(), (quint8)inputsCount);
     for (int c = 0; c < channelsToCopy; ++c) {
