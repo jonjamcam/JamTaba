@@ -1729,8 +1729,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     const bool second=group==extra;
     if (auto* tx=group->findChild<QPushButton*>("xmitButton")) {
         QObject::disconnect(tx,SIGNAL(toggled(bool)),group,nullptr);
-        tx->setChecked(false);
-        tx->setEnabled(false);
+        tx->setChecked(true);
         tx->setToolTip(tr("Transmit this REAPER input. Music waits for the next interval. Voice starts immediately."));
     }
     // Enable the fader, pan and local M/S buttons. The remaining controls
@@ -1744,7 +1743,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             w->setEnabled(true);
         if (auto* pan = group->findChild<PanSlider*>("panSlider"))
             pan->setEnabled(true);
-        for (const char* name : {"muteButton", "soloButton"}) {
+        for (const char* name : {"muteButton", "soloButton", "xmitButton"}) {
             if (auto* button = group->findChild<QPushButton*>(name))
                 button->setEnabled(true);
         }

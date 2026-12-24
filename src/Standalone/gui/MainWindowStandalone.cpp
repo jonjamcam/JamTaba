@@ -390,9 +390,6 @@ void MainWindowStandalone::configureLooperOutput(LooperWindow *window, uint trac
 NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo &roomInfo, MainController *mainController)
 {
     auto* room = new NinjamRoomWindow(this, roomInfo, mainController);
-    auto* row = new QHBoxLayout;
-    static_cast<QVBoxLayout*>(room->layout())->insertLayout(1, row);
-    row->addStretch();
     // Keep the room strip with Master while the room owns its lifetime.
     auto* strip = new QWidget(ui.masterControlsPanel);
     ui.masterControlsLayout->addWidget(strip);
@@ -431,28 +428,6 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     click->setToolTip(tr("3/4 bypasses Master. Select four consecutive outputs in Audio preferences."));
     outputRow->addWidget(new QLabel(tr("Output"), metronome));
     outputRow->addWidget(click, 1);
-
-    auto* loops = new QToolButton(room);
-    loops->setText(tr("Looper"));
-    loops->setPopupMode(QToolButton::InstantPopup);
-    auto* inputs = new QMenu(loops);
-    loops->setMenu(inputs);
-    row->addWidget(loops);
-    connect(inputs, &QMenu::aboutToShow, room, [this, inputs] {
-        inputs->clear();
-        int groupIndex = 0;
-        for (auto* group : localGroupChannels) {
-            ++groupIndex;
-            int sub = 0;
-            for (auto* track : group->getTracks<LocalTrackView*>()) {
-                ++sub;
-                if (!track || !track->getInputNode() || track->getInputNode()->isRoutingMidiInput()) continue;
-                auto* action = inputs->addAction(tr("Input %1.%2  %3").arg(groupIndex).arg(sub).arg(group->getChannelGroupName()));
-                connect(action, &QAction::triggered, track, [this, track] { openLooperWindow(track->getInputIndex()); });
-            }
-        }
-        if (inputs->isEmpty()) inputs->addAction(tr("No audio inputs"))->setEnabled(false);
-    });
 
     standalone::DirectorySettings prefs;
     auto* mix = &mainController->roomMix;

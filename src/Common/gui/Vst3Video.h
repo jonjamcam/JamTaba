@@ -5,7 +5,9 @@
 #include "video/CameraPreference.h"
 #include <QCamera>
 #include <QCameraInfo>
-#include <QDialog>
+#include <QPointer>
+#include <QHash>
+#include <QMap>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QComboBox>
@@ -17,44 +19,51 @@
 #include <functional>
 
 namespace vst3room {
-class VideoPanel final : public QDialog {
+class VideoPanel final : public QObject {
     Receive& bus;
     QThreadPool workers;
-    QComboBox *players=new QComboBox;
-    QLabel *remote=new QLabel;
     QTimer tick;
     QImage latest;
     std::shared_ptr<VideoCodec> encoder;
-    bool encoding=false, decoding=false;
-    unsigned generation=0,txToken=0,rxToken=0;
-    qint64 first=-1,playAt=-1,nextAt=-1,lastCapture=-1;
-    unsigned gridGeneration=0;
-    QByteArray incoming,download;
-    VideoCodec::Frames current,next;
-    void clearRemote(){
-        ++rxToken;
-        incoming.clear(); download.clear(); current.clear(); next.clear();
-        playAt=nextAt=-1;
-        remote->setText(tr("Waiting for video"));
-    }
+    bool encoding=false;
+    unsigned generation=0,txToken=0,gridGeneration=0;
+    qint64 first=-1,lastCapture=-1;
+    struct Player {
+        QPointer<QLabel> display;
+        QByteArray incoming,download;
+        VideoCodec::Frames current;
+        QMap<qint64,VideoCodec::Frames> queued;
+        qint64 playAt=-1,incomingAt=-1;
+        bool decoding=false;
+    };
+    QHash<QString,std::shared_ptr<Player>> players;
     void refresh(){
         Receive::LoopGrid grid;
         if(!bus.loopGrid(grid))return;
         if(grid.generation!=gridGeneration){
             gridGeneration=grid.generation;
-            clearRemote(); first=-1;
-        }
-        if(!next.isEmpty() && nextAt<0)nextAt=grid.last;
-        if(!next.isEmpty() && grid.now>=nextAt){
-            current.swap(next); next.clear(); playAt=nextAt;
-        }
-        if(!current.isEmpty()){
-            const auto index=(grid.now-playAt)*10/bus.rate;
-            if(index>=0 && index<current.size())
-                remote->setPixmap(QPixmap::fromImage(current.at(int(index))).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation));
-            else if(index>=current.size()){
-                current.clear();remote->setText(tr("Waiting for video"));
+            first=-1;
+            for(auto& p:players){
+                p->current.clear();
+                if(!p->queued.isEmpty()){
+                    auto newest=p->queued.last();
+                    p->queued.clear();
+                    p->queued.insert(grid.last,newest);
+                }
             }
+        }
+        for(auto& p:players){
+            if(!p->display)continue;
+            while(!p->queued.isEmpty() && p->queued.firstKey()<=grid.now){
+                p->playAt=p->queued.firstKey();
+                p->current=p->queued.take(p->playAt);
+            }
+            if(p->current.isEmpty())continue;
+            const auto index=(grid.now-p->playAt)*10/bus.rate;
+            if(index>=0 && index<p->current.size())
+                p->display->setPixmap(QPixmap::fromImage(p->current.at(int(index))).scaled(
+                    p->display->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+            else if(index>=p->current.size())p->current.clear();
         }
         if(!sharing || latest.isNull() || encoding || lastCapture==grid.now)return;
         lastCapture=grid.now;
@@ -84,17 +93,8 @@ public:
     bool sharing=false;
     std::function<void()> onFailure;
     std::function<bool(const QByteArray&,bool)> sendFrame;
-    VideoPanel(QWidget* owner,Receive& source):QDialog(owner),bus(source){
+    VideoPanel(QWidget* owner,Receive& source):QObject(owner),bus(source){
         workers.setMaxThreadCount(2);
-        setObjectName("roomSettingsDialog");
-        setWindowTitle(tr("Received video"));
-        auto* box=new QVBoxLayout(this);
-        remote->setFixedSize(320,240);
-        remote->setAlignment(Qt::AlignCenter);
-        remote->setTextFormat(Qt::PlainText);
-        box->addWidget(players);
-        box->addWidget(remote,0,Qt::AlignCenter);
-        connect(players,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{clearRemote();});
         connect(&tick,&QTimer::timeout,this,[this]{refresh();});
         tick.setTimerType(Qt::PreciseTimer);
     }
@@ -111,7 +111,7 @@ public:
         restartInterval();
     }
     void shutdown(){
-        tick.stop();setSharing(false);clearRemote();players->clear();
+        tick.stop();setSharing(false);players.clear();
     }
     void start(){tick.start(100);}
     void restartInterval(){
@@ -119,40 +119,55 @@ public:
         first=-1;
         encoder.reset();
     }
-    void removePlayer(const QString& user,int wire=-1){
-        const int index=players->findData(user);
-        if(index>=0 && (wire<0 || players->itemData(index,Qt::UserRole+1).toInt()==wire))players->removeItem(index);
+    void attach(const QString& user,QLabel* display){
+        display->setAlignment(Qt::AlignCenter);
+        display->setText(tr("Waiting for video"));
+        if(!players.contains(user)){
+            if(players.size()>=8){display->setText(tr("Video limit reached"));return;}
+            players.insert(user,std::make_shared<Player>());
+        }
+        players[user]->display=display;
     }
-    void beginDownload(const QString& user,const QByteArray& guid,int wire){
-        if(!isVisible())return;
-        if(players->findData(user)<0 && players->count()<64)players->addItem(user.section('@',0,0),user);
-        const int index=players->findData(user);
-        if(index<0)return;
-        players->setItemData(index,wire,Qt::UserRole+1);
-        if(players->currentData().toString()!=user)return;
-        incoming=guid;download.clear();
+    void removePlayer(const QString& user,int wire=-1){
+        if(wire<0 || wire==1)players.remove(user);
+    }
+    void beginDownload(const QString& user,const QByteArray& guid,qint64 at){
+        if(at<0)return;
+        if(auto p=players.value(user)){p->incomingAt=at;p->incoming=guid;p->download.clear();}
     }
     bool append(const QByteArray& guid,const QByteArray& bytes,bool last){
-        if(incoming.isEmpty() || guid!=incoming)return false;
-        if(bytes.size()>8*1024*1024-download.size()){incoming.clear();download.clear();return true;}
-        download.append(bytes);
-        if(!last)return true;
-        incoming.clear();
-        QByteArray data;data.swap(download);
-        if(decoding || data.isEmpty())return true;
-        const auto token=rxToken;
-        decoding=true;
-        auto* watcher=new QFutureWatcher<VideoCodec::Frames>(this);
-        connect(watcher,&QFutureWatcher<VideoCodec::Frames>::finished,this,[this,watcher,token]{
-            decoding=false;watcher->deleteLater();
-            if(token!=rxToken)return;
-            // A transient audio lock must not cost an entire video interval.
-            next=watcher->result();
-            nextAt=-1;
-            if(next.isEmpty())remote->setText(tr("Could not decode video"));
-        });
-        watcher->setFuture(QtConcurrent::run(&workers,[data]{return VideoCodec().decode(data);}));
-        return true;
+        if(guid.isEmpty())return false;
+        for(auto& p:players){
+            if(p->incoming!=guid)continue;
+            if(bytes.size()>8*1024*1024-p->download.size()){
+                p->incoming.clear();p->download.clear();return true;
+            }
+            p->download.append(bytes);
+            if(!last)return true;
+            p->incoming.clear();
+            QByteArray data;data.swap(p->download);
+            if(p->decoding || data.isEmpty())return true;
+            p->decoding=true;
+            auto* watcher=new QFutureWatcher<VideoCodec::Frames>(this);
+            const auto at=p->incomingAt;
+            std::weak_ptr<Player> target=p;
+            connect(watcher,&QFutureWatcher<VideoCodec::Frames>::finished,this,[watcher,target,at]{
+                watcher->deleteLater();
+                if(auto player=target.lock()){
+                    player->decoding=false;
+                    auto frames=watcher->result();
+                    // A new interval may finish just before the previous one starts.
+                    if(!frames.isEmpty()){
+                        player->queued.insert(at,frames);
+                        while(player->queued.size()>2)player->queued.erase(player->queued.begin());
+                    }
+                    else if(player->display)player->display->setText(tr("Could not decode video"));
+                }
+            });
+            watcher->setFuture(QtConcurrent::run(&workers,[data]{return VideoCodec().decode(data);}));
+            return true;
+        }
+        return false;
     }
 };
 }

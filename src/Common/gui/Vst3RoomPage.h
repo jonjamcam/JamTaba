@@ -28,6 +28,7 @@
 #include <QSignalBlocker>
 #include "Vst3Receive.h"
 #include "Vst3Video.h"
+#include "LocalTrackGroupView.h"
 #include <QToolButton>
 #include "ninjam/client/Types.h"
 #include "ninjam/client/ServerInfo.h"
@@ -98,8 +99,22 @@ public:
     Receive* bus = nullptr;
     QPointer<VideoPanel> video;
     std::function<void(const User&)> channelsChanged;
+    std::function<void(const QString&)> videoDetected;
+    QSet<QString> videoUsers;
+    void reserveVideo(const QString& user){
+        if(videoUsers.contains(user))return;
+        videoUsers.insert(user);
+        // Keep the server subscription for video, but invalidate all audio for this wire.
+        const auto key=channelKey(user,1);
+        if(bus)bus->forget(key);
+        for(auto it=packets.begin();it!=packets.end();){
+            if(it->key==key)it=packets.erase(it);
+            else ++it;
+        }
+    }
     bool backlogged() const {return !connection || connection->bytesToWrite()>262144;}
     void forgetUser(const QString& user){
+        videoUsers.remove(user);
         for(int i=0;i<32;++i)voiceKeys.remove(channelKey(user,i));
         for(auto it=packets.begin();it!=packets.end();){
             if(it->key.startsWith(user+QChar(0x1f)))it=packets.erase(it);
@@ -160,11 +175,16 @@ protected:
         if (!bus || !getCurrentServer() || !getCurrentServer()->getBpm() ||
             msg.getChannelIndex() >= 32 || msg.getGUID()==QByteArray(16,0)) return;
         if(!msg.isAudio()){
-            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()>0 &&
-               getCurrentServer()->containsUser(msg.getUserName()))
-                video->beginDownload(msg.getUserName(),msg.getGUID(),msg.getChannelIndex());
+            const auto user=msg.getUserName();
+            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()==1 &&
+               getCurrentServer()->containsUser(user)){
+                if(!videoUsers.contains(user) && videoDetected)videoDetected(user);
+                const auto at=bus->schedule(60000.0*getCurrentServer()->getBpi()/getCurrentServer()->getBpm());
+                video->beginDownload(user,msg.getGUID(),at);
+            }
             return;
         }
+        if(msg.getChannelIndex()==1 && videoUsers.contains(msg.getUserName()))return;
         const auto key=channelKey(msg.getUserName(),msg.getChannelIndex());
         const bool voice=voiceKeys.contains(key);
         const auto at=voice?0:bus->schedule(60000.0*getCurrentServer()->getBpi()/getCurrentServer()->getBpm());
@@ -218,13 +238,21 @@ class RoomPage final : public QWidget {
         for(int i=0;i<2;++i)if(mic[i] && mic[i]->isChecked())mask|=1u<<i;
         return mask;
     }
+    QPointer<LocalTrackGroupView> inputGroups[2];
+    unsigned pendingMask=0, preparingMask=0, lobbyMask=0;
     void syncTransmit(){
         auto* server=joined && !ended && client?client->getCurrentServer():nullptr;
         for(int i=0;i<2;++i)if(auto* button=stripTx[i].data()){
             QSignalBlocker quiet(button);
-            button->setChecked((activeMask & (1u<<i))!=0);
+            const unsigned bit=1u<<i;
+            const bool preparing=!ended && ((pendingMask|preparingMask)&bit);
+            button->setChecked(((ended?lobbyMask:(activeMask|pendingMask))&bit)!=0);
+            if(auto* group=inputGroups[i].data()){
+                if(group->isPreparingToTransmit()!=preparing)group->setPreparingStatus(preparing);
+            }
             sendEnabled[i]->setChecked(button->isChecked());
-            button->setEnabled(server && server->getMaxChannels()>0 && (!i || dual));
+            // A pending send can always be cancelled, even with the DAW stopped.
+            button->setEnabled(ended || ((!i || dual) && (!server || server->getMaxChannels()>0)));
         }
     }
     QVariantMap prefs;
@@ -361,7 +389,7 @@ class RoomPage final : public QWidget {
     void endTx(bool notify) {
         const bool wasOn=announced;
         announced=false;
-        activeMask=0;
+        activeMask=pendingMask=preparingMask=0;
         const bool finish=notify && wasOn && joined && receive && !client->backlogged();
         QByteArray endings[2];
         if(receive){
@@ -413,13 +441,25 @@ class RoomPage final : public QWidget {
             status->setText(tr("Transmission off. Check tempo and sample rate."));
             return;
         }
-        activeMask=mask;announced=true;
+        activeMask=preparingMask=mask;announced=true;
         syncTransmit();
         announce();
         txLevel->show();
         status->setText((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
     void drainTx() {
+        if(pendingMask && joined && !ended && receive && receive->follow.load()!=Receive::Waiting){
+            auto* server=client->getCurrentServer();
+            if(!server || !server->getBpm() || !server->getBpi())return;
+            if(!dual || cameraRequested || (server->getMaxChannels()==1 && pendingMask==3u))
+                pendingMask&=1u;
+            if(!server->getMaxChannels())pendingMask=0;
+            syncTransmit();
+            const bool start=pendingMask!=0;
+            pendingMask=0;
+            if(start)toggleTx(true);
+            else status->setText(tr("Transmission off. No available audio channel."));
+        }
         if(!announced || !joined || ended || !receive) return;
         int meter=0,wire=0;
         for(int iChannel=0;iChannel<2;++iChannel){
@@ -437,6 +477,10 @@ class RoomPage final : public QWidget {
         for(const auto& part:tx.take()) {
             if(!announced || ended) break;
             if(part.first) {
+                if(preparingMask&(1u<<iChannel)){
+                    preparingMask&=~(1u<<iChannel);
+                    syncTransmit();
+                }
                 upload=QUuid::createUuid().toRfc4122();
                 client->sendIntervalBegin(upload,quint8(wire),true);
                 status->setText((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
@@ -796,13 +840,7 @@ class RoomPage final : public QWidget {
         if(!iconName.isEmpty() && !iconName.contains('/') && !iconName.contains('\\') && !iconName.contains('.'))
             glyph.load(":/instruments/"+iconName+".png");
         if(glyph.isNull())glyph.load(":/instruments/jtba.png");
-        if(video && instrument=="video"){
-            auto* viewer=new QToolButton(panel);
-            viewer->setIcon(IconFactory::getInstrumentIcons().value(int(InstrumentIndex::Video)));
-            viewer->setToolTip(tr("View received video"));
-            connect(viewer,&QToolButton::clicked,video,[this]{video->show();video->raise();});
-            title->addWidget(viewer,0,Qt::AlignHCenter);
-        }else if(!glyph.isNull()){
+        if(!glyph.isNull()){
             auto* icon=new QLabel;
             const int edge=narrow?24:30;
             icon->setFixedSize(edge+4,edge+2);
@@ -1096,6 +1134,14 @@ public:
             if(channels.isEmpty()) continue;
             auto* strips=group(user.getName(),it.key());
             for(auto ch=channels.cbegin(); ch!=channels.cend(); ++ch) {
+                if(video && ch.key()==videoWire && client->videoUsers.contains(it.key())){
+                    auto* display=new QLabel;
+                    display->setFixedSize(160,120);
+                    display->setToolTip(tr("Video • Channel 2"));
+                    strips->addWidget(display,0,Qt::AlignTop);
+                    video->attach(it.key(),display);
+                    continue;
+                }
                 const QString label=ch.value().trimmed().isEmpty()
                     ? tr("Channel %1").arg(ch.key()+1)
                     : QString::number(ch.key()+1) + "  " + ch.value();
@@ -1108,7 +1154,7 @@ private:
     void stop(const QString& reason) {
         if (ended) return;
         ended = true;
-        if(video){video->shutdown();video->hide();}
+        if(video)video->shutdown();
         videoUpload.clear();
         if (directoryPause) directoryPause(false);
         endTx(false);
@@ -1155,6 +1201,11 @@ public:
         auto* field=localNames[i];
         auto* tx=group->findChild<QPushButton*>("xmitButton");
         stripTx[i]=tx;
+        inputGroups[i]=qobject_cast<LocalTrackGroupView*>(group);
+        if(tx && tx->isChecked()){
+            lobbyMask|=1u<<i;
+            if(!i || dual)pendingMask|=1u<<i;
+        }
         mic[i]=group->findChild<QPushButton*>("voiceChatButton");
         if(mic[i])connect(mic[i].data(),&QPushButton::toggled,this,[this,i](bool){
             if(!joined || ended || !(activeMask&(1u<<i)))return;
@@ -1183,16 +1234,23 @@ public:
         stripIcons[i]=group->findChild<InstrumentsButton*>("instrumentsButton");
         connect(tx,&QPushButton::clicked,this,[this,i](bool checked){
             const unsigned bit=1u<<i;
-            const unsigned next=checked?(activeMask|bit):(activeMask&~bit);
+            if(ended){
+                lobbyMask=checked?(lobbyMask|bit):(lobbyMask&~bit);
+                return;
+            }
+            const unsigned selected=activeMask|pendingMask;
+            const unsigned next=checked?(selected|bit):(selected&~bit);
             const auto server=client->getCurrentServer();
-            if(next && (!server || server->getMaxChannels()<requiredChannels(next,video && video->sharing))){
+            if(checked && joined && (!server || server->getMaxChannels()<requiredChannels(next,video && video->sharing))){
                 syncTransmit();
                 logLine(tr("No free server channel for another audio send."));
                 return;
             }
             if(announced)endTx(true);
-            for(int n=0;n<2;++n)sendEnabled[n]->setChecked((next&(1u<<n))!=0);
-            if(next)toggleTx(true);
+            lobbyMask=checked?(lobbyMask|bit):(lobbyMask&~bit);
+            pendingMask=next;
+            syncTransmit();
+            if(joined)status->setText(next?tr("Preparing transmission…"):tr("Transmission off."));
         });
         syncTransmit();
 
@@ -1527,6 +1585,7 @@ public:
             connect(toggleSecond,&QPushButton::clicked,this,[this,showSecond,localDialog]{
                 dual=!dual;
                 if(!dual){
+                    pendingMask&=1u;
                     if(activeMask&2u)stripTx[1]->click();
                     solos[1]->setChecked(false);
                 }
@@ -2330,6 +2389,8 @@ private:
         client->video=video;
         client->setParent(this);
         ended = false;
+        pendingMask=lobbyMask&(dual?3u:1u);
+        syncTransmit();
         retry->hide();
         leave->setText(tr("Cancel"));
         licence->setEnabled(false);
@@ -2346,6 +2407,7 @@ private:
             nickname = client->getConnectedUserName();
             status->setText((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
             if(video && video->sharing)status->setText(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
+            if(pendingMask)status->setText(tr("Preparing transmission…"));
             licence->setEnabled(!client->getCurrentServerLicence().trimmed().isEmpty());
             redraw();
             input->setEnabled(true);
@@ -2391,10 +2453,22 @@ private:
         connect(client, &Service::serverTopicMessageReceived, this, [this](const QString& t) {
             if (joined) topic->setText(t.left(300));
         });
+        client->videoDetected=[this](const QString& user){
+            if(!joined || ended)return;
+            client->reserveVideo(user);
+            musicians[user][videoWire]=QStringLiteral("Video");
+            redraw();
+        };
         client->channelsChanged = [this](const User& user) {
             if (!joined) return;
             auto& channels = musicians[user.getFullName()];
             for (const auto& ch : user.getChannels()) {
+                if(ch.getIndex()==videoWire){
+                    if(ch.isActive() && ch.getName().trimmed().compare("Video",Qt::CaseInsensitive)==0)
+                        client->reserveVideo(user.getFullName());
+                    else if(client->videoUsers.remove(user.getFullName()) && video)
+                        video->removePlayer(user.getFullName());
+                }
                 if (ch.isActive()) channels[ch.getIndex()] = ch.getName().left(80);
                 else {
                     if(video)video->removePlayer(user.getFullName(),ch.getIndex());
