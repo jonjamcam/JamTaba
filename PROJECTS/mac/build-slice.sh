@@ -2,13 +2,19 @@
 # Run in a native or translated shell with a matching Homebrew prefix.
 set -euo pipefail
 cpu=$1
+phase=${2:-all}
 [[ "$(uname -m)" == "$cpu" ]]
 root=$PWD
 build="$JT_WORK/$cpu"
 out="$build/products"
 mkdir -p "$out"
 echo "$cpu: $(brew --prefix)"
-brew install qt@5 ffmpeg@4 x264 libogg libvorbis portaudio miniupnpc pkgconf cmake openssl@3
+deps=(qt@5 ffmpeg@4 x264 libogg libvorbis portaudio miniupnpc pkgconf cmake openssl@3)
+if [[ "$phase" != build ]]; then
+    brew install "${deps[@]}"
+    brew list --formula --versions > "$build/versions.txt"
+    brew list --formula --versions "${deps[@]}" | LC_ALL=C sort > "$build/required.txt"
+fi
 qt=$(brew --prefix qt@5)
 export PATH="$qt/bin:$PATH"
 export PKG_CONFIG_PATH="$(brew --prefix ffmpeg@4)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
@@ -16,14 +22,20 @@ export MACOSX_DEPLOYMENT_TARGET=12.0
 export JT_QT="$qt"
 export JT_PLUGINS
 JT_PLUGINS=$(qmake -query QT_INSTALL_PLUGINS)
-brew list --formula --versions > "$build/versions.txt"
 lipo "$qt/lib/QtCore.framework/QtCore" -verify_arch "$cpu"
 qmake -v
+pkg-config --print-errors --exists portaudio-2.0 vorbisfile vorbisenc vorbis ogg libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc
 pkg-config --modversion libavformat miniupnpc
 [[ $(pkg-config --modversion libavformat) == 58.* ]]
 
+for plugin in "$JT_PLUGINS/platforms/libqcocoa.dylib" "$JT_PLUGINS"/mediaservice/*avf*.dylib; do
+    lipo "$plugin" -verify_arch "$cpu"
+done
+if [[ "$phase" == prepare ]]; then exit 0; fi
+
 project() {
     local dir=$1 file=$2
+    echo "Mac $cpu: $file ($dir)"
     shift 2
     mkdir -p "$build/$dir"
     (cd "$build/$dir"
@@ -65,7 +77,7 @@ clang++ -std=c++17 -arch "$cpu" -fblocks -bundle -include Carbon/Carbon.h \
 
 project core Vst3/ActivePluginCore.pro CONFIG+=jt_mac_plugin
 cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S PROJECTS/Vst3 -B "$build/vst" -G Xcode \
-    -DCMAKE_OSX_ARCHITECTURES="$cpu" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+    -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO -DCMAKE_OSX_ARCHITECTURES="$cpu" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
     -DCMAKE_PREFIX_PATH="$qt" -DVST3_SDK_ROOT="$JT_WORK/sdk" \
     -DPLUGIN_CORE_LIB="$build/core/libJamTabaPluginCore.a"
 cmake --build "$build/vst" --config Release --target JamTabaRevival validator --parallel 3

@@ -42,3 +42,51 @@ For external distribution, review redistribution rights, notices, corresponding
 source and relinking obligations for all bundled dependencies, obtain the
 necessary signing identities and notarize the final package. This workflow
 does not grant those rights or provide Developer ID signing.
+
+## Readiness checks
+
+From the repository root, these checks do not compile or install anything.
+
+```sh
+python3 -B PROJECTS/mac/preflight.py
+python3 -B PROJECTS/mac/test_universal.py
+```
+
+The manual Mac job checks the host, Xcode and Rosetta, then prepares both
+prefixes before compiling. It checks QtCore, Cocoa and AVFoundation slices,
+pkg-config modules, FFmpeg ABI and matching direct dependency versions.
+Verified Homebrew downloads can be reused after a later compiler or validator
+failure. This cache contains downloads only, not installed software.
+
+## Private test handoff
+
+For a downloadable build, generate a fresh certificate on the operator's
+machine before dispatch. Keep the key and certificate until the ZIP has been
+recovered. Never commit or upload the private key.
+
+```sh
+umask 077
+mkdir -p "$HOME/JamTaba-Mac-test"
+cd "$HOME/JamTaba-Mac-test"
+# Use a fresh directory for each run to avoid overwriting an existing key.
+test ! -e recipient.key && openssl req -x509 -newkey rsa:3072 -nodes -days 7 \
+  -subj /CN=JamTabaMacTest -keyout recipient.key -out recipient.pem
+openssl x509 -in recipient.pem -outform DER | openssl base64 -A
+```
+
+Use that last line of output for test_certificate, platform macos and
+branch revival-build-64. Leave distribute off. Without a certificate, the
+manual workflow runs validation only and does not upload binaries.
+After success, use the run ID within the two-day artifact window. Use
+OpenSSL 3 for CMS decryption.
+
+```sh
+gh run download "$RUN_ID" -R jonjamcam/JamTaba -n "private-test-$RUN_ID" -D "$RUN_ID"
+openssl cms -decrypt -binary -inform DER -in "$RUN_ID/test.cms" \
+  -recip recipient.pem -inkey recipient.key -out "$RUN_ID/Universal.zip"
+shasum -a 256 "$RUN_ID/Universal.zip"
+unzip -tq "$RUN_ID/Universal.zip"
+```
+
+Compare the hash with the Mac job log. Send the verified ZIP privately to
+the tester, including TESTING.md and both sets of validator logs.

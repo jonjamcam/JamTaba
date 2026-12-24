@@ -143,16 +143,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: mac_cache
         if: runner.os == 'macOS'
         with:
           path: ~/Library/Caches/Homebrew/downloads
           key: mac-bottles-e2143822-v1
       - name: Build and verify Universal 2 app, AU and VST3
+        id: mac_build
         if: runner.os == 'macOS'
         run: bash PROJECTS/mac/build-universal.sh
         env:
           CERT: ${{ inputs.test_certificate }}
+      - name: Save verified Mac downloads even if a later build step failed
+        if: "!cancelled() && runner.os == 'macOS' && steps.mac_cache.outputs.cache-hit != 'true' && steps.mac_build.outputs.deps_ready == 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: ${{ steps.mac_cache.outputs.cache-primary-key }}
       - name: Build Linux desktop and scanner
         if: runner.os == 'Linux'
         run: bash PROJECTS/Standalone/build-unix.sh

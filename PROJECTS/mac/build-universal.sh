@@ -1,8 +1,24 @@
 #!/bin/bash
 # Run from the repository root on an Apple Silicon Mac.
 set -euo pipefail
+python3 -B PROJECTS/mac/preflight.py
+python3 -B PROJECTS/mac/test_universal.py
 [[ $(uname -m) == arm64 ]] || { echo "Expected Apple Silicon" >&2; exit 1; }
 arch -x86_64 /usr/bin/true || { echo "Rosetta is required for Intel build tools" >&2; exit 1; }
+xcodebuild -version
+xcrun --sdk macosx --show-sdk-version
+for tool in clang++ lipo otool install_name_tool codesign ditto; do
+    xcrun --find "$tool"
+done
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    test -x /usr/bin/auvaltool
+    if [[ -z "${CERT:-}" ]]; then
+        echo "::warning::Build checks only. Supply test_certificate for a downloadable test package."
+    fi
+fi
+if [[ -n "${CERT:-}" ]]; then
+    printf %s "$CERT" | /usr/bin/base64 -D | /usr/bin/openssl x509 -inform DER -noout -checkend 0
+fi
 export JT_WORK
 JT_WORK=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/jamtaba.XXXXXX")
 echo "Build directory: $JT_WORK"
@@ -41,13 +57,20 @@ test -x /opt/homebrew/bin/brew && test -x /usr/local/bin/brew || {
 git clone --recursive --depth 1 --shallow-submodules --branch v3.7.14_build_55 \
     https://github.com/steinbergmedia/vst3sdk.git "$JT_WORK/sdk"
 test "$(git -C "$JT_WORK/sdk" rev-parse HEAD)" = 43b4e366ff84afc9b4247776acbf5e234683b77f
-for cpu in arm64 x86_64; do
+# Verify both dependency sets before spending time compiling either architecture.
+run_slice() {
+    local cpu=$1 phase=$2 prefix
+    echo "Mac $cpu: $phase"
     prefix=/opt/homebrew
     if [[ "$cpu" == x86_64 ]]; then prefix=/usr/local; fi
     arch -"$cpu" /usr/bin/env -u HOMEBREW_PREFIX -u HOMEBREW_CELLAR -u HOMEBREW_REPOSITORY \
         PATH="$prefix/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Applications/CMake.app/Contents/bin" \
-        /bin/bash PROJECTS/mac/build-slice.sh "$cpu"
-done
+        /bin/bash PROJECTS/mac/build-slice.sh "$cpu" "$phase"
+}
+for cpu in arm64 x86_64; do run_slice "$cpu" prepare; done
+diff -u "$JT_WORK/arm64/required.txt" "$JT_WORK/x86_64/required.txt"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo 'deps_ready=true' >> "$GITHUB_OUTPUT"; fi
+for cpu in arm64 x86_64; do run_slice "$cpu" build; done
 package="$JT_WORK/Universal"
 python3 PROJECTS/mac/universal.py merge "$JT_WORK/arm64/products" "$JT_WORK/x86_64/products" "$package" | tee "$JT_WORK/minimum-os.txt"
 for cpu in arm64 x86_64; do
@@ -63,6 +86,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     killall -u "$USER" AudioComponentRegistrar || true
 fi
 for cpu in arm64 x86_64; do
+    echo "Validating $cpu"
     validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
     test -x "$validator"
     arch -"$cpu" "$validator" "$package/JamTabaRevival.vst3" | tee "$package/validator-$cpu.txt"
