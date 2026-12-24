@@ -1,6 +1,7 @@
 #pragma once
 #include <cstring>
 #include <QImage>
+#include <QPainter>
 #include <QVector>
 #include <QByteArray>
 extern "C" {
@@ -47,7 +48,17 @@ public:
     QByteArray encode(const QImage& image){
         if(!frame || !packet || image.isNull() || (!ctx && !initEncoder()))return {};
         if(av_frame_make_writable(frame)<0)return {};
-        const auto rgb=image.convertToFormat(QImage::Format_RGB888);
+        // Preserve the legacy 320x240 wire format without stretching the camera.
+        QImage rgb(ctx->width,ctx->height,QImage::Format_RGB888);
+        if(rgb.isNull())return {};
+        rgb.fill(Qt::black);
+        {
+            QPainter painter(&rgb);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            const auto size=image.size().scaled(rgb.size(),Qt::KeepAspectRatio);
+            painter.drawImage(QRect((rgb.width()-size.width())/2,(rgb.height()-size.height())/2,
+                                    size.width(),size.height()),image);
+        }
         const uint8_t* src[4]={rgb.constBits()};
         const int strides[4]={rgb.bytesPerLine()};
         scale=sws_getCachedContext(scale,rgb.width(),rgb.height(),AV_PIX_FMT_RGB24,
@@ -75,13 +86,19 @@ public:
             while(avcodec_receive_frame(ctx,frame)==0){
                 if(frame->width<1 || frame->height<1 || frame->width>640 || frame->height>480 ||
                    frames.size()>=1200 || frame->format!=AV_PIX_FMT_YUV420P)return false;
-                QImage image(160,120,QImage::Format_RGB888);
+                // Fit the displayed frame, including non-square H.264 pixels, within the thumbnail budget.
+                const auto sar=frame->sample_aspect_ratio;
+                double aspect=double(frame->width)/frame->height;
+                if(sar.num>0 && sar.den>0)aspect*=double(sar.num)/sar.den;
+                const int width=aspect>=4.0/3.0 ? 160 : qMax(1,qRound(120*aspect));
+                const int height=aspect>=4.0/3.0 ? qMax(1,qRound(160/aspect)) : 120;
+                QImage image(width,height,QImage::Format_RGB888);
                 if(image.isNull())return false;
                 uint8_t* dst[4]={image.bits()};
                 int lines[4]={image.bytesPerLine()};
                 scale=sws_getCachedContext(scale,frame->width,frame->height,AV_PIX_FMT_YUV420P,
-                    160,120,AV_PIX_FMT_RGB24,SWS_BILINEAR,nullptr,nullptr,nullptr);
-                if(!scale || sws_scale(scale,frame->data,frame->linesize,0,frame->height,dst,lines)!=120)return false;
+                    width,height,AV_PIX_FMT_RGB24,SWS_BILINEAR,nullptr,nullptr,nullptr);
+                if(!scale || sws_scale(scale,frame->data,frame->linesize,0,frame->height,dst,lines)!=height)return false;
                 frames.append(image);
                 av_frame_unref(frame);
             }

@@ -62,7 +62,7 @@ class VideoPanel final : public QObject {
             const auto index=(grid.now-p->playAt)*10/bus.rate;
             if(index>=0 && index<p->current.size())
                 p->display->setPixmap(QPixmap::fromImage(p->current.at(int(index))).scaled(
-                    p->display->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+                    p->display->contentsRect().size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
             else if(index>=p->current.size())p->current.clear();
         }
         if(!sharing || latest.isNull() || encoding || lastCapture==grid.now)return;
@@ -120,6 +120,8 @@ public:
         encoder.reset();
     }
     void attach(const QString& user,QLabel* display){
+        display->setScaledContents(false);
+        display->setStyleSheet("padding:0; margin:0; border:none; background:black; color:white;");
         display->setAlignment(Qt::AlignCenter);
         display->setText(tr("Waiting for video"));
         if(!players.contains(user)){
