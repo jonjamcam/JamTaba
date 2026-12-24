@@ -58,6 +58,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QMenu>
+#include <QButtonGroup>
 #include <QAction>
 #include <QSplitter>
 #include <QCryptographicHash>
@@ -1337,24 +1338,6 @@ public:
         traffic->setToolTip(tr("Encoded audio and video sent and received in kilobits per second"));
         top->setSpacing(4);
 
-        auto* grid=new QComboBox;
-        grid->addItems({tr("One row"),tr("2 columns"),tr("3 columns"),tr("4 columns")});
-        grid->setToolTip(tr("Arrange musician groups"));
-        grid->setCurrentIndex(qBound(0,prefs.value("grid",0).toInt(),3));
-        columns=grid->currentIndex()?grid->currentIndex()+1:0;
-        connect(grid,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int i){
-            columns=i>0?i+1:0; remember("grid",i); redraw();
-        });
-        top->addWidget(grid);
-        auto* widthButton=new QPushButton(tr("Narrow"));
-        widthButton->setCheckable(true);
-        narrow=prefs.value("narrow",false).toBool();
-        widthButton->setChecked(narrow);
-        widthButton->setToolTip(tr("Toggle wide or narrow channel strips"));
-        connect(widthButton,&QPushButton::toggled,this,[this](bool on){
-            narrow=on; remember("narrow",on); redraw();
-        });
-        top->addWidget(widthButton);
         auto* stats=new QTimer(this);
         QElapsedTimer elapsed; elapsed.start();
         connect(stats,&QTimer::timeout,this,[this,traffic,elapsed]() mutable {
@@ -1372,7 +1355,68 @@ public:
 
         top->addWidget(txLevel);
         top->addWidget(traffic);
-        licence = new QPushButton(tr("Server license"), this);
+        // Use the standalone room's resources and stylesheet selectors.
+        auto buttonGroup=[top]{
+            auto* row=new QHBoxLayout;
+            row->setSpacing(0);
+            top->addLayout(row);
+            return row;
+        };
+        auto addChoice=[this](QHBoxLayout* row,QButtonGroup* choices,int id,
+                              const char* name,const char* icon,const QString& tip){
+            auto* b=new QToolButton(this);
+            b->setObjectName(QString::fromLatin1(name));
+            b->setIcon(QIcon(QStringLiteral(":/images/")+QString::fromLatin1(icon)));
+            b->setToolTip(tip);
+            b->setAccessibleName(tip);
+            b->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::MinimumExpanding);
+            b->setCheckable(true);
+            choices->addButton(b,id);
+            row->addWidget(b);
+            return b;
+        };
+        auto* layouts=new QButtonGroup(this);
+        auto* arrangement=buttonGroup();
+        auto* horizontal=addChoice(arrangement,layouts,0,"buttonHorizontalLayout","horizontal_layout.png",tr("Set tracks layout to horizontal"));
+        auto* vertical=addChoice(arrangement,layouts,1,"buttonVerticalLayout","vertical_layout.png",tr("Set tracks layout to vertical"));
+        auto* grid=addChoice(arrangement,layouts,2,"buttonGridLayout","grid_layout.png",tr("Set tracks layout to grid"));
+        // Keep the existing grid setting (0 = one row, 1..3 = two to four columns).
+        const int savedGrid=qBound(0,prefs.value("grid",0).toInt(),3);
+        columns=prefs.value("verticalLayout",false).toBool()?1:(savedGrid?savedGrid+1:0);
+        (columns==0?horizontal:columns==1?vertical:grid)->setChecked(true);
+        auto arrange=[this,grid](int n){
+            if(n>=2)grid->setChecked(true);
+            columns=n;
+            remember("verticalLayout",n==1);
+            if(n!=1)remember("grid",n==0?0:n-1);
+            redraw();
+        };
+        connect(horizontal,&QToolButton::clicked,this,[arrange]{arrange(0);});
+        connect(vertical,&QToolButton::clicked,this,[arrange]{arrange(1);});
+        auto* choices=new QMenu(grid);
+        for(int n=2;n<=4;++n)
+            connect(choices->addAction(tr("%1 columns").arg(n)),&QAction::triggered,this,[arrange,n]{arrange(n);});
+        grid->setMenu(choices);
+        grid->setPopupMode(QToolButton::MenuButtonPopup);
+        connect(grid,&QToolButton::clicked,this,[this,arrange]{
+            arrange(qBound(1,prefs.value("grid",1).toInt(),3)+1);
+        });
+
+        auto* stripWidthButtons=new QButtonGroup(this);
+        auto* stripSizeRow=buttonGroup();
+        auto* wide=addChoice(stripSizeRow,stripWidthButtons,0,"wide","wide.png",tr("Wide tracks"));
+        auto* thin=addChoice(stripSizeRow,stripWidthButtons,1,"narrow","narrow.png",tr("Narrow tracks"));
+        narrow=prefs.value("narrow",false).toBool();
+        (narrow?thin:wide)->setChecked(true);
+        connect(thin,&QToolButton::toggled,this,[this](bool on){
+            narrow=on; remember("narrow",on); redraw();
+        });
+        licence = new QPushButton(this);
+        licence->setObjectName("licenceButton");
+        licence->setIcon(QIcon(":/images/licence.png"));
+        licence->setToolTip(tr("Read the server licence"));
+        licence->setAccessibleName(licence->toolTip());
+        licence->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::MinimumExpanding);
         if(receive){
             video=new VideoPanel(this,*receive);
             video->onFailure=[this]{
@@ -1395,6 +1439,14 @@ public:
             };
         }
         top->addWidget(licence);
+        auto* chords=new QPushButton(this);
+        chords->setObjectName("chordsButton");
+        chords->setIcon(QIcon(":/images/chords.png"));
+        chords->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::MinimumExpanding);
+        chords->setToolTip(tr("Chord progressions are unavailable in VST3"));
+        chords->setAccessibleName(chords->toolTip());
+        chords->setEnabled(false);
+        top->addWidget(chords);
         retry = new QPushButton(tr("Reconnect"), this);
         retry->setObjectName("roomRetry");
         top->addWidget(retry);
