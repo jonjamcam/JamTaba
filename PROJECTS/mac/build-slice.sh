@@ -16,7 +16,7 @@ export MACOSX_DEPLOYMENT_TARGET=12.0
 export JT_QT="$qt"
 export JT_PLUGINS
 JT_PLUGINS=$(qmake -query QT_INSTALL_PLUGINS)
-brew list --versions > "$build/versions.txt"
+brew list --formula --versions > "$build/versions.txt"
 lipo "$qt/lib/QtCore.framework/QtCore" -verify_arch "$cpu"
 qmake -v
 pkg-config --modversion libavformat miniupnpc

@@ -29,6 +29,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hoste
     sudo mkdir -p /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
     sudo chown "$(id -un)" /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
     cp -R "$JT_WORK/brew/." /opt/homebrew/
+    mkdir -p /opt/homebrew/Caskroom
     cp -R "$JT_WORK/brew/." /usr/local/Homebrew/
     ln -s ../Homebrew/bin/brew /usr/local/bin/brew
     export PATH=/opt/homebrew/bin:$PATH
