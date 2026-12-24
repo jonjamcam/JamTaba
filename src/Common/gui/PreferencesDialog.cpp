@@ -166,6 +166,7 @@ void PreferencesDialog::accept()
     if (quality.isValid() && !qFuzzyCompare(quality.toFloat(), settings->getEncodingQuality()))
         emitEncodingQualityChanged();
     emit looperWaveFilesBitDepthChanged(ui->comboBoxBitRate->currentData().toInt());
+    emit looperPostFaderChanged(ui->checkBoxLooperPostFader->isChecked());
     emit looperAudioEncodingFlagChanged(ui->radioButtonLooperOggEncoding->isChecked());
     emit looperFolderChanged(ui->lineEditLoopsFolder->text().trimmed());
     if (ui->groupBoxBuiltInMetronomes->isChecked()) {
@@ -270,6 +271,7 @@ void PreferencesDialog::populateLooperTab()
     QSignalBlocker radioButtonSignalBlocker(ui->radioButtonLooperOggEncoding);
     QSignalBlocker bitDepthCheckBoxBlocker(ui->comboBoxBitRate);
 
+    ui->checkBoxLooperPostFader->setChecked(settings->getLooperPostFader());
     ui->lineEditLoopsFolder->setText(settings->getLooperFolder());
     ui->radioButtonLooperOggEncoding->setChecked(settings->getLooperAudioEncodingFlag());
     ui->radioButtonWaveFile->setChecked(!ui->radioButtonLooperOggEncoding->isChecked());

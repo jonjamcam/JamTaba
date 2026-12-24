@@ -22,3 +22,19 @@ Use a recorded loop, then silence the live input and turn off room audio.
 - With only one stereo output pair presented to the application, verify the loop
   remains audible on it. Restore four outputs and check the saved second pair.
   In REAPER, disconnecting pins alone can leave both plugin buses available.
+
+## Recording after the input fader and pan
+
+Repeat in standalone and VST3 using a fresh profile and a stereo loop.
+
+1. Verify Preferences → Looper → Record after input fader and pan starts unchecked.
+   Toggle it and cancel. Reopen preferences and verify it stayed unchecked.
+2. Record a centered input with its fader down. Restore the fader and silence
+   the source. The pre-fader loop should still play.
+3. Enable the checkbox and accept. Record a new layer with the input panned
+   hard left, reducing its level halfway through. Restore center and unity.
+   Listen to the layer alone. The left pan and level change should remain.
+4. Overdub with the input panned right. Verify the old take remains on the
+   left and the overdub plays on the right. Check both output pairs.
+5. Restart, verify the checkbox stayed selected, then disable it and confirm
+   the existing recordings sound unchanged.

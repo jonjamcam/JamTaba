@@ -1,6 +1,7 @@
 #ifndef MAIN_CONTROLLER_H
 #define MAIN_CONTROLLER_H
 
+#include <atomic>
 #include <QScopedPointer>
 #include <QImage>
 
@@ -285,6 +286,11 @@ public:
                                  bool receiveChannel);
 
     // looper settings
+    bool getLooperPostFader() const { return looperPostFader.load(std::memory_order_relaxed); }
+    void storeLooperPostFader(bool enabled) {
+        settings.setLooperPostFader(enabled);
+        looperPostFader.store(enabled, std::memory_order_relaxed);
+    }
     void storeLooperPreferredLayerCount(quint8 layersCount);
     void storeLooperPreferredMode(quint8 looperMode);
     void storeLooperAudioEncodingFlag(bool encodeAudioWhenSaving);
@@ -360,6 +366,7 @@ protected:
     QScopedPointer<controller::NinjamController> ninjamController;
 
     Settings settings;
+    std::atomic<bool> looperPostFader{false};
 
     QMap<int, LocalInputNode *> inputTracks;
 

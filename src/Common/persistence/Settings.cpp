@@ -110,6 +110,7 @@ void LooperSettings::read(const QJsonObject &in)
     preferredLayersCount = qBound<int>(1, getValueFromJson(in, "preferresLayersCount", (quint8)4), MAX_LOOP_LAYERS); // 4 layers as default value
     preferredMode = getValueFromJson(in, "preferredMode", (quint8)0); // use the first mode as default value
     loopsFolder = getValueFromJson(in, "loopsFolder", QString());
+    postFader = getValueFromJson(in, "postFader", false);
     encodingAudioWhenSaving = getValueFromJson(in, "encodeAudio", false);
     waveFilesBitDepth = getValueFromJson(in, "bitDepth", quint8(16)); // 16 bit as default value
 
@@ -169,6 +170,7 @@ void LooperSettings::write(QJsonObject &out) const
     out["preferresLayersCount"] = preferredLayersCount;
     out["preferredMode"] = preferredMode;
     out["loopsFolder"] = loopsFolder;
+    out["postFader"] = postFader;
     out["encodeAudio"] = encodingAudioWhenSaving;
 
     if (!encodingAudioWhenSaving)

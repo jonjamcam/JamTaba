@@ -346,7 +346,12 @@ qint8 LocalInputNode::getTranspose() const
 
 void LocalInputNode::preFaderProcess(SamplesBuffer &out) // this function is called by the base class AudioNode when processing audio. It's the TemplateMethod design pattern idea.
 {
-    looper->addBuffer(out); // rec incoming samples before apply local track gain, pan and boost
+#ifdef JAMTABA_STANDALONE
+    // Read once so a preference change cannot skip or duplicate a block.
+    captureAfterFader = mainController->getLooperPostFader();
+    if (!captureAfterFader)
+#endif
+        looper->addBuffer(out);
 
     if (stereoInverted)
         out.invertStereo();
@@ -355,6 +360,10 @@ void LocalInputNode::preFaderProcess(SamplesBuffer &out) // this function is cal
 #ifdef JAMTABA_STANDALONE
 void LocalInputNode::mixMonitor(SamplesBuffer &destination)
 {
+    // Capture before either monitor route adds loop playback to the live input.
+    if (captureAfterFader)
+        looper->addBuffer(internalOutputBuffer);
+
     // Muted and non-solo tracks render to a discard buffer. Never send those to Aux.
     auto &mix = mainController->roomMix;
     if (&destination != &mix.main || !mix.hasAux || !separateLoop.load() || looper->isStopped()) {

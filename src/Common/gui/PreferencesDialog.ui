@@ -878,6 +878,16 @@
         <number>20</number>
        </property>
        <item>
+        <widget class="QCheckBox" name="checkBoxLooperPostFader">
+         <property name="text">
+          <string>Record after input fader and pan</string>
+         </property>
+         <property name="toolTip">
+          <string>Include input gain and pan in new recordings and overdubs. Existing loops keep their recorded levels and stereo position.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QGroupBox" name="groupBox">
          <property name="title">
           <string>Save loop layers as ...</string>

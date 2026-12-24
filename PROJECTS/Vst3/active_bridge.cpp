@@ -925,6 +925,7 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     // scratch until the monitor mix is rendered below. No audio-thread allocation.
     auto& first=activeSession->editor->fader;
     auto& other=activeSession->secondFader;
+    const bool postFader=activeSession->plugin->getController()->getLooperPostFader();
     const bool dual=activeSession->dualInput.load();
     const bool isolated=dual && (first.soloed.load() || other.soloed.load());
     for(int i=0;i<(dual?2:1);++i){
@@ -949,8 +950,9 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         }
         auto& loop=activeSession->loops[i];
         loop.source=route;
-        loop.render(bus,*out,n);
+        if (!postFader) loop.render(bus,*out,n);
         f.apply(*out,rate);
+        if (postFader) loop.render(bus,*out,n);
         if((isolated && !f.soloed.load()) || f.muted.load())loop.rendered=false;
         loop.sum(*out,true);
         if(isolated && !f.soloed.load())out->zero();
@@ -1082,6 +1084,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
         session.prefs.readRoot(browserState);
         auto* loopController=session.plugin->getController();
         const auto loopPrefs=browserState.value("vst3Looper").toObject();
+        loopController->storeLooperPostFader(loopPrefs.value("postFader").toBool(false));
         if(!loopPrefs.isEmpty()){
             loopController->storeLooperAudioEncodingFlag(loopPrefs.value("ogg").toBool());
             loopController->storeLooperBitDepth(loopPrefs.value("bits").toInt()==32?32:16);
@@ -1466,6 +1469,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         {"mute",form.checkBoxRememberMute},{"local",form.checkBoxRememberLocalChannels},
                         {"bottom",form.checkBoxRememberBottomSection},{"chat",form.checkBoxRememberChatSection}};
                     auto* folder=form.lineEditLoopsFolder;
+                    auto* postFaderBox=form.checkBoxLooperPostFader;
                     auto* ogg=form.radioButtonLooperOggEncoding;
                     auto* wav=form.radioButtonWaveFile;
                     auto* bits=form.comboBoxBitRate;
@@ -1481,6 +1485,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         for(auto it=choices.cbegin();it!=choices.cend();++it)
                             it.value()->setChecked(memory.value(it.key(),true).toBool());
                         folder->setText(loopController->getSettings().getLooperSavePath());
+                        postFaderBox->setChecked(loopController->getLooperPostFader());
                         ogg->setChecked(loopController->getLooperAudioEncodingFlag());
                         wav->setChecked(!ogg->isChecked());
                         bits->setEnabled(wav->isChecked());
@@ -1524,7 +1529,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     }
                     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
                     QObject::connect(form.okButton, &QPushButton::clicked, dialog,
-                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, loopController, sound, firstLevel] {
+                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, postFaderBox, loopController, sound, firstLevel] {
                         QVariantMap urls;
                         for (int i = 0; i < servers->count(); ++i) {
                             const auto text = servers->itemData(i, Qt::UserRole + 1).toString().trimmed();
@@ -1553,9 +1558,10 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                             return;
                         }
                         loopController->storeLooperFolder(path);
+                        loopController->storeLooperPostFader(postFaderBox->isChecked());
                         loopController->storeLooperAudioEncodingFlag(ogg->isChecked());
                         loopController->storeLooperBitDepth(bits->currentData().toInt());
-                        session.prefs.pendingLayout.insert("vst3Looper",QJsonObject{{"folder",path},{"ogg",ogg->isChecked()},{"bits",bits->currentData().toInt()}});
+                        session.prefs.pendingLayout.insert("vst3Looper",QJsonObject{{"postFader",postFaderBox->isChecked()},{"folder",path},{"ogg",ogg->isChecked()},{"bits",bits->currentData().toInt()}});
                         auto prefs=window->property("roomPrefs").toMap();
                         auto* room=window->findChild<QWidget*>("vst3RoomPage");
                         if(sound->currentIndex()!=sound->property("opened").toInt()){

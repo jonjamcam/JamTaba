@@ -227,6 +227,7 @@ public:
     quint8 preferredMode; // store the last used looper mode
     QString loopsFolder; // where looper audio files will be saved
     bool encodingAudioWhenSaving;
+    bool postFader = false;
     quint8 waveFilesBitDepth;
 
 private:
@@ -592,6 +593,8 @@ public:
     quint8 getLooperPreferredMode() const;
     quint8 getLooperPreferredLayersCount() const;
     QString getLooperSavePath() const;
+    bool getLooperPostFader() const { return looperSettings.postFader; }
+    void setLooperPostFader(bool enabled) { looperSettings.postFader = enabled; }
     bool getLooperAudioEncodingFlag() const;
     QString getLooperFolder() const;
     quint8 getLooperBitDepth() const;

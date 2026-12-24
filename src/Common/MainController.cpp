@@ -45,6 +45,7 @@ MainController::MainController(const Settings &settings) :
     audioMixer(44100),
     ninjamService(new Service()),
     settings(settings),
+    looperPostFader(settings.getLooperPostFader()),
     mainWindow(nullptr),
     mutex(QMutex::Recursive),
     videoEncoder(),
