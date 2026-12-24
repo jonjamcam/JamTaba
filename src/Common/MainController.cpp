@@ -702,6 +702,7 @@ void MainController::doAudioProcess(const audio::SamplesBuffer &in, audio::Sampl
 {
     auto incommingMidi = pullMidiMessagesFromDevices();
 #ifdef JAMTABA_STANDALONE
+    roomMix.hasAux = out.getChannels() >= 4;
     roomMix.prepare(out.getFrameLenght());
     audioMixer.roomMix = &roomMix;
     audioMixer.process(in, roomMix.main, sampleRate, incommingMidi);

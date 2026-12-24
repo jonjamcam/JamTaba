@@ -711,6 +711,7 @@ struct RoomLoop {
     audio::SamplesBuffer scratch{2,256};
     audio::SamplesBuffer monitor{2,65536};
     bool rendered=false;
+    std::atomic<bool> separateLoop{false};
     std::array<unsigned char,65536> replacesInput{};
     int source=0;
 
@@ -907,7 +908,7 @@ extern "C" void closeDiagnosticSession(void* p) {
     activeSession = nullptr;
     delete static_cast<DiagnosticSession*>(p);
 }
-extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* aux, audio::SamplesBuffer* in, audio::SamplesBuffer* out, audio::SamplesBuffer* cue, int rate, double bpm, double ppq, double barBeat, bool musical, bool playing, bool offline) {
+extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* aux, audio::SamplesBuffer* in, audio::SamplesBuffer* out, audio::SamplesBuffer* cue, bool hasCue, int rate, double bpm, double ppq, double barBeat, bool musical, bool playing, bool offline) {
     std::unique_lock<std::mutex> guard(sessionMutex, std::try_to_lock);
     if (!guard.owns_lock() || !activeSession || activeSession != owner || rate != activeSession->plugin->getSampleRate()) return false;
     auto& bus=activeSession->receive;
@@ -963,11 +964,17 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
 
 
     activeSession->plugin->getController()->process(*in, *out, rate);
-    activeSession->loops[0].sum(*out);
-    if(dual)activeSession->loops[1].sum(*out);
+    // Snapshot once per block. A route change must never double or drop a loop.
+    const bool auxLoop[] = {hasCue && activeSession->loops[0].separateLoop.load(),
+                            hasCue && activeSession->loops[1].separateLoop.load()};
+    for (int i=0; i<(dual ? 2 : 1); ++i)
+        if (!auxLoop[i]) activeSession->loops[i].sum(*out);
     if (out->getChannels() == 2)
         activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
                                    cue->getSamplesArray(0), cue->getSamplesArray(1));
+    // Receive writes the click into cue. Add loops afterwards, outside Master.
+    for (int i=0; i<(dual ? 2 : 1); ++i)
+        if (auxLoop[i]) activeSession->loops[i].sum(*cue);
     activeSession->editor->master.apply(*out, rate);
     activeSession->outputMeter.capture(*out);
     return true;
@@ -1159,6 +1166,20 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     prepare(engine,g);
                     editor->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),uint((g.now-g.first)*g.bpi/(g.last-g.first)));
                     editor->setLooper(engine);
+                    const auto key = QStringLiteral("vst3LooperAux%1").arg(i);
+                    QJsonObject saved;
+                    session.prefs.readRoot(saved);
+                    const bool aux = session.prefs.pendingLayout.value(key).toBool(saved.value(key).toBool());
+                    slot.separateLoop.store(aux);
+                    auto *output = editor->addOutputSelector();
+                    output->addItems({QObject::tr("Stereo 1/2"), QObject::tr("Stereo 3/4")});
+                    output->setCurrentIndex(aux ? 1 : 0);
+                    QObject::connect(output, QOverload<int>::of(&QComboBox::activated), editor,
+                        [&session, i, key, layoutTimer](int index) {
+                            session.loops[i].separateLoop.store(index == 1);
+                            session.prefs.pendingLayout.insert(key, index == 1);
+                            layoutTimer->start(350);
+                        });
                     editor->setTintColor(strip->palette().color(QPalette::WindowText));
                     auto save=[engine,layoutTimer,&session]{
                         session.prefs.pendingLayout.insert("loopMode",int(engine->getMode()));

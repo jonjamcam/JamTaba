@@ -3,6 +3,7 @@
 
 #include "AudioNode.h"
 #include "looper/Looper.h"
+#include <atomic>
 
 namespace midi {
     class MidiMessage;
@@ -99,6 +100,9 @@ public:
     void setRoutingMidiInput(bool routeMidiInput);
 
     void startNewLoopCycle(uint intervalLenght);
+#ifdef JAMTABA_STANDALONE
+    std::atomic<bool> separateLoop{false};
+#endif
     void stopLooper();
 
     audio::Looper *getLooper() const;
@@ -108,6 +112,9 @@ signals:
     void stereoInversionChanged(bool stereoInverted);
 
 protected:
+#ifdef JAMTABA_STANDALONE
+    void mixMonitor(SamplesBuffer &destination) override;
+#endif
     void preFaderProcess(audio::SamplesBuffer &out) override;
     void postFaderProcess(audio::SamplesBuffer &out) override;
 

@@ -44,6 +44,7 @@ protected:
 
     TextEditorModifier *createTextEditorModifier() override;
 
+    void configureLooperOutput(LooperWindow *, uint) override;
     NinjamRoomWindow *createNinjamWindow(const login::RoomInfo &, MainController *) override;
 
     LocalTrackGroupViewStandalone *createLocalTrackGroupView(int channelGroupIndex) override;

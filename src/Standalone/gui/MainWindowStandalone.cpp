@@ -6,6 +6,7 @@
 #include "PreferencesDialogStandalone.h"
 #include "gui/NinjamRoomWindow.h"
 #include "gui/LocalTrackView.h"
+#include "gui/LooperWindow.h"
 #include "gui/CrashReportDialog.h"
 #include "gui/PluginScanDialog.h"
 #include "log/Logging.h"
@@ -361,6 +362,31 @@ LocalInputTrackSettings MainWindowStandalone::getInputsSettings() const
     return settings;
 }
 
+void MainWindowStandalone::configureLooperOutput(LooperWindow *window, uint trackID)
+{
+    auto *output = window->addOutputSelector();
+    const auto key = QStringLiteral("looperAux/%1").arg(trackID);
+    auto sync = [this, output, key, trackID] {
+        auto *device = controller->getAudioDriver();
+        const int first = device->getFirstSelectedOutput() + 1;
+        const bool four = device->getOutputsCount() >= 4;
+        output->clear();
+        output->addItem(tr("%1/%2 (Master)").arg(first).arg(first + 1));
+        if (four) output->addItem(tr("%1/%2").arg(first + 2).arg(first + 3));
+        const bool aux = four && standalone::DirectorySettings().value(key, false).toBool();
+        output->setCurrentIndex(aux ? 1 : 0);
+        if (auto *track = controller->getInputTrack(trackID))
+            track->separateLoop.store(aux);
+    };
+    sync();
+    connect(this, &MainWindowStandalone::audioOutputsChanged, output, sync);
+    connect(output, QOverload<int>::of(&QComboBox::activated), output, [this, key, trackID](int index) {
+        if (auto *track = controller->getInputTrack(trackID))
+            track->separateLoop.store(index == 1);
+        standalone::DirectorySettings().setValue(key, index == 1);
+    });
+}
+
 NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo &roomInfo, MainController *mainController)
 {
     auto* room = new NinjamRoomWindow(this, roomInfo, mainController);
@@ -453,7 +479,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
         const QSignalBlocker block(click);
         click->clear();
         click->addItem(tr("%1/%2 (Master)").arg(first).arg(first + 1));
-        if (four) click->addItem(tr("%1/%2 (click only)").arg(first + 2).arg(first + 3));
+        if (four) click->addItem(tr("%1/%2 (Aux)").arg(first + 2).arg(first + 3));
         click->setCurrentIndex(four && standalone::DirectorySettings().value("clickAux", false).toBool() ? 1 : 0);
         mix->separateClick.store(click->currentIndex() == 1);
     };

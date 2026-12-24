@@ -154,6 +154,7 @@ protected:
 
     void centerDialog(QWidget *dialog);
 
+    virtual void configureLooperOutput(LooperWindow *, uint) {}
     virtual NinjamRoomWindow *createNinjamWindow(const login::RoomInfo &, controller::MainController *) = 0;
 
     bool eventFilter(QObject *target, QEvent *event) override;

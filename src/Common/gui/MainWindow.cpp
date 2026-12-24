@@ -1099,6 +1099,7 @@ void MainWindow::openLooperWindow(uint trackID)
         if (!looperWindow) {
             looperWindow = new LooperWindow(this, mainController);
             looperWindows.insert(trackID, looperWindow);
+            configureLooperOutput(looperWindow, trackID);
             looperWindow->setTintColor(getTintColor());
         }
 

@@ -1712,7 +1712,7 @@ public:
             clickOutput->setObjectName("metronomeOutput");
             clickOutput->setAccessibleName(tr("Metronome output"));
             clickOutput->addItems({tr("Stereo 1/2"),tr("Stereo 3/4")});
-            clickOutput->setToolTip(tr("1/2 follows Master. 3/4 sends the metronome alone, independent of Master and room mute. Enable outputs 3 and 4 in the host."));
+            clickOutput->setToolTip(tr("1/2 follows Master. 3/4 bypasses Master and room mute and can share the looper output. Enable outputs 3 and 4 in the host."));
             clickOutput->setCurrentIndex(prefs.value("clickOutput",0).toInt()==1?1:0);
             receive->separateClick=clickOutput->currentIndex()==1;
             connect(clickOutput,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int index){

@@ -352,6 +352,30 @@ void LocalInputNode::preFaderProcess(SamplesBuffer &out) // this function is cal
         out.invertStereo();
 }
 
+#ifdef JAMTABA_STANDALONE
+void LocalInputNode::mixMonitor(SamplesBuffer &destination)
+{
+    // Muted and non-solo tracks render to a discard buffer. Never send those to Aux.
+    auto &mix = mainController->roomMix;
+    if (&destination != &mix.main || !mix.hasAux || !separateLoop.load() || looper->isStopped()) {
+        AudioNode::mixMonitor(destination);
+        return;
+    }
+
+    // Recording and count-in already monitor the input through the looper.
+    const bool replaces = looper->isRecording() || looper->isWaitingToRecord();
+    mix.loopBlock.zero();
+    looper->mixToBuffer(mix.loopBlock);
+    mix.loops.add(mix.loopBlock);
+    if (replaces)
+        internalOutputBuffer.zero();
+    else
+        destination.add(internalOutputBuffer);
+    // getLastBuffer() must still contain the complete signal for the room send.
+    internalOutputBuffer.add(mix.loopBlock);
+}
+#endif
+
 void LocalInputNode::postFaderProcess(SamplesBuffer &out)
 {
     looper->mixToBuffer(out);

@@ -33,7 +33,7 @@ static std::atomic<int> observedRate{44100}, observedBlock{0}, observedCapacity{
 static std::atomic<unsigned> originalBlocks{0}, fallbackBlocks{0};
 extern "C" void closeDiagnosticSession(void*);
 extern "C" void noteSessionResume(void*);
-extern "C" bool processDiagnosticAudio(void*, const audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, int, double, double, double, bool, bool, bool);
+extern "C" bool processDiagnosticAudio(void*, const audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, bool, int, double, double, double, bool, bool, bool);
 extern "C" void* createQtEditorProbe(HostView, const wchar_t*);
 extern "C" void destroyQtEditorProbe(void*);
 extern "C" void* createOriginalWindowPreview(HostView, int, int);
@@ -245,7 +245,7 @@ public:
         addAudioInput(STR16("Stereo In"), SpeakerArr::kStereo);
         addAudioInput(STR16("Inputs 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
         addAudioOutput(STR16("Stereo Out"), SpeakerArr::kStereo);
-        addAudioOutput(STR16("Metronome 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioOutput(STR16("Metronome / Looper 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
         return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in, int32 ni, SpeakerArrangement* out, int32 no) override {
@@ -328,7 +328,16 @@ public:
         const double ppq=hasMusic?context->projectTimeMusic:0.;
         const double barBeat=hasMusic && (context->state & ProcessContext::kBarPositionValid) &&
             std::abs(ppq-context->barPositionMusic)<64.?ppq-context->barPositionMusic:0.;
-        if (!session || !processDiagnosticAudio(session, auxBuffer.get(), inputBuffer.get(), outputBuffer.get(), cueBuffer.get(), rate,
+        // Some hosts provide inactive output buffers aliased to the main pair.
+        const auto usableCueChannel = [&out](const float* channel) {
+            return channel && (out.numChannels < 1 || channel != out.channelBuffers32[0]) &&
+                   (out.numChannels < 2 || channel != out.channelBuffers32[1]);
+        };
+        auto** pair = data.numOutputs > 1 && data.outputs[1].numChannels >= 2
+            ? data.outputs[1].channelBuffers32 : nullptr;
+        const bool hasCue = pair && pair[0] != pair[1] &&
+            usableCueChannel(pair[0]) && usableCueChannel(pair[1]);
+        if (!session || !processDiagnosticAudio(session, auxBuffer.get(), inputBuffer.get(), outputBuffer.get(), cueBuffer.get(), hasCue, rate,
                                                 bpm,ppq,barBeat,hasMusic,running,data.processMode==kOffline)) {
             fallbackBlocks.fetch_add(1, std::memory_order_relaxed);
             applyLocalFader(originalBridge, inputBuffer.get(), rate);
@@ -347,8 +356,7 @@ public:
             cue.silenceFlags = 3;
             for (int32 c=0; cue.channelBuffers32 && c<cue.numChannels && c<2; ++c) {
                 auto* dst = cue.channelBuffers32[c];
-                if (!dst || (out.numChannels>0 && dst==out.channelBuffers32[0]) ||
-                    (out.numChannels>1 && dst==out.channelBuffers32[1])) continue;
+                if (!usableCueChannel(dst)) continue;
                 const auto* src = cueBuffer->getSamplesArray(c);
                 std::memcpy(dst, src, data.numSamples * sizeof(float));
                 for (int32 i=0; i<data.numSamples; ++i) {

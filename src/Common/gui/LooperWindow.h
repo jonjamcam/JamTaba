@@ -2,6 +2,7 @@
 #define LOOPERWINDOW_H
 
 #include <QDialog>
+#include <QComboBox>
 #include <QCheckBox>
 #include <QMap>
 #include <QLayout>
@@ -42,6 +43,7 @@ public:
     explicit LooperWindow(QWidget *parent, MainController *mainController);
     ~LooperWindow();
 
+    QComboBox *addOutputSelector();
     void setLooper(Looper *looper);
     void setRoomGrid(uint bpm, uint bpi, uint frames, uint beat);
     void detachCurrentLooper();

@@ -69,6 +69,7 @@ public:
 
 protected:
 
+    virtual void mixMonitor(SamplesBuffer &destination);
     inline virtual void preFaderProcess(audio::SamplesBuffer &out){ Q_UNUSED(out) } // called after process all input and plugins, and just before compute gain, pan and boost.
     inline virtual void postFaderProcess(audio::SamplesBuffer &out){ Q_UNUSED(out) } // called after compute gain, pan and boost.
 

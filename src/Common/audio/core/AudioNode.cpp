@@ -65,9 +65,13 @@ void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, in
 
     lastPeak.update(internalOutputBuffer.computePeak());
 
-    postFaderProcess(internalOutputBuffer);
+    mixMonitor(out);
+}
 
-    out.add(internalOutputBuffer);
+void AudioNode::mixMonitor(SamplesBuffer &destination)
+{
+    postFaderProcess(internalOutputBuffer);
+    destination.add(internalOutputBuffer);
 }
 
 void AudioNode::setRmsWindowSize(int samples)
