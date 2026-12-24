@@ -1762,11 +1762,24 @@ public:
             shape->setToolTip(tr("Interval display shape"));
             timing->addWidget(new QLabel(tr("Shape")),3,0);
             timing->addWidget(shape,3,1,1,2);
-            connect(shape,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this,interval](int i){
+            connect(shape,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this,interval,center,bottom](int i){
                 remember("shape",i);
                 if(i<0 || i>3) return;
                 interval->setPaintMode(static_cast<IntervalProgressDisplay::PaintShape>(i));
-                interval->setFixedSize(i==1 || i==2?146:116,i==2?32:116);
+                const bool line = i == IntervalProgressDisplay::LINEAR;
+                // In Line mode reserve only the side controls' preferred widths.
+                bottom->setStretch(0, line ? 0 : 1);
+                bottom->setStretch(2, line ? 0 : 1);
+                center->setAlignment(line ? Qt::AlignVCenter : Qt::AlignCenter);
+                if (line) {
+                    interval->setMinimumWidth(0);
+                    interval->setMaximumWidth(QWIDGETSIZE_MAX);
+                    interval->setFixedHeight(32);
+                    interval->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                } else {
+                    interval->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+                    interval->setFixedSize(i == IntervalProgressDisplay::ELLIPTICAL ? 146 : 116, 116);
+                }
                 interval->update();
             });
             shape->setCurrentIndex(qBound(0,prefs.value("shape",0).toInt(),3));
@@ -1784,7 +1797,7 @@ public:
             });
             timing->addWidget(new QLabel(tr("Accent")),2,0);
             timing->addWidget(accents,2,1,1,2);
-            center->addWidget(interval,0,Qt::AlignCenter);
+            center->addWidget(interval,1,Qt::AlignVCenter);
 #ifdef Q_OS_WIN
             auto* midiRow=new QHBoxLayout;
             auto* midiToggle=new QPushButton(tr("MIDI: Off"));
