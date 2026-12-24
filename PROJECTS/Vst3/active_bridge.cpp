@@ -2066,6 +2066,9 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
     trace32("cached public rooms", count);
     if (!count && !session.editor->rooms.isEmpty())
         preview->restorePreviewRooms(session.editor->rooms);
+    // Project restoration can block the host event loop well beyond the HTTP timeout.
+    if (auto* directory = session.plugin->getController()->getLoginService())
+        QTimer::singleShot(0, directory, [directory] { directory->startRoomDirectory(); });
     trace32("preview attached");
     return true;
 }

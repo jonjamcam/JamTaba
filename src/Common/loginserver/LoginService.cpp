@@ -107,11 +107,16 @@ LoginService::LoginService(QObject *parent) :
     refreshTimer(new QTimer(this))
 {
     connect(refreshTimer, &QTimer::timeout, this, [this] {
+        refreshTimer->start(directoryPeriod());
         if (!roomRequest)
             requestRooms(Directory::Ninbot);
     });
-    refreshTimer->start(directoryPeriod());
-    requestRooms(Directory::Ninbot);
+#ifdef JT_VST3_DEFER_DIRECTORY
+    // Wait for the editor to restore preferences and return to the UI event loop.
+    retryStartupNinbot = true;
+#else
+    startRoomDirectory();
+#endif
 
     auto* version = httpClient.get(QNetworkRequest(QUrl(VERSION_SERVER_URL)));
     connect(version, &QNetworkReply::finished, this, [this, version] {
@@ -130,10 +135,20 @@ QString LoginService::directoryStatus() const
     return lastRefreshFailed ? tr("Refresh failed. %1").arg(received) : received;
 }
 
+void LoginService::startRoomDirectory()
+{
+    if (directoryStarted) return;
+    directoryStarted = true;
+    if (roomRefreshPaused || roomRequest) return;
+    refreshTimer->start(directoryPeriod());
+    requestRooms(Directory::Ninbot);
+}
+
 void LoginService::setRoomRefreshPaused(bool paused)
 {
     if (roomRefreshPaused == paused) return;
     roomRefreshPaused = paused;
+    if (!directoryStarted) return;
     if (paused) {
         refreshTimer->stop();
         auto* previous = roomRequest;
@@ -147,6 +162,8 @@ void LoginService::setRoomRefreshPaused(bool paused)
 void LoginService::refreshRoomList()
 {
     if (roomRequest) return;
+    directoryStarted = true;
+    retryStartupNinbot = false;
     if (!roomRefreshPaused) refreshTimer->start(directoryPeriod());
     requestRooms(Directory::Ninbot, true);
 }
@@ -155,12 +172,13 @@ void LoginService::setCockosOnlyForSession(bool enabled)
 {
     if (enabled == skipNinbot) return;
     skipNinbot = enabled;
+    if (enabled) retryStartupNinbot = false;
     noticePending = false;
     retryAfterManual = !enabled && usingFallback;
     auto* previous = roomRequest;
     roomRequest = nullptr; // abort() can emit finished synchronously.
     if (previous) previous->abort();
-    if (roomRefreshPaused) return;
+    if (!directoryStarted || roomRefreshPaused) return;
     refreshTimer->start(directoryPeriod());
     requestRooms(Directory::Ninbot);
 }
@@ -201,6 +219,15 @@ void LoginService::requestRooms(Directory source, bool manual)
             reply->bytesAvailable() <= 1048576)
             rooms = parseRooms(source, reply->readAll());
 
+        // A stalled host can deliver the timeout before a pending network reply.
+        // Require a second failed request before announcing a startup outage.
+        if (source == Directory::Ninbot && retryStartupNinbot) {
+            retryStartupNinbot = false;
+            if (rooms.isEmpty()) {
+                refreshTimer->start(3000);
+                return;
+            }
+        }
         if (rooms.isEmpty() && source != Directory::CockosHtml) {
             requestRooms(source == Directory::Ninbot ? Directory::CockosText : Directory::CockosHtml, manual);
             return;

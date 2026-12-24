@@ -13,6 +13,7 @@ SOURCES += $$SOURCE_PATH/Plugins/MainControllerPlugin.cpp
 SOURCES += $$SOURCE_PATH/Plugins/NinjamControllerPlugin.cpp
 SOURCES += $$SOURCE_PATH/Plugins/ConfiguratorPlugin.cpp
 !jt_au {
+    DEFINES += JT_VST3_DEFER_DIRECTORY
     SOURCES += active_bridge.cpp host_configuration.cpp
     macx:OBJECTIVE_SOURCES += mac_view.mm
 }

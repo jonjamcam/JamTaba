@@ -201,6 +201,7 @@ public:
     }
     bool cockosOnlyForSession() const { return skipNinbot; }
     void setCockosOnlyForSession(bool enabled);
+    void startRoomDirectory();
     void refreshRoomList();
     void setRoomRefreshPaused(bool paused);
     QString directoryStatus() const;
@@ -229,6 +230,8 @@ private:
     int directoryPeriod() const { return usingFallback && !skipNinbot ? COCKOS_REFRESH_PERIOD : REFRESH_PERIOD; }
     QTimer *refreshTimer;
     bool roomRefreshPaused = false;
+    bool directoryStarted = false;
+    bool retryStartupNinbot = false;
 
     enum class Directory { Ninbot, CockosText, CockosHtml };
     void requestRooms(Directory source, bool manual = false);
