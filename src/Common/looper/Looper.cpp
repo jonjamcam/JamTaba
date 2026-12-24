@@ -112,7 +112,8 @@ float Looper::getLayerPan(quint8 layer) const
 AudioPeak Looper::getLastPeak() const
 {
     auto hostLock = guardHost();
-    return lastPeak;
+    return AudioPeak(masterPeaks[0].exchange(0.f), masterPeaks[1].exchange(0.f),
+                     masterRms[0].load(), masterRms[1].load());
 }
 
 bool Looper::isFull() const
@@ -149,7 +150,8 @@ void Looper::resetLayersContent()
     resetRequested = true;
     setChanged(false);
 
-    lastPeak.zero();
+    for (auto &peak : masterPeaks) peak.store(0.f);
+    for (auto &rms : masterRms) rms.store(0.f);
 }
 
 Looper::~Looper()
@@ -533,18 +535,25 @@ void Looper::mixToBuffer(SamplesBuffer &samples)
         return;
 
     uint samplesToProcess = qMin(samples.getFrameLenght(), intervalLenght - intervalPosition);
-    AudioPeak peakBeforeMix = samples.computePeak();
-    state->mixTo(samples, samplesToProcess);
-
-    AudioPeak peakAfterMix = samples.computePeak();
+    loopMix.setFrameLenght(samples.getFrameLenght());
+    loopMix.zero();
+    const bool replacesInput = isWaitingToRecord() || isRecording();
+    state->mixTo(loopMix, samplesToProcess);
+    const auto peak = loopMix.computePeak();
+    for (int c = 0; c < 2; ++c) {
+        const float value = c ? peak.getRightPeak() : peak.getLeftPeak();
+        float previous = masterPeaks[c].load();
+        while (value > previous && !masterPeaks[c].compare_exchange_weak(previous, value)) {}
+        masterRms[c].store(c ? peak.getRightRMS() : peak.getLeftRMS());
+    }
+    if (replacesInput) samples.zero();
+    samples.add(loopMix);
 
     // always update intervalPosition to keep the execution in sync when 'play' is pressed
     if (intervalLenght)
         intervalPosition = (intervalPosition + samplesToProcess) % intervalLenght;
 
     processChangeRequests();
-
-    lastPeak = peakAfterMix - peakBeforeMix; // minus operator is overloaded in AudioPeak class
 }
 
 void Looper::processChangeRequests()

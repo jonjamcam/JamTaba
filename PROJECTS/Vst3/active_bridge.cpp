@@ -954,9 +954,10 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         f.apply(*out,rate);
         if (postFader) loop.render(bus,*out,n);
         if((isolated && !f.soloed.load()) || f.muted.load())loop.rendered=false;
-        loop.sum(*out,true);
         if(isolated && !f.soloed.load())out->zero();
         (i?activeSession->secondMeter:activeSession->meter).capture(*out);
+        // The room send includes playback, but the local input meter must not.
+        loop.sum(*out,true);
         bus.capture(left,right,n,i);
     }
     out->zero();

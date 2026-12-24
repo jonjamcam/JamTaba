@@ -390,8 +390,8 @@ void MainController::enqueueVideoDataToUpload(const QByteArray &encodedData, boo
     if (!server || !mainWindow || !mainWindow->cameraIsActivated())
         return;
 
-    const int videoChannelIndex = mainWindow->getChannelGroupsCount();
-    if (videoChannelIndex < 1 || videoChannelIndex >= server->getMaxChannels())
+    constexpr int videoChannelIndex = 1;
+    if (mainWindow->getChannelGroupsCount() != 1 || server->getMaxChannels() < 2)
         return;
 
     if (isFirstPart) {

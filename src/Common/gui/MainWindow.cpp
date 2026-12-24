@@ -248,7 +248,8 @@ void MainWindow::setCameraComboVisibility(bool show)
         cameraCombo->clear();
     }
 
-    cameraCombo->setVisible(show && cameraCombo->count() > 1);
+    cameraCombo->setVisible(show && cameraCombo->count() > 0);
+    if (videoChannelLabel) videoChannelLabel->setVisible(show && !ui.localControlsCollapseButton->isChecked());
 
     if (ui.localControlsCollapseButton->isChecked()) {
         cameraCombo->setVisible(false);
@@ -347,6 +348,7 @@ void MainWindow::releaseCameraPreview()
 {
     QSignalBlocker quiet(cameraView);
     cameraView->activate(false);
+    if (previewOnly) emit hostCameraChanged(false);
     previewOnly = false;
     if (camera) {
         camera->unload();
@@ -390,7 +392,6 @@ void MainWindow::changeCameraStatus(bool activated)
 {
     const bool hostPreview = mainController->property("vst3ExternalMaster").toBool();
     if (!activated) {
-        if (sharePreview) sharePreview->hide();
 #ifdef JAMTABA_STANDALONE
         cameraPreference::remember(QStringLiteral("Standalone"), QString());
 #endif
@@ -405,11 +406,10 @@ void MainWindow::changeCameraStatus(bool activated)
         return;
     }
 
-    if (hostPreview)
-        previewOnly = true;
+    previewOnly = hostPreview;
     auto service = hostPreview ? nullptr : mainController->getNinjamService();
     auto server = service ? service->getCurrentServer() : nullptr;
-    if (server && server->getMaxChannels() <= localGroupChannels.size()) {
+    if (server && server->getMaxChannels() < 2) {
         cameraView->activate(false);
         showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
         return;
@@ -423,6 +423,8 @@ void MainWindow::changeCameraStatus(bool activated)
             if (mainController && (previewOnly || !mainController->isPlayingInNinjamRoom())) {
                 if (cameraView)
                     cameraView->setCurrentFrame(frame);
+                if (previewOnly && cameraView && cameraView->isActivated())
+                    emit hostCameraFrame(frame);
             }
 
         });
@@ -435,14 +437,33 @@ void MainWindow::changeCameraStatus(bool activated)
             releaseCameraPreview();
         else
             cameraView->activate(false);
-    } else if (!hostPreview)
-        updateChannelsNames();
+    } else if (hostPreview) {
+        auto *state = ui.localTracksWidget->findChild<QAction*>("secondInputState");
+        if (state && state->isChecked()) {
+            state->setChecked(false);
+            auto prefs = property("roomPrefs").toMap();
+            prefs["dualSend"] = false;
+            setProperty("roomPrefs", prefs);
+            if (saveRoomPrefs) saveRoomPrefs(prefs);
+        }
+        emit hostCameraChanged(true);
+    } else {
+        // Older clients decode video exclusively on the second wire channel.
+        if (localGroupChannels.size() > 1) {
+            while (localGroupChannels.size() > 1)
+                removeChannelsGroup(localGroupChannels.size() - 1);
+        } else if (server) {
+            updateChannelsNames();
+        }
+    }
 }
 
 void MainWindow::selectNewCamera(int cameraIndex)
 {
     QString cameraDeviceName = cameraCombo->itemData(cameraIndex).toString();
     initializeCamera(cameraDeviceName);
+    if (!camera || camera->state() != QCamera::ActiveState)
+        cameraView->activate(false);
 }
 
 void MainWindow::initializeCameraWidget()
@@ -467,28 +488,20 @@ void MainWindow::initializeCameraWidget()
             cameraCombo->setObjectName(QStringLiteral("cameraCombo"));
             connect(cameraCombo, SIGNAL(activated(int)), this, SLOT(selectNewCamera(int)));
             cameraCombo->setVisible(false);
-            cameraCombo->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Maximum);
-
+            cameraCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+            cameraCombo->setAccessibleName(tr("Camera"));
+            cameraView->setToolTip(tr("Camera on shares video in the room and replaces audio channel 2."));
+            videoChannelLabel = new QWidget(this);
+            auto *videoTitle = new QHBoxLayout(videoChannelLabel);
+            videoTitle->setContentsMargins(0,0,0,0);
+            auto *videoIcon = new QLabel(videoChannelLabel);
+            videoIcon->setPixmap(IconFactory::getInstrumentIcons().value(int(InstrumentIndex::Video)).pixmap(20,20));
+            videoTitle->addWidget(videoIcon);
+            videoTitle->addWidget(new QLabel(tr("2 - Video"), videoChannelLabel));
+            videoChannelLabel->hide();
+            cameraLayout->addWidget(videoChannelLabel, 0, Qt::AlignCenter);
             cameraLayout->addWidget(cameraView, 1, Qt::AlignHCenter);
             cameraLayout->addWidget(cameraCombo);
-#ifdef JAMTABA_STANDALONE
-            sharePreview = new QPushButton(tr("Share camera"), this);
-            sharePreview->hide();
-            cameraLayout->addWidget(sharePreview);
-            connect(sharePreview, &QPushButton::clicked, this, [this] {
-                if (!previewOnly || !camera || !cameraView->isActivated()) return;
-                auto service = mainController->getNinjamService();
-                auto server = service ? service->getCurrentServer() : nullptr;
-                if (!server || server->getMaxChannels() <= localGroupChannels.size()) {
-                    showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
-                    return;
-                }
-                previewOnly = false;
-                sharePreview->hide();
-                updateChannelsNames();
-            });
-#endif
-
             auto leftPanelLayout = static_cast<QVBoxLayout *>(ui.leftPanel->layout());
             leftPanelLayout->addLayout(cameraLayout);
             leftPanelLayout->setAlignment(cameraLayout, Qt::AlignCenter);
@@ -758,7 +771,6 @@ void MainWindow::initialize()
         for (const auto &info : QCameraInfo::availableCameras()) {
             if (info.deviceName() != savedCamera) continue;
             preferredCameraName = savedCamera;
-            previewOnly = true;
             cameraView->activate(true);
             break;
         }
@@ -800,7 +812,8 @@ void MainWindow::showPeakMetersOnlyInLocalControls(bool showPeakMetersOnly)
     ui.localControlsCollapseButton->setChecked(showPeakMetersOnly);
 
     if (cameraView) {
-        cameraCombo->setVisible(cameraView->isVisible() && cameraCombo->count() > 1);
+        videoChannelLabel->setVisible(!showPeakMetersOnly && cameraView->isActivated());
+        cameraCombo->setVisible(cameraView->isActivated() && cameraCombo->count() > 0);
         
         if (showPeakMetersOnly) {
             cameraCombo->setVisible(false);
@@ -965,15 +978,7 @@ void MainWindow::highlightChannelGroup(int index) const
 void MainWindow::addChannelsGroup(int instrumentIndex)
 {
     int channelIndex = localGroupChannels.size();
-    if (cameraIsActivated()) {
-        auto service = mainController->getNinjamService();
-        auto server = service ? service->getCurrentServer() : nullptr;
-        if (server && server->getMaxChannels() < channelIndex + 2) {
-            showMessageBox(tr("Audio"), tr("Stop video first. This server has no free channel."), QMessageBox::Warning);
-            return;
-        }
-        mainController->finishVideoUpload();
-    }
+    if (cameraIsActivated()) return;
     addLocalChannel(channelIndex, instrumentIndex, true);
 
     if (mainController->isPlayingInNinjamRoom()) {
@@ -1142,7 +1147,7 @@ void MainWindow::initializeLocalInputChannels(const LocalInputTrackSettings &inp
     for (const auto &channel : inputsSettings.channels) {
 
         // just a temporary workaround to https://github.com/elieserdejesus/JamTaba/issues/1104
-        if(channelIndex > 0 && channel.instrumentIndex == static_cast<int>(InstrumentIndex::Video))
+        if(channelIndex > 0 && (cameraIsActivated() || channel.instrumentIndex == static_cast<int>(InstrumentIndex::Video)))
             continue; // skip this channel, it's a video channel used in the last session
 
         qCDebug(jtGUI) << "\tCreating channel "<< channelIndex;
@@ -1411,16 +1416,8 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
         static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
     page->setProperty("vst3Remember",property("vst3Remember"));
-    page->setCameraHandoff([this](bool inPanel) {
-        setProperty("vst3VideoPanelOpen", inPanel);
-        if (inPanel)
-            setVstCameraPreviewEnabled(false);
-        else
-            QTimer::singleShot(0, this, [this] {
-                if (isVisible() && !property("vst3VideoPanelOpen").toBool())
-                    setVstCameraPreviewEnabled(true);
-            });
-    });
+    connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
+    connect(this, &MainWindow::hostCameraFrame, page, &vst3room::RoomPage::submitCameraFrame);
     page->savePrefs=[this](const QVariantMap& prefs){
         setProperty("roomPrefs",prefs);
         if(saveRoomPrefs) saveRoomPrefs(prefs);
@@ -1432,6 +1429,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
         auto* state=ui.localTracksWidget->findChild<QAction*>("secondInputState");
         if(state)page->reflectDual=[state](bool on){state->setChecked(on);};
     }
+    page->setCameraEnabled(cameraView && cameraView->isActivated());
     if (auto* directory = mainController->getLoginService()) {
         const QPointer<LoginService> source(directory);
         page->directoryPause = [source](bool paused) { if (source) source->setRoomRefreshPaused(paused); };
@@ -1850,7 +1848,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             toggle->setText(state->isChecked()?tr("Remove channel 2"):tr("Add channel"));
             auto* page=roomPage();
             // Preview setup disables all actions after constructing both strip menus.
-            toggle->setEnabled(!page || (page->toggleInput && page->toggleInput->isEnabled()));
+            toggle->setEnabled(!(cameraView && cameraView->isActivated()) && (!page || (page->toggleInput && page->toggleInput->isEnabled())));
             edit->setEnabled(!page || page->editInputs);
         });
         connect(toggle,&QAction::triggered,this,[roomPage,state,lobbySave]{
@@ -1876,6 +1874,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             auto* grid=new QGridLayout(dialog);
             auto* dual=new QCheckBox(tr("Use channel 2"));
             dual->setChecked(state->isChecked());
+            dual->setEnabled(!(cameraView && cameraView->isActivated()));
             grid->addWidget(dual,0,0,1,6);
             int col=0;
             for(const auto& title:{tr("Channel"),tr("Name"),tr("Input"),tr("Volume"),tr("Pan"),tr("Mute")})
@@ -1925,7 +1924,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             connect(dialog,&QDialog::accepted,this,[this,roomPage,rows,state,dual]{
                 if(roomPage())return;
                 auto settings=property("roomPrefs").toMap();
-                settings["dualSend"]=dual->isChecked();
+                settings["dualSend"]=dual->isChecked() && !(cameraView && cameraView->isActivated());
                 for(int i=0;i<rows.size();++i){
                     const auto& r=rows.at(i);
                     const auto prefix=QStringLiteral("local%1_").arg(i);
@@ -1938,7 +1937,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
                     settings[prefix+"pan"]=r.pan->value();
                     settings[prefix+"mute"]=r.mute->isChecked();
                 }
-                state->setChecked(dual->isChecked());
+                state->setChecked(settings.value("dualSend").toBool());
                 setProperty("roomPrefs",settings);
                 if(saveRoomPrefs)saveRoomPrefs(settings);
             });
@@ -1955,8 +1954,9 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         buttonCollapseLocalChannels->setChecked(!compact);
         ui.userNamePanel->setVisible(!compact);
         ui.labelYourControls->setVisible(!compact);
+        if (videoChannelLabel) videoChannelLabel->setVisible(!compact && cameraView->isActivated());
         if (cameraCombo)
-            cameraCombo->setVisible(!compact && cameraView->isActivated() && cameraCombo->count() > 1);
+            cameraCombo->setVisible(!compact && cameraView->isActivated() && cameraCombo->count() > 0);
         extra->setVisible(state->isChecked());
         for (auto* group : {previewGroup, extra}) {
             group->setPeakMeterMode(compact);
@@ -2395,7 +2395,7 @@ QList<ninjam::client::ChannelMetadata> MainWindow::getChannelsMetadata() const
     // Authentication supplies the server limit. Advertise video only after that.
     auto service = mainController->getNinjamService();
     auto server = service ? service->getCurrentServer() : nullptr;
-    if (cameraIsActivated() && server && server->getMaxChannels() > channelsMetadata.size()) {
+    if (cameraIsActivated() && server && channelsMetadata.size() == 1 && server->getMaxChannels() >= 2) {
         ninjam::client::ChannelMetadata video{};
         video.name = QStringLiteral("Video");
         channelsMetadata.append(video);
@@ -2451,10 +2451,9 @@ void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
     qCDebug(jtGUI) << "hidding busy dialog...";
     hideBusyDialog();
 
-    if (previewOnly && sharePreview) sharePreview->show();
     if (cameraIsActivated()) {
         auto service = mainController->getNinjamService();
-        if (service && service->getCurrentServer() && roomInfo.getMaxChannels() > localGroupChannels.size())
+        if (service && service->getCurrentServer() && service->getCurrentServer()->getMaxChannels() >= 2 && localGroupChannels.size() == 1)
             service->sendNewChannelsListToServer(getChannelsMetadata());
         else {
             cameraView->activate(false);
@@ -3163,7 +3162,6 @@ void MainWindow::prepareTransmission()
 
 void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMessage)
 {
-    if (sharePreview) sharePreview->hide();
     hideBusyDialog();
 
     // unlock the user name field

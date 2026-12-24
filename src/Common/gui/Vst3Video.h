@@ -20,16 +20,12 @@ namespace vst3room {
 class VideoPanel final : public QDialog {
     Receive& bus;
     QThreadPool workers;
-    QComboBox *devices=new QComboBox, *players=new QComboBox;
-    QLabel *preview=new QLabel, *remote=new QLabel, *notice=new QLabel;
-    QPushButton *share=new QPushButton(tr("Share camera"));
-    CameraFrameGrabber *surface=nullptr;
-    QCamera *camera=nullptr;
-    QPushButton *off=new QPushButton(tr("Turn camera off"));
+    QComboBox *players=new QComboBox;
+    QLabel *remote=new QLabel;
     QTimer tick;
     QImage latest;
     std::shared_ptr<VideoCodec> encoder;
-    bool encoding=false, decoding=false, receivedFrame=false;
+    bool encoding=false, decoding=false;
     unsigned generation=0,txToken=0,rxToken=0;
     qint64 first=-1,playAt=-1,nextAt=-1,lastCapture=-1;
     unsigned gridGeneration=0;
@@ -41,73 +37,7 @@ class VideoPanel final : public QDialog {
         playAt=nextAt=-1;
         remote->setText(tr("Waiting for video"));
     }
-    void stopCamera(){
-        ++txToken;
-        if(camera){
-            camera->disconnect(this);
-            camera->stop();
-            camera->setViewfinder(static_cast<QAbstractVideoSurface*>(nullptr));
-            delete camera; camera=nullptr;
-            delete surface; surface=nullptr;
-        }
-        latest=QImage(); encoder.reset(); first=lastCapture=-1;
-        preview->setText(tr("Camera off"));
-        off->hide();
-        devices->setEnabled(true);
-        share->setText(tr("Share camera"));
-        if(sharing){
-            sharing=false;
-            if(onSharing)onSharing(false);
-        }
-    }
-    void turnOff(){
-        cameraPreference::remember(QStringLiteral("VST3"),QString());
-        stopCamera();
-        notice->clear();
-    }
-    void startCamera(bool transmit){
-        if(devices->currentIndex()<0 || (transmit && (!onSharing || !onSharing(true)))){
-            notice->setText(tr("Select a camera. Video needs a free channel after audio (three channels for two sends)."));
-            return;
-        }
-        sharing=transmit;
-        share->setText(sharing?tr("Stop sharing"):tr("Share camera"));
-        if(camera){
-            off->hide();
-            notice->setText(tr("Starting video transmission…"));
-            return;
-        }
-        const auto token=++txToken;
-        camera=new QCamera(devices->currentData().toByteArray(),this);
-        surface=new CameraFrameGrabber(this);
-        connect(surface,&CameraFrameGrabber::frameAvailable,this,[this,token](const QImage& image){
-            if(token!=txToken)return;
-            latest=image;
-            if(!receivedFrame && !image.isNull()){
-                receivedFrame=true;
-                cameraPreference::remember(QStringLiteral("VST3"),devices->currentData().toString());
-            }
-        });
-        connect(camera,QOverload<QCamera::Error>::of(&QCamera::error),this,[this,token](QCamera::Error){
-            if(token!=txToken)return;
-            notice->setText(camera->errorString());
-            stopCamera();
-        },Qt::QueuedConnection);
-        devices->setEnabled(false);
-        receivedFrame=false;
-        off->setVisible(!sharing);
-        notice->setText(sharing?tr("Starting camera…"):tr("Local preview only. Press Share camera to transmit."));
-        camera->setViewfinder(surface);
-        camera->start();
-        QTimer::singleShot(6000,this,[this,token]{
-            if(token==txToken && !receivedFrame){
-                stopCamera();notice->setText(tr("No camera frames. Check camera permissions and device availability."));
-            }
-        });
-    }
     void refresh(){
-        if(camera && !sharing && !latest.isNull())
-            preview->setPixmap(QPixmap::fromImage(latest.scaled(160,120,Qt::KeepAspectRatio)));
         Receive::LoopGrid grid;
         if(!bus.loopGrid(grid))return;
         if(grid.generation!=gridGeneration){
@@ -130,7 +60,6 @@ class VideoPanel final : public QDialog {
         lastCapture=grid.now;
         const auto image=latest;
         latest=QImage();
-        preview->setPixmap(QPixmap::fromImage(image.scaled(160,120,Qt::KeepAspectRatio)));
         const bool begin=grid.first!=first;
         if(begin){
             encoder=std::make_shared<VideoCodec>();
@@ -145,70 +74,46 @@ class VideoPanel final : public QDialog {
             if(token!=txToken || stream!=generation || !sharing)return;
             const auto bytes=watcher->result();
             if(bytes.isEmpty() || !sendFrame || !sendFrame(bytes,begin)){
-                stopCamera();notice->setText(tr("Video stopped. Check the encoder and connection."));return;
+                setSharing(false);
+                if(onFailure)onFailure();
             }
-            notice->setText(tr("Sharing video with this room"));
         });
         watcher->setFuture(QtConcurrent::run(&workers,[codec,image]{return codec->encode(image);}));
     }
-protected:
-    void hideEvent(QHideEvent* event) override {
-        if(tick.isActive() || camera)shutdown();
-        QDialog::hideEvent(event);
-    }
 public:
     bool sharing=false;
-    std::function<void(bool)> cameraHandoff;
-    std::function<bool(bool)> onSharing;
+    std::function<void()> onFailure;
     std::function<bool(const QByteArray&,bool)> sendFrame;
     VideoPanel(QWidget* owner,Receive& source):QDialog(owner),bus(source){
         workers.setMaxThreadCount(2);
         setObjectName("roomSettingsDialog");
-        setWindowTitle(tr("Room video"));
+        setWindowTitle(tr("Received video"));
         auto* box=new QVBoxLayout(this);
         remote->setFixedSize(320,240);
-        preview->setFixedSize(160,120);
-        for(auto* label:{remote,preview,notice}){
-            label->setAlignment(Qt::AlignCenter);
-            label->setTextFormat(Qt::PlainText);
-        }
-        notice->setWordWrap(true);
-        box->addWidget(players); box->addWidget(remote,0,Qt::AlignCenter);
-        box->addWidget(preview,0,Qt::AlignCenter);
-        box->addWidget(devices); box->addWidget(share); box->addWidget(off); off->hide(); box->addWidget(notice);
+        remote->setAlignment(Qt::AlignCenter);
+        remote->setTextFormat(Qt::PlainText);
+        box->addWidget(players);
+        box->addWidget(remote,0,Qt::AlignCenter);
         connect(players,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{clearRemote();});
-        connect(share,&QPushButton::clicked,this,[this]{
-            if(sharing)turnOff();else startCamera(true);
-        });
-        connect(off,&QPushButton::clicked,this,&VideoPanel::turnOff);
         connect(&tick,&QTimer::timeout,this,[this]{refresh();});
         tick.setTimerType(Qt::PreciseTimer);
     }
-    ~VideoPanel() override {cameraHandoff={};onSharing={};shutdown();workers.waitForDone();}
-    void openPanel(){
-        if(!isVisible()){
-            if(cameraHandoff)cameraHandoff(true);
-            clearRemote(); gridGeneration=bus.generation(); devices->clear();
-            for(const auto& info:QCameraInfo::availableCameras())
-                devices->addItem(info.description(),info.deviceName().toUtf8());
-            preview->setText(tr("Camera off"));
-            share->setEnabled(devices->count()>0);
-            notice->setText(devices->count()?tr("Sharing is off. Close this window to stop video."):tr("No camera detected. Receiving only."));
-            const auto saved=cameraPreference::device(QStringLiteral("VST3"));
-            const int index=devices->findData(saved.toUtf8());
-            if(!saved.isEmpty() && index>=0){
-                devices->setCurrentIndex(index);
-                startCamera(false);
-            }
-            tick.start(100);
-        }
-        show();raise();activateWindow();
+    ~VideoPanel() override {shutdown();workers.waitForDone();}
+    void submitFrame(const QImage& frame){
+        if(sharing)latest=frame;
+    }
+    void setSharing(bool on){
+        if(sharing==on)return;
+        ++txToken;
+        sharing=on;
+        latest=QImage();
+        lastCapture=-1;
+        restartInterval();
     }
     void shutdown(){
-        const bool hadPanel=tick.isActive();
-        tick.stop();stopCamera();clearRemote();players->clear();
-        if(hadPanel && cameraHandoff)cameraHandoff(false);
+        tick.stop();setSharing(false);clearRemote();players->clear();
     }
+    void start(){tick.start(100);}
     void restartInterval(){
         ++generation;
         first=-1;

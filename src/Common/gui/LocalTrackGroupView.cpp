@@ -369,7 +369,7 @@ void LocalTrackGroupView::createChannelsActions(QMenu &menu)
     QAction *addChannelAction = menu.addAction(QIcon(":/images/more.png"), tr("Add channel"));
     connect(addChannelAction, &QAction::triggered, this, &LocalTrackGroupView::addChannel);
 
-    addChannelAction->setEnabled(mainWindow->getChannelGroupsCount() < 2); // at this moment users can't create more channels
+    addChannelAction->setEnabled(!mainWindow->cameraIsActivated() && mainWindow->getChannelGroupsCount() < 2); // at this moment users can't create more channels
     if (mainWindow->getChannelGroupsCount() > 1) {
         for (int i = 2; i <= mainWindow->getChannelGroupsCount(); ++i) {
             QString channelName = mainWindow->getChannelGroupName(i-1);

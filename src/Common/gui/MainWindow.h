@@ -135,6 +135,10 @@ public:
 
     ChordsPanel* getChordsPanel() const;
 
+signals:
+    void hostCameraChanged(bool enabled);
+    void hostCameraFrame(const QImage &frame);
+
 public slots:
     void enterInRoom(const login::RoomInfo &roomInfo);
     void openLooperWindow(uint trackID);
@@ -207,7 +211,7 @@ protected:
     QComboBox *cameraCombo;
     QVBoxLayout *cameraLayout;
     QString preferredCameraName;
-    QPushButton *sharePreview = nullptr;
+    QWidget *videoChannelLabel = nullptr;
     bool previewOnly = false;
 
     QColor tintColor;

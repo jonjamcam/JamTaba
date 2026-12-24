@@ -65,6 +65,8 @@ LooperWindow::LooperWindow(QWidget *parent, MainController *mainController) :
     connect(loadMenu, &QMenu::aboutToShow, this, &LooperWindow::showLoadMenu);
 
     ui->mainLevelSlider->setOrientation(Qt::Vertical);
+    ui->mainVolumeLayout->removeWidget(ui->mainLevelSlider);
+    ui->mainVolumeLayout->addLayout(ui->mainLevelSlider->createFaderLayout(tr("Looper master")));
 
     connect(ui->mainLevelSlider, &QSlider::valueChanged, [=](int value){
         if (!looper)
@@ -442,7 +444,7 @@ LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 la
     setSpacing(mainLayoutSpacing);
 
     gainSlider = new AudioSlider();
-    gainSlider->setSliderOnly(true);
+    gainSlider->setStereo(false);
     gainSlider->setObjectName(QStringLiteral("levelSlider"));
     gainSlider->setOrientation(Qt::Horizontal);
     gainSlider->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Maximum);

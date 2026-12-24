@@ -200,7 +200,10 @@ private:
 
     void setCurrentLayer(quint8 newLayer);
 
-    AudioPeak lastPeak;
+    // Isolate the loop bus from live input and hold short peaks until the UI polls.
+    SamplesBuffer loopMix{2, 8192};
+    mutable std::atomic<float> masterPeaks[2]{{0.f}, {0.f}};
+    std::atomic<float> masterRms[2]{{0.f}, {0.f}};
 
     QSharedPointer<LooperState> state;
 

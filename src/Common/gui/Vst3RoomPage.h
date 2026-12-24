@@ -28,6 +28,7 @@
 #include <QSignalBlocker>
 #include "Vst3Receive.h"
 #include "Vst3Video.h"
+#include <QToolButton>
 #include "ninjam/client/Types.h"
 #include "ninjam/client/ServerInfo.h"
 #include "ninjam/client/ServerMessages.h"
@@ -318,10 +319,10 @@ class RoomPage final : public QWidget {
         return text.isEmpty()?(i?QStringLiteral("Channel 2"):QStringLiteral("REAPER")):text;
     }
     VideoPanel* video=nullptr;
-    QPushButton* videoButton=nullptr;
-    int videoWire=-1;
+    bool cameraRequested=false;
+    static constexpr int videoWire=1; // NINJAM channels are zero-based.
     static int requiredChannels(unsigned mask,bool sharing) {
-        return (mask==3 ? 2 : 1) + (sharing ? 1 : 0);
+        return (sharing || mask==3) ? 2 : 1;
     }
     QByteArray videoUpload;
     void finishVideo(){
@@ -332,7 +333,7 @@ class RoomPage final : public QWidget {
     }
     void announce() {
         QList<ChannelMetadata> list;
-        for(int i=0;i<2;++i)if(activeMask&(1u<<i)){
+        for(int i=0;i<2;++i)if((activeMask&(1u<<i)) && (!i || !cameraRequested)){
             ChannelMetadata channel{};
             channel.name=outgoingName(i);
             channel.voiceChatActivated=(voiceMask()&(1u<<i))!=0;
@@ -345,11 +346,6 @@ class RoomPage final : public QWidget {
                 ChannelMetadata silent{};
                 silent.name=outgoingName();
                 list.append(silent);
-            }
-            if(videoWire!=list.size()){
-                finishVideo();
-                video->restartInterval();
-                videoWire=list.size();
             }
             ChannelMetadata camera{};
             camera.name=QStringLiteral("Video");
@@ -407,7 +403,7 @@ class RoomPage final : public QWidget {
         auto* server=client->getCurrentServer();
         txPeriod=server && server->getMaxChannels() && server->getBpm()?60000.*server->getBpi()/server->getBpm():0;
         const unsigned mask=selectedMask();
-        if(!server || !mask || server->getMaxChannels()<requiredChannels(mask,video && video->sharing)){
+        if(!server || !mask || (cameraRequested && (mask&2u)) || server->getMaxChannels()<requiredChannels(mask,video && video->sharing)){
             endTx(true);
             logLine(!mask?tr("Select a send in Local channels."):tr("The server does not allow this many channels."));
             return;
@@ -800,7 +796,13 @@ class RoomPage final : public QWidget {
         if(!iconName.isEmpty() && !iconName.contains('/') && !iconName.contains('\\') && !iconName.contains('.'))
             glyph.load(":/instruments/"+iconName+".png");
         if(glyph.isNull())glyph.load(":/instruments/jtba.png");
-        if(!glyph.isNull()){
+        if(video && instrument=="video"){
+            auto* viewer=new QToolButton(panel);
+            viewer->setIcon(IconFactory::getInstrumentIcons().value(int(InstrumentIndex::Video)));
+            viewer->setToolTip(tr("View received video"));
+            connect(viewer,&QToolButton::clicked,video,[this]{video->show();video->raise();});
+            title->addWidget(viewer,0,Qt::AlignHCenter);
+        }else if(!glyph.isNull()){
             auto* icon=new QLabel;
             const int edge=narrow?24:30;
             icon->setFixedSize(edge+4,edge+2);
@@ -1106,7 +1108,7 @@ private:
     void stop(const QString& reason) {
         if (ended) return;
         ended = true;
-        if(video){video->shutdown();video->hide();videoButton->setEnabled(false);}
+        if(video){video->shutdown();video->hide();}
         videoUpload.clear();
         if (directoryPause) directoryPause(false);
         endTx(false);
@@ -1218,12 +1220,29 @@ public:
         connect(timer,&QTimer::timeout,this,&RoomPage::drainTx);
         timer->start(15);
     }
-    void setCameraHandoff(const std::function<void(bool)>& handoff){
-        if(video)video->cameraHandoff=handoff;
+    void setCameraEnabled(bool enabled){
+        cameraRequested=enabled;
+        if(!video)return;
+        // Close the second audio upload before advertising the legacy Video slot.
+        if(enabled && dual && toggleInput)toggleInput->click();
+        if(toggleInput)toggleInput->setEnabled(!enabled);
+        if(!joined || ended || !client)return;
+        auto* server=client->getCurrentServer();
+        if(enabled && (!server || server->getMaxChannels()<2 || dual || (activeMask&2u))){
+            logLine(tr("Video requires channel 2. Camera transmission is off."));
+            return;
+        }
+        if(enabled==video->sharing)return;
+        if(!enabled)finishVideo();
+        video->setSharing(enabled);
+        announce();
+    }
+    void submitCameraFrame(const QImage& frame){
+        if(video && joined && !ended)video->submitFrame(frame);
     }
     std::function<void(bool)> directoryPause;
     ~RoomPage() override {
-        if(video){video->onSharing={};delete video;video=nullptr;}
+        if(video){delete video;video=nullptr;}
         if(directoryPause)directoryPause(false);
         disableClock();
         if(!ended && receive){ended=true;endTx(false);receive->reset();}
@@ -1282,18 +1301,10 @@ public:
         licence = new QPushButton(tr("Server license"), this);
         if(receive){
             video=new VideoPanel(this,*receive);
-            videoButton=new QPushButton(tr("Video"),this);
-            videoButton->setEnabled(false);
-            top->addWidget(videoButton);
-            connect(videoButton,&QPushButton::clicked,video,&VideoPanel::openPanel);
-            video->onSharing=[this](bool on){
-                if(!joined || ended || !client || !client->getCurrentServer())return false;
-                if(on && client->getCurrentServer()->getMaxChannels()<requiredChannels(activeMask,true))return false;
-                if(!on)finishVideo();
-                video->sharing=on;
-                videoButton->setText(on?tr("Video ON"):tr("Video"));
-                announce();
-                return true;
+            video->onFailure=[this]{
+                finishVideo();
+                if(joined && !ended)announce();
+                logLine(tr("Video stopped. Check the connection and toggle the camera to retry."));
             };
             video->sendFrame=[this](const QByteArray& bytes,bool begin){
                 if(!joined || ended || !client || client->backlogged() || !video->sharing)return false;
@@ -1776,7 +1787,8 @@ public:
                     interval->setMinimumWidth(0);
                     interval->setMaximumWidth(QWIDGETSIZE_MAX);
                     interval->setFixedHeight(32);
-                    interval->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                    // LINEAR's legacy size hint is QWIDGETSIZE_MAX. Use only spare width.
+                    interval->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 } else {
                     interval->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
                     interval->setFixedSize(i == IntervalProgressDisplay::ELLIPTICAL ? 146 : 116, 116);
@@ -2325,7 +2337,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
-            if(videoButton){videoButton->setText(tr("Video"));videoButton->setEnabled(true);}
+            if(video){video->start();setCameraEnabled(cameraRequested);}
             setProperty("loopRoomActive",true);
             if (directoryPause) directoryPause(true);
             roomLog.close();logStart=QDateTime::currentDateTime();
@@ -2333,6 +2345,7 @@ private:
             watchdog.stop();
             nickname = client->getConnectedUserName();
             status->setText((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
+            if(video && video->sharing)status->setText(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
             licence->setEnabled(!client->getCurrentServerLicence().trimmed().isEmpty());
             redraw();
             input->setEnabled(true);
