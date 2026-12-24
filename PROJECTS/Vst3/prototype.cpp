@@ -60,6 +60,7 @@ public:
             case KEY_RIGHT: vk = VK_RIGHT; break;
             case KEY_HOME: vk = VK_HOME; break;
             case KEY_END: vk = VK_END; break;
+            case KEY_ESCAPE: vk = VK_ESCAPE; break;
             case KEY_SPACE: key = ' '; break;
             default: break;
         }

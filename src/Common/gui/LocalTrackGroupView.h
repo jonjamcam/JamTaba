@@ -4,6 +4,7 @@
 #include "TrackGroupView.h"
 #include "LocalTrackView.h"
 
+class QLineEdit;
 class MainWindow;
 class QPushButton;
 class BlinkableButton;
@@ -15,6 +16,7 @@ class LocalTrackGroupView : public TrackGroupView
 
 public:
     LocalTrackGroupView(int index, MainWindow *mainWindow);
+    QLineEdit *createInstrumentNameEditor();
 
     virtual ~LocalTrackGroupView();
 
@@ -73,6 +75,7 @@ private:
     BlinkableButton *voiceChatButton;
     InstrumentsButton *instrumentsButton;
     QString instrumentName;
+    QLineEdit *instrumentEditor = nullptr;
     void editInstrumentName();
     void updateInstrumentTip();
 

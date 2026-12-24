@@ -1454,6 +1454,7 @@ public:
                 sendEnabled[i]=enabled;
                 if(i){
                     localNames[i]=new QLineEdit(prefs.value("secondName","Channel 2").toString());
+                    localNames[i]->setObjectName("outgoingChannel2");
                     localNames[i]->setMaxLength(31);
                     connect(localNames[i],&QLineEdit::editingFinished,this,[this]{
                         localNames[1]->setText(outgoingName(1));remember("secondName",outgoingName(1));

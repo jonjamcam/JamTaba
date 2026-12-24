@@ -1036,7 +1036,9 @@ static QLineEdit* focusedEditorText(void* p) {
         field = focus->findChild<QLineEdit*>("vst3VoteValue");
     if (!field || !field->isVisible() || !field->isEnabled() || field->isReadOnly() ||
         !activeSession->preview->isAncestorOf(field)) return nullptr;
-    return (field->objectName() == "userNameLineEdit" || field->objectName() == "vst3RoomMessage" ||
+    return (field->objectName() == "instrumentNameEditor" || field->objectName() == "outgoingChannel" ||
+            field->objectName() == "outgoingChannel2" ||
+            field->objectName() == "userNameLineEdit" || field->objectName() == "vst3RoomMessage" ||
             field->objectName() == "vst3PrivateMessage" || field->objectName() == "vst3VoteValue")
         ? field : nullptr;
 }
@@ -1049,6 +1051,10 @@ extern "C" bool usernameKey(void* p, unsigned ch, int vk, bool shift, bool ctrl)
     int key = 0;
     QString text;
     switch (vk) {
+    case VK_ESCAPE:
+        if (field->objectName() != "instrumentNameEditor") return false;
+        key = Qt::Key_Escape;
+        break;
     case VK_BACK: key = Qt::Key_Backspace; break;
     case VK_RETURN: key = Qt::Key_Return; break;
     case VK_DELETE: key = Qt::Key_Delete; break;

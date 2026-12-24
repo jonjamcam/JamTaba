@@ -13,6 +13,8 @@
 
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QKeyEvent>
+#include <QGridLayout>
 #include <QTextDocument>
 #include <QToolTip>
 #include <QDateTime>
@@ -31,6 +33,19 @@ LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainWindo
     topPanelLayout->addWidget(instrumentsButton, 1, Qt::AlignCenter);
 
 #ifdef JAMTABA_STANDALONE
+    // Reserve the row below the icon, as in the VST3 input strip.
+    mainLayout->removeItem(tracksLayout);
+    mainLayout->setRowStretch(1, 0);
+    mainLayout->addLayout(tracksLayout, 2, 0);
+    mainLayout->setRowStretch(2, 1);
+    instrumentEditor = createInstrumentNameEditor();
+    connect(instrumentEditor, &QLineEdit::editingFinished, this, [this] {
+        if (instrumentEditor->isHidden()) return;
+        const bool changed = instrumentEditor->isModified();
+        instrumentEditor->setModified(false);
+        instrumentEditor->hide();
+        if (changed) setCustomInstrumentName(instrumentEditor->text());
+    });
     instrumentsButton->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(instrumentsButton, &QWidget::customContextMenuRequested, this, &LocalTrackGroupView::editInstrumentName);
     connect(instrumentsButton, &InstrumentsButton::iconChanged, this, [this] {
@@ -131,18 +146,44 @@ void LocalTrackGroupView::setCustomInstrumentName(const QString &name)
     emit instrumentIconChanged();
 }
 
+QLineEdit *LocalTrackGroupView::createInstrumentNameEditor()
+{
+    class NameEditor final : public QLineEdit {
+    public:
+        using QLineEdit::QLineEdit;
+        void focusOutEvent(QFocusEvent *event) override {
+            QLineEdit::focusOutEvent(event);
+            hide();
+        }
+        void keyPressEvent(QKeyEvent *event) override {
+            if (event->key() == Qt::Key_Escape) {
+                setModified(false);
+                hide();
+                event->accept();
+                return;
+            }
+            QLineEdit::keyPressEvent(event);
+        }
+    };
+    auto *editor = new NameEditor(this);
+    editor->setObjectName("instrumentNameEditor");
+    editor->setMaxLength(31);
+    editor->setFixedWidth(98);
+    editor->setAlignment(Qt::AlignCenter);
+    editor->setAccessibleName(tr("Instrument name"));
+    editor->setToolTip(tr("Enter to save, Escape to cancel. Maximum 31 UTF-8 bytes."));
+    mainLayout->addWidget(editor, 1, 0, Qt::AlignCenter);
+    editor->hide();
+    return editor;
+}
+
 void LocalTrackGroupView::editInstrumentName()
 {
-    if (videoChannel) return;
-    auto* dialog = new QInputDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(tr("Edit instrument name"));
-    dialog->setLabelText(tr("Instrument name (31 UTF-8 bytes maximum). Clear to use the icon name."));
-    dialog->setTextValue(getChannelGroupName());
-    if (auto* field = dialog->findChild<QLineEdit*>()) field->setMaxLength(31);
-    connect(dialog, &QInputDialog::textValueSelected, this, &LocalTrackGroupView::setCustomInstrumentName);
-    dialog->setWindowModality(Qt::WindowModal);
-    dialog->show();
+    if (videoChannel || !instrumentEditor) return;
+    instrumentEditor->setText(getChannelGroupName());
+    instrumentEditor->show();
+    instrumentEditor->setFocus(Qt::OtherFocusReason);
+    instrumentEditor->selectAll();
 }
 
 void LocalTrackGroupView::translateUi()

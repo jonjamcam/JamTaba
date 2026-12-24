@@ -1786,30 +1786,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     field->setParent(group);
     field->hide();
     if(auto* icon=group->findChild<InstrumentsButton*>("instrumentsButton")){
-        class NameEditor final : public QLineEdit {
-        public:
-            using QLineEdit::QLineEdit;
-            void focusOutEvent(QFocusEvent* e) override {
-                QLineEdit::focusOutEvent(e);
-                hide();
-            }
-            void keyPressEvent(QKeyEvent* e) override {
-                if(e->key()==Qt::Key_Escape){
-                    setModified(false);
-                    hide();
-                    e->accept();
-                    return;
-                }
-                QLineEdit::keyPressEvent(e);
-            }
-        };
-        auto* editor=new NameEditor(group);
-        editor->setMaxLength(field->maxLength());
-        editor->setFixedWidth(98);
-        editor->setAlignment(Qt::AlignCenter);
-        editor->setAccessibleName(tr("Channel name"));
-        static_cast<QGridLayout*>(group->layout())->addWidget(editor,1,0,Qt::AlignCenter);
-        editor->hide();
+        auto* editor=group->createInstrumentNameEditor();
         auto updateTip=[this,field,icon]{
             icon->setProperty("channelName",field->text());
             icon->setToolTip(Qt::convertFromPlainText(field->text()+"\n"+tr("Click to select an instrument. Right-click to edit the channel name.")));
