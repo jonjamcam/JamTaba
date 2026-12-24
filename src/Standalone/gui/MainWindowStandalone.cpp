@@ -397,11 +397,15 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     // Balance the mute button so the room fader stays centered under Master.
     roomRow->insertSpacing(0, mute->width() + roomRow->spacing());
     roomRow->addWidget(mute);
-    auto* click = new QComboBox(room);
+    auto* metronome = room->getMetronomePanel();
+    auto* outputRow = new QHBoxLayout;
+    static_cast<QVBoxLayout*>(metronome->layout())->addLayout(outputRow);
+    auto* click = new QComboBox(metronome);
     click->setAccessibleName(tr("Metronome output"));
     click->setToolTip(tr("3/4 bypasses Master. Select four consecutive outputs in Audio preferences."));
-    row->addWidget(new QLabel(tr("Metronome"), room));
-    row->addWidget(click);
+    outputRow->addWidget(new QLabel(tr("Output"), metronome));
+    outputRow->addWidget(click, 1);
+
     auto* loops = new QToolButton(room);
     loops->setText(tr("Looper"));
     loops->setPopupMode(QToolButton::InstantPopup);
