@@ -727,7 +727,8 @@ class RoomPage final : public QWidget {
         });
         prompt->open();
     }
-    QHBoxLayout* group(const QString& name,const QString& identityKey) {
+    int stripWidth() const { return narrow?90:134; }
+    QHBoxLayout* group(const QString& name,const QString& identityKey,int audioCount,bool hasVideo) {
         auto* frame=new QFrame;
         frame->setObjectName("roomGroup");
         frame->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Expanding);
@@ -745,7 +746,7 @@ class RoomPage final : public QWidget {
         identity->addWidget(photo);
         auto* names=new QVBoxLayout;
         names->setSpacing(0);
-        const int width=(narrow?82:126)*qMax(1,musicians.value(identityKey).size())-(photo->isHidden()?0:31);
+        const int width=(stripWidth()-8)*qMax(1,audioCount)-(photo->isHidden()?0:31);
         names->setContentsMargins(0,0,0,0);
         auto* userLabel=label(name,width);
         const auto tint=QColor::fromHsv(int(::qHash(name)%360),65,250);
@@ -812,6 +813,15 @@ class RoomPage final : public QWidget {
         auto* strips=new QHBoxLayout;
         strips->setSpacing(1);
         outer->addLayout(strips,1);
+        // The camera belongs below the musician's controls, inside the same frame.
+        if(hasVideo){
+            auto* display=new QLabel;
+            const int edge=stripWidth();
+            display->setFixedSize(edge,qRound(edge*0.75));
+            display->setToolTip(tr("Video • Channel 2"));
+            outer->addWidget(display,0,Qt::AlignHCenter);
+            video->attach(identityKey,display);
+        }
         const int pos=tracks->count();
         tracks->addWidget(frame,columns?pos/columns:0,columns?pos%columns:pos,Qt::AlignLeft);
         return strips;
@@ -820,7 +830,7 @@ class RoomPage final : public QWidget {
         auto* panel=new QFrame;
         panel->setProperty("horizontal",false);
         panel->setObjectName("roomStrip");
-        panel->setFixedWidth(narrow?90:134);
+        panel->setFixedWidth(stripWidth());
         auto* column=new QVBoxLayout(panel);
         column->setContentsMargins(3,2,3,2);
         column->setSpacing(1);
@@ -1132,16 +1142,10 @@ public:
             ++musicianCount;
             const auto& channels=it.value();
             if(channels.isEmpty()) continue;
-            auto* strips=group(user.getName(),it.key());
+            const bool hasVideo=video && channels.contains(videoWire) && client->videoUsers.contains(it.key());
+            auto* strips=group(user.getName(),it.key(),channels.size()-(hasVideo?1:0),hasVideo);
             for(auto ch=channels.cbegin(); ch!=channels.cend(); ++ch) {
-                if(video && ch.key()==videoWire && client->videoUsers.contains(it.key())){
-                    auto* display=new QLabel;
-                    display->setFixedSize(160,120);
-                    display->setToolTip(tr("Video • Channel 2"));
-                    strips->addWidget(display,0,Qt::AlignTop);
-                    video->attach(it.key(),display);
-                    continue;
-                }
+                if(hasVideo && ch.key()==videoWire)continue;
                 const QString label=ch.value().trimmed().isEmpty()
                     ? tr("Channel %1").arg(ch.key()+1)
                     : QString::number(ch.key()+1) + "  " + ch.value();
