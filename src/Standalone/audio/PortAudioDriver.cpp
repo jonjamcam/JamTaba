@@ -469,6 +469,13 @@ QString PortAudioDriver::getAudioOutputDeviceName(int index) const
 QString PortAudioDriver::getAudioDeviceInfo(int index, unsigned& nIn, unsigned& nOut) const
 {
     const PaDeviceInfo *deviceInfo = Pa_GetDeviceInfo(index);
+#ifdef Q_OS_WIN
+    // Preserve native device indices even with a multi-host development library.
+    if (deviceInfo && deviceInfo->hostApi != Pa_HostApiTypeIdToHostApiIndex(paASIO)) {
+        nIn = nOut = 0;
+        return QString();
+    }
+#endif
     nIn =  deviceInfo ? (unsigned) deviceInfo->maxInputChannels : 0;
     nOut = deviceInfo ? (unsigned) deviceInfo->maxOutputChannels : 0;
     return deviceInfo ? deviceInfo->name : "Error!";
