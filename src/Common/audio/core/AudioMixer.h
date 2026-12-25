@@ -2,8 +2,8 @@
 #define AUDIO_MIXER_H
 
 #include <QList>
-#ifdef JAMTABA_STANDALONE
 #include "SamplesBuffer.h"
+#ifdef JAMTABA_STANDALONE
 #include <atomic>
 #endif
 #include <QMutex>
@@ -34,7 +34,7 @@ public:
 #ifdef JAMTABA_STANDALONE
     struct RoomMix {
         SamplesBuffer main{2}, remote{2}, click{2}, loops{2}, loopBlock{2};
-        bool hasAux = false;
+        bool hasAux = false, soloLoops = false;
         std::atomic<bool> separateClick{false}, muted{false};
         std::atomic<float> gain{1.f}, left{0.f}, right{0.f};
         void prepare(unsigned frames);
@@ -48,6 +48,7 @@ public:
     void setSampleRate(int newSampleRate);
 
 private:
+    SamplesBuffer discard{2};
     QList<AudioNode *> nodes;
     int sampleRate;
     QMap<AudioNode *, SamplesBufferResampler> resamplers;

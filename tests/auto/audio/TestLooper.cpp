@@ -868,6 +868,19 @@ void TestLooper::multiBufferTest()
     out.zero();
     looper.mixToBuffer(out);
     checkExpectedValues("4, 5, 6", out);
+
+    // Master mute preserves dry input and advances playback. Solo must leave
+    // the rendered buffer (also used by the room send) unchanged.
+    looper.startNewCycle(cycleLenghtInSamples);
+    looper.setMasterMuted(true);
+    looper.setMasterSoloed(true);
+    auto live = createBuffer("7, 8, 9");
+    QVERIFY(!looper.mixToBuffer(live));
+    checkExpectedValues("7, 8, 9", live);
+    looper.setMasterMuted(false);
+    out.zero();
+    looper.mixToBuffer(out);
+    checkExpectedValues("4, 5, 6", out);
 }
 
 SamplesBuffer TestLooper::createBuffer(QString comaSeparatedValues)

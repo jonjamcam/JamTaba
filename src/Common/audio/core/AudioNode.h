@@ -2,6 +2,7 @@
 #define AUDIO_NODE_H
 
 #include <QSet>
+#include <atomic>
 #include <QMutex>
 #include "SamplesBuffer.h"
 #include "AudioDriver.h"
@@ -93,8 +94,8 @@ private:
     AudioNode(const AudioNode &other);
     AudioNode &operator=(const AudioNode &other);
 
-    bool muted;
-    bool soloed;
+    std::atomic<bool> muted;
+    std::atomic<bool> soloed;
 
     bool activated; // used when room stream is played. All tracks are disabled, except the room streamer.
 

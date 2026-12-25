@@ -540,17 +540,20 @@ void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
     state->addBuffer(samples, samplesToProcess);
 }
 
-void Looper::mixToBuffer(SamplesBuffer &samples)
+bool Looper::mixToBuffer(SamplesBuffer &samples)
 {
     auto hostLock = guardHost();
     if (!activated)
-        return;
+        return false;
 
     uint samplesToProcess = qMin(samples.getFrameLenght(), intervalLenght - intervalPosition);
     loopMix.setFrameLenght(samples.getFrameLenght());
     loopMix.zero();
     const bool replacesInput = isWaitingToRecord() || isRecording();
     state->mixTo(loopMix, samplesToProcess);
+    // Run the state machine even when muted. Leave the dry input intact.
+    const bool muted = masterMuted();
+    if (muted) loopMix.zero();
     const auto peak = loopMix.computePeak();
     for (int c = 0; c < 2; ++c) {
         const float value = c ? peak.getRightPeak() : peak.getLeftPeak();
@@ -558,7 +561,7 @@ void Looper::mixToBuffer(SamplesBuffer &samples)
         while (value > previous && !masterPeaks[c].compare_exchange_weak(previous, value)) {}
         masterRms[c].store(c ? peak.getRightRMS() : peak.getLeftRMS());
     }
-    if (replacesInput) samples.zero();
+    if (replacesInput && !muted) samples.zero();
     samples.add(loopMix);
 
     // always update intervalPosition to keep the execution in sync when 'play' is pressed
@@ -566,6 +569,7 @@ void Looper::mixToBuffer(SamplesBuffer &samples)
         intervalPosition = (intervalPosition + samplesToProcess) % intervalLenght;
 
     processChangeRequests();
+    return replacesInput && !muted;
 }
 
 void Looper::processChangeRequests()

@@ -50,10 +50,14 @@ public:
     Looper(Looper::Mode initialMode, quint8 maxLayers);
     ~Looper();
     void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false); // recording
-    void mixToBuffer(SamplesBuffer &samples); // playing/mixing
+    bool mixToBuffer(SamplesBuffer &samples); // true when the loop replaced the live signal
 
     void setMainGain(float gain);
     float getMainGain() const;
+    bool masterMuted() const { return muteMaster.load(); }
+    bool masterSoloed() const { return soloMaster.load(); }
+    void setMasterMuted(bool on) { muteMaster.store(on); }
+    void setMasterSoloed(bool on) { soloMaster.store(on); }
 
     AudioPeak getLastPeak() const;
     float takeLayerPeak(quint8 index) {
@@ -195,6 +199,7 @@ private:
 
     int panLaw = 2;
     float mainGain;
+    std::atomic<bool> muteMaster{false}, soloMaster{false};
 
     bool resetRequested;
     quint8 newMaxLayersRequested;

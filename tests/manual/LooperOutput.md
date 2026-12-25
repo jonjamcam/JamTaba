@@ -56,3 +56,21 @@ loop playback separately with each law. Original equal power should give
 Repeat pre- and post-pan, save, reload and check again. Older loops without
 capture metadata assume pre-pan. Overdubs keep the first take's capture mode.
 Check the click on both output pairs and confirm remote musicians stay unchanged.
+
+### Looper master M and S
+
+Use two distinct live inputs and a recognizable loop. Test both output pairs
+with a second client listening after the NINJAM interval delay.
+
+- M on the looper silences playback locally and remotely. Live audio continues.
+  Record while muted, then unmute mid-cycle and verify position and content.
+- S on the looper isolates it on its selected pair. The other pair, click, room
+  and dry monitor should be silent. Both sends should sound unchanged.
+- S on input 2 should isolate its input and loop locally. Verify that input 1,
+  including any MIDI instrument, continues to reach the second client.
+- Solo a loop and an input together. Loop solo takes priority. Stop the loop
+  and confirm that input solo resumes. M wins over S on the same source.
+- M on an input silences its live signal and loop on both the monitor and send.
+  Test a single muted subchannel alongside an unmuted sibling.
+- Disable Transmit on one input. Its local monitor should continue while
+  its room send stops. Check the other input is unaffected.

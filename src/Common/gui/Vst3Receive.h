@@ -274,10 +274,9 @@ public:
         const unsigned mask=sending.load();
         if(!mask)return;
         const auto now=clock.load();
-        const bool isolated=((mask&1) && local[0].solo.load()) || ((mask&2) && local[1].solo.load());
         if(mask&(1u<<i)){
             auto& ch=local[i];
-            const float level=(ch.mute.load() || (isolated && !ch.solo.load()))?0.f:ch.volume.load()*.01f;
+            const float level=ch.mute.load()?0.f:ch.volume.load()*.01f;
             const float pan=ch.pan.load()*.01f;
             ch.encoder.capture(l,r,n,now,0,level*qMin(1.f,1.f-pan),level*qMin(1.f,1.f+pan));
         }
@@ -361,7 +360,10 @@ public:
         std::lock_guard<std::mutex> lock(gate);
         ++outputGeneration;
         delay=0;
-        if(clearPlayers){follow=Unlinked;roomTempo=0;}
+        if(clearPlayers){
+            follow=Unlinked;roomTempo=0;
+            for(auto& channel:local){channel.solo=false;channel.mute=false;}
+        }
         else if(follow.load()==Locked || follow.load()==Waiting) follow=Mismatch;
         provisional=false; anchor=-1; peakL=0; peakR=0; allocated=0; split=-1;
         clips.swap(old);
@@ -449,7 +451,7 @@ public:
         if(frames>0)pool.start(new Task(*this,bytes,when,frames,id,strips[id].version.load()));
         else --queued;
     }
-    void mix(float* left,float* right,int frames,float* cueLeft,float* cueRight,int law) {
+    void mix(float* left,float* right,int frames,float* cueLeft,float* cueRight,int law,bool localSolo,bool hasCue) {
         const bool emitClock=sendPulses.load() && !offline;
         const auto callbackTime=emitClock?micros():0;
         const auto start=clock.fetch_add(frames);
@@ -493,7 +495,7 @@ public:
         const auto clickBalance=audio::panGains(clickPan.load()*.01f,law);
         const float alpha=1.f-std::exp(-502.654825f/rate); // 80 Hz
         float clickMax=0;
-        const bool cue=separateClick.load();
+        const bool cue=hasCue && separateClick.load();
         const float clickGain=(!cue && muted.load())?0.f:clickVolume.load()*.005f;
         float l=0,r=0;
         for(int offset=0;offset<frames;offset+=256) {
@@ -575,13 +577,13 @@ public:
                 const float tickL=pulse.l*clickGain*clickBalance.left;
                 const float tickR=pulse.r*clickGain*clickBalance.right;
                 clickMax=qMax(clickMax,qMax(std::abs(tickL),std::abs(tickR)));
-                if(cue){
+                if(cue && !localSolo){
                     cueLeft[offset+i]=qBound(-1.f,tickL,1.f);
                     cueRight[offset+i]=qBound(-1.f,tickR,1.f);
                 }
                 const float a=qBound(-1.f,sum[i].l*gain+(cue?0.f:tickL),1.f);
                 const float b=qBound(-1.f,sum[i].r*gain+(cue?0.f:tickR),1.f);
-                left[offset+i]+=a;right[offset+i]+=b;
+                if(!localSolo){left[offset+i]+=a;right[offset+i]+=b;}
                 // Meter the room fader independently of the metronome and final clamp.
                 l=qMax(l,std::abs(sum[i].l*gain));r=qMax(r,std::abs(sum[i].r*gain));
             }

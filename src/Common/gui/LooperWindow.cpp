@@ -66,7 +66,29 @@ LooperWindow::LooperWindow(QWidget *parent, MainController *mainController) :
 
     ui->mainLevelSlider->setOrientation(Qt::Vertical);
     ui->mainVolumeLayout->removeWidget(ui->mainLevelSlider);
+    masterMute = new QPushButton(tr("M"), this);
+    masterSolo = new QPushButton(tr("S"), this);
+    masterMute->setObjectName("muteButton");
+    masterSolo->setObjectName("soloButton");
+    masterMute->setToolTip(tr("Mute loop playback locally and in the room"));
+    masterSolo->setToolTip(tr("Solo loop playback locally only"));
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(2);
+    for (auto *button : {masterMute, masterSolo}) {
+        button->setAccessibleName(button->toolTip());
+        button->setCheckable(true);
+        button->setFixedSize(22, 22);
+        button->setFocusPolicy(Qt::NoFocus);
+        buttons->addWidget(button);
+    }
+    ui->mainVolumeLayout->addLayout(buttons);
     ui->mainVolumeLayout->addLayout(ui->mainLevelSlider->createFaderLayout(tr("Looper master")));
+    connect(masterMute, &QPushButton::clicked, this, [this](bool on) {
+        if (looper) looper->setMasterMuted(on);
+    });
+    connect(masterSolo, &QPushButton::clicked, this, [this](bool on) {
+        if (looper) looper->setMasterSoloed(on);
+    });
 
     connect(ui->mainLevelSlider, &QSlider::valueChanged, [=](int value){
         if (!looper)
@@ -259,6 +281,8 @@ void LooperWindow::setLooper(audio::Looper *looper)
         detachCurrentLooper();
 
         this->looper = looper;
+        masterMute->setChecked(looper->masterMuted());
+        masterSolo->setChecked(looper->masterSoloed());
 
         auto resetMenu = new QMenu();
         connect(resetMenu, &QMenu::aboutToShow, this, &LooperWindow::showResetMenu);

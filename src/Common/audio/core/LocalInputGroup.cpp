@@ -35,6 +35,8 @@ LocalInputNode *LocalInputGroup::getInputNode(quint8 index) const
 void LocalInputGroup::mixGroupedInputs(SamplesBuffer &out)
 {
     for (auto inputTrack : groupedInputs) {
+        // The monitor mixer still processes muted nodes for timing and recording.
+        if (inputTrack->isMuted()) continue;
         auto lastBuffer = inputTrack->getLastBuffer();
         if (lastBuffer.getChannels() == out.getChannels()) {
             out.add(lastBuffer);

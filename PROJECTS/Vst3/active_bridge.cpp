@@ -186,16 +186,13 @@ struct LocalFader {
     // Right gain is sin((pan + 4) * pi/16), left is its mirror.
     int previousPan = -5, previousMode = -1, panFrames = 0;
     float l = 1, r = 1, dl = 0, dr = 0, endL = 1, endR = 1;
-    // The original mixer lets a soloed channel through even when muted.
-    // Only this one local channel is active in the preview.
     std::atomic<bool> muted{false}, soloed{false};
     static_assert(ATOMIC_INT_LOCK_FREE == 2, "Fader needs lock-free integers");
     int previous = -1, remaining = 0;
     float gain = 1, target = 1, step = 0;
 
     void apply(audio::SamplesBuffer& buffer, int rate) {
-        const bool silent = muted.load(std::memory_order_relaxed) &&
-                            !soloed.load(std::memory_order_relaxed);
+        const bool silent = muted.load(std::memory_order_relaxed);
         const int value = silent ? 0 : position.load(std::memory_order_relaxed);
         const int boost = boostDb.load(std::memory_order_relaxed);
         if (value != previous || boost != previousBoost) {
@@ -702,7 +699,7 @@ struct RoomLoop {
     qint64 edge=-1;
     audio::SamplesBuffer scratch{2,256};
     audio::SamplesBuffer monitor{2,65536};
-    bool rendered=false;
+    bool rendered=false, soloMonitor=false;
     std::atomic<bool> separateLoop{false};
     std::array<unsigned char,65536> replacesInput{};
     int source=0;
@@ -718,7 +715,7 @@ struct RoomLoop {
         room=nullptr;
     }
     void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames,int panLaw,bool postPan) {
-        rendered=false;
+        rendered=soloMonitor=false;
         std::unique_lock<std::mutex> lock(gate,std::try_to_lock);
         if(!lock || !engine || frames<=0 || frames>65536)return;
         std::unique_lock<std::recursive_mutex> access(engine->hostMutex(),std::try_to_lock);
@@ -729,6 +726,7 @@ struct RoomLoop {
         monitor.zero();
         std::fill_n(replacesInput.data(),frames,0);
         rendered=true;
+        soloMonitor=engine->masterSoloed() && !engine->isStopped();
         for(int offset=0;offset<frames;){
             if(g.bpm!=bpm || g.bpi!=bpi || g.generation!=generation)break;
             if(edge!=g.first){
@@ -741,12 +739,10 @@ struct RoomLoop {
             scratch.setFrameLenght(count);
             for(int c=0;c<2;++c)
                 std::copy_n(raw.getSamplesArray(c)+offset,count,scratch.getSamplesArray(c));
-            // Waiting and recording already include the live signal.
-            if(engine->isWaitingToRecord() || engine->isRecording())
-                std::fill_n(replacesInput.data()+offset,count,1);
             engine->addBuffer(scratch,panLaw,postPan);
             scratch.zero();
-            engine->mixToBuffer(scratch);
+            if(engine->mixToBuffer(scratch))
+                std::fill_n(replacesInput.data()+offset,count,1);
             for(int c=0;c<2;++c)
                 std::copy_n(scratch.getSamplesArray(c),count,monitor.getSamplesArray(c)+offset);
             offset+=count;
@@ -920,7 +916,11 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     const int panLaw=first.panMode.load();
     const bool postFader=activeSession->plugin->getController()->getLooperPostFader();
     const bool dual=activeSession->dualInput.load();
-    const bool isolated=dual && (first.soloed.load() || other.soloed.load());
+    const bool inputSolo[] = {first.soloed.load() || bus.local[0].solo.load(),
+                              dual && (other.soloed.load() || bus.local[1].solo.load())};
+    const bool isolated=inputSolo[0] || inputSolo[1];
+    const bool inputMute[] = {first.muted.load() || bus.local[0].mute.load(),
+                              other.muted.load() || bus.local[1].mute.load()};
     for(int i=0;i<(dual?2:1);++i){
         auto& f=i?other:activeSession->firstSend;
         if(!i){
@@ -946,8 +946,20 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         if (!postFader) loop.render(bus,*out,n,panLaw,postFader);
         f.apply(*out,rate);
         if (postFader) loop.render(bus,*out,n,panLaw,postFader);
-        if((isolated && !f.soloed.load()) || f.muted.load())loop.rendered=false;
-        if(isolated && !f.soloed.load())out->zero();
+        if(inputMute[i]){
+            loop.rendered=false;
+            out->zero();
+        }
+        // Cue is empty until receive.mix. Stage only the selected dry monitors
+        // here, leaving both room sends untouched by solo.
+        if(inputSolo[i]){
+            for(int c=0;c<2;++c){
+                auto* dry=out->getSamplesArray(c);
+                auto* selected=cue->getSamplesArray(c);
+                for(int k=0;k<n;++k)
+                    if(!loop.rendered || !loop.replacesInput[k])selected[k]+=dry[k];
+            }
+        }
         (i?activeSession->secondMeter:activeSession->meter).capture(*out);
         // The room send includes playback, but the local input meter must not.
         loop.sum(*out,true);
@@ -960,17 +972,22 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
 
 
     activeSession->plugin->getController()->process(*in, *out, rate);
-    // Snapshot once per block. A route change must never double or drop a loop.
-    const bool auxLoop[] = {hasCue && activeSession->loops[0].separateLoop.load(),
-                            hasCue && activeSession->loops[1].separateLoop.load()};
-    for (int i=0; i<(dual ? 2 : 1); ++i)
-        if (!auxLoop[i]) activeSession->loops[i].sum(*out);
+    const bool loopSolo=activeSession->loops[0].soloMonitor ||
+                        (dual && activeSession->loops[1].soloMonitor);
+    const bool localSolo=loopSolo || isolated;
+    if(localSolo || inputMute[0])out->zero();
+    if(isolated && !loopSolo)out->add(*cue);
+    cue->zero();
+
+    // Keep the receive clock and decoding active even while monitoring a solo.
     if (out->getChannels() == 2)
         activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
-                                   cue->getSamplesArray(0), cue->getSamplesArray(1),panLaw);
-    // Receive writes the click into cue. Add loops afterwards, outside Master.
-    for (int i=0; i<(dual ? 2 : 1); ++i)
-        if (auxLoop[i]) activeSession->loops[i].sum(*cue);
+                                   cue->getSamplesArray(0), cue->getSamplesArray(1),panLaw,localSolo,hasCue);
+    for(int i=0;i<(dual?2:1);++i){
+        auto& loop=activeSession->loops[i];
+        if(loopSolo ? !loop.soloMonitor : (isolated && !inputSolo[i]))continue;
+        loop.sum(hasCue && loop.separateLoop.load() ? *cue : *out);
+    }
     activeSession->editor->master.apply(*out, rate);
     activeSession->outputMeter.capture(*out);
     return true;

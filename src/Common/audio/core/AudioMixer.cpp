@@ -2,6 +2,8 @@
 #ifdef JAMTABA_STANDALONE
 #include "audio/NinjamTrackNode.h"
 #include "audio/MetronomeTrackNode.h"
+#include "LocalInputNode.h"
+#include "looper/Looper.h"
 #endif
 #include "AudioNode.h"
 #include <QDebug>
@@ -45,35 +47,42 @@ AudioMixer::~AudioMixer()
 
 void AudioMixer::process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, const std::vector<midi::MidiMessage> &midiBuffer, bool attenuateAfterSumming)
 {
-    static int soloedBuffersInLastProcess = 0;
-    // --------------------------------------
-    bool hasSoloedBuffers = soloedBuffersInLastProcess > 0;
-    soloedBuffersInLastProcess = 0;
-    for (auto node : nodes) {
-        bool canProcess = (!hasSoloedBuffers && !node->isMuted()) || (hasSoloedBuffers && node->isSoloed());
-        if (canProcess) {
-
-            // each channel (not subchannel) will receive a full copy of incomming midi messages
-            std::vector<midi::MidiMessage> midiMessages(midiBuffer.size());
-            midiMessages.insert(midiMessages.begin(), midiBuffer.begin(), midiBuffer.end());
-
-            auto* destination = &out;
+    bool hasSolo = false;
 #ifdef JAMTABA_STANDALONE
-            if (roomMix) {
-                if (dynamic_cast<NinjamTrackNode*>(node)) destination = &roomMix->remote;
-                else if (dynamic_cast<MetronomeTrackNode*>(node)) destination = &roomMix->click;
-            }
+    if (roomMix) roomMix->soloLoops = false;
 #endif
-            node->processReplacing(in, *destination, sampleRate, midiMessages);
+    for (auto *node : nodes) {
+        hasSolo |= node->isSoloed();
+#ifdef JAMTABA_STANDALONE
+        auto *input = dynamic_cast<audio::LocalInputNode *>(node);
+        if (roomMix && input && input->getLooper()->masterSoloed() && !input->getLooper()->isStopped())
+            roomMix->soloLoops = true;
+#endif
+    }
+    for (auto *node : nodes) {
+        bool audible = !hasSolo || node->isSoloed();
+#ifdef JAMTABA_STANDALONE
+        if (roomMix && roomMix->soloLoops) {
+            auto *input = dynamic_cast<audio::LocalInputNode *>(node);
+            audible = input && input->getLooper()->masterSoloed() && !input->getLooper()->isStopped();
         }
-        else { // just discard the samples if node is muted, the internalBuffer is not copyed to out buffer
-            static audio::SamplesBuffer internalBuffer(2);
-            static std::vector<midi::MidiMessage> emptyMidiBuffer;
-            internalBuffer.setFrameLenght(out.getFrameLenght());
-            node->processReplacing(in, internalBuffer, sampleRate, emptyMidiBuffer);
+#endif
+        // Solo changes the monitor destination only. Keep processing MIDI,
+        // loop timing and the input buffer used by the network encoder.
+        auto *destination = &out;
+        if (node->isMuted() || !audible) {
+            discard.setFrameLenght(out.getFrameLenght());
+            discard.zero();
+            destination = &discard;
         }
-        if (node->isSoloed())
-            soloedBuffersInLastProcess++;
+#ifdef JAMTABA_STANDALONE
+        else if (roomMix) {
+            if (dynamic_cast<NinjamTrackNode*>(node)) destination = &roomMix->remote;
+            else if (dynamic_cast<MetronomeTrackNode*>(node)) destination = &roomMix->click;
+        }
+#endif
+        auto messages = midiBuffer;
+        node->processReplacing(in, *destination, sampleRate, messages);
     }
 
     if (attenuateAfterSumming) {

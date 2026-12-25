@@ -78,6 +78,7 @@ private:
     int preferredHeight = 0;
     Ui::LooperWindow *ui;
     Looper *looper;
+    QPushButton *masterMute, *masterSolo;
 
     class LayerControlsLayout : public QHBoxLayout
     {
