@@ -547,8 +547,12 @@ void NinjamController::start(const ServerInfo &server)
     if (bpm > 0)
         scheduledEvents.append(new BpmChangeEvent(this, bpm));
 
-    preparedForTransmit = false; // the xmit start after the first interval is received
-    emit preparingTransmission();
+    // Refreshing an active controller must not restart the room-entry wait.
+    if (!running) {
+        waitingIntervals = 0;
+        preparedForTransmit = false;
+        emit preparingTransmission();
+    }
 
     // schedule the encoders creation (one encoder for each channel)
     int channels = mainController->getInputTrackGroupsCount();

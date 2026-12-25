@@ -240,13 +240,17 @@ class RoomPage final : public QWidget {
         return mask;
     }
     QPointer<LocalTrackGroupView> inputGroups[2];
-    unsigned pendingMask=0, preparingMask=0, lobbyMask=0;
+    unsigned pendingMask=0, lobbyMask=0;
+    // Only the inputs armed on room entry can show Preparing. Pending sends
+    // during a jam still follow the interval clock without re-entering that state.
+    unsigned entryMask=0;
     void syncTransmit(){
+        entryMask &= (activeMask | pendingMask);
         auto* server=joined && !ended && client?client->getCurrentServer():nullptr;
         for(int i=0;i<2;++i)if(auto* button=stripTx[i].data()){
             QSignalBlocker quiet(button);
             const unsigned bit=1u<<i;
-            const bool preparing=!ended && ((pendingMask|preparingMask)&bit);
+            const bool preparing=joined && !ended && (entryMask&bit);
             button->setChecked(((ended?lobbyMask:(activeMask|pendingMask))&bit)!=0);
             if(auto* group=inputGroups[i].data()){
                 if(group->isPreparingToTransmit()!=preparing)group->setPreparingStatus(preparing);
@@ -390,7 +394,7 @@ class RoomPage final : public QWidget {
     void endTx(bool notify) {
         const bool wasOn=announced;
         announced=false;
-        activeMask=pendingMask=preparingMask=0;
+        activeMask=pendingMask=entryMask=0;
         const bool finish=notify && wasOn && joined && receive && !client->backlogged();
         QByteArray endings[2];
         if(receive){
@@ -442,7 +446,7 @@ class RoomPage final : public QWidget {
             status->setText(tr("Transmission off. Check tempo and sample rate."));
             return;
         }
-        activeMask=preparingMask=mask;announced=true;
+        activeMask=mask;announced=true;
         syncTransmit();
         announce();
         txLevel->show();
@@ -478,8 +482,8 @@ class RoomPage final : public QWidget {
         for(const auto& part:tx.take()) {
             if(!announced || ended) break;
             if(part.first) {
-                if(preparingMask&(1u<<iChannel)){
-                    preparingMask&=~(1u<<iChannel);
+                if(entryMask&(1u<<iChannel)){
+                    entryMask&=~(1u<<iChannel);
                     syncTransmit();
                 }
                 upload=QUuid::createUuid().toRfc4122();
@@ -1260,7 +1264,7 @@ public:
             lobbyMask=checked?(lobbyMask|bit):(lobbyMask&~bit);
             pendingMask=next;
             syncTransmit();
-            if(joined)showActivity(next?tr("Preparing transmission…"):tr("Transmission off."));
+            if(joined)showActivity(next?tr("Transmit armed."):tr("Transmission off."));
         });
         syncTransmit();
 
@@ -2458,6 +2462,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
+            entryMask=pendingMask;
             if(video){video->start();setCameraEnabled(cameraRequested);}
             setProperty("loopRoomActive",true);
             if (directoryPause) directoryPause(true);
@@ -2467,7 +2472,7 @@ private:
             nickname = client->getConnectedUserName();
             showActivity((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
             if(video && video->sharing)showActivity(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
-            if(pendingMask)showActivity(tr("Preparing transmission…"));
+            if(entryMask)showActivity(tr("Preparing transmission…"));
             licence->setEnabled(!client->getCurrentServerLicence().trimmed().isEmpty());
             redraw();
             input->setEnabled(true);
