@@ -156,6 +156,9 @@ void LoginService::setRoomRefreshPaused(bool paused)
         if (previous) previous->abort();
     } else {
         refreshTimer->start(directoryPeriod());
+        // Refresh once on leaving a room, unless a manual refresh is still running.
+        if (!roomRequest)
+            requestRooms(Directory::Ninbot);
     }
 }
 
