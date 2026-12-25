@@ -406,6 +406,34 @@ void MainWindow::changeCameraStatus(bool activated)
         return;
     }
 
+    auto *secondInput = hostPreview ? ui.localTracksWidget->findChild<QAction*>("secondInputState") : nullptr;
+    const bool replacesAudio = hostPreview ? (secondInput && secondInput->isChecked())
+                                           : localGroupChannels.size() > 1;
+    if (replacesAudio) {
+        // Keep the camera off while the dialog processes events, including room joins.
+        {
+            QSignalBlocker quiet(cameraView);
+            cameraView->activate(false);
+        }
+        QPointer<MainWindow> window(this);
+        const auto answer = QMessageBox::question(this, tr("Video"),
+            tr("Second channel will be deleted. Are you sure?"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (!window || !cameraView || !cameraView->isEnabled())
+            return;
+        if (answer != QMessageBox::Yes) {
+            if (hostPreview)
+                cameraPreference::remember(QStringLiteral("VST3"), QString());
+#ifdef JAMTABA_STANDALONE
+            else
+                cameraPreference::remember(QStringLiteral("Standalone"), QString());
+#endif
+            return;
+        }
+        QSignalBlocker quiet(cameraView);
+        cameraView->activate(true);
+    }
+
     previewOnly = hostPreview;
     auto service = hostPreview ? nullptr : mainController->getNinjamService();
     auto server = service ? service->getCurrentServer() : nullptr;
