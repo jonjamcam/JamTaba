@@ -1,3 +1,19 @@
+JamTaba 2 — Native VST3 Port (Windows x64)
+
+What's New in This Fork: Native VST3 plugin support (JamTaba.vst3) for modern DAWs that have dropped legacy VST 2.4 support (such as Cubase 13+, Studio One, and Ableton Live), alongside the standalone application.
+
+Features Added in This Fork
+
+• Native VST3 Architecture: Built directly against the Steinberg VST3 SDK (IAudioProcessor / IEditController), eliminating the need for third-party VST2-to-VST3 wrappers or bridge hosts.
+• Windows x64 Installer: Includes a unified NSIS setup (Jamtaba2-beta-WIN10-x64-Setup.exe) that deploys the standalone app and installs the .vst3 bundle into the standard system directory (C:\Program Files\Common Files\VST3).
+• Full NINJAM & Video Compatibility: Retains full multi-channel audio streaming, MIDI sync, and live video support from upstream JamTaba 2.
+
+Installation (Windows 10 / 11 x64)
+
+1. Download Jamtaba2-beta-WIN10-x64-Setup.exe from the Releases page.
+2. Run the installer and ensure the VST3 Plugin component is selected.
+3. Rescan plugins in your DAW (default path: C:\Program Files\Common Files\VST3).
+
 
 **Jamtaba 2** is a software to play online music jam sessions. At moment you can use Jamtaba to play with musicians around the world using [ninjam ](http://www.cockos.com/ninjam/) servers.
 
