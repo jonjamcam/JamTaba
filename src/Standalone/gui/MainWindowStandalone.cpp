@@ -47,6 +47,17 @@ void MainWindowStandalone::initialize()
     ui.masterControlsLayout->setSpacing(2);
     ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
     standalone::installDirectory(this, ui.menuPreferences, ui.actionRemember, controller->getLoginService());
+    if (auto *service = controller->getLoginService()) {
+        ui.menuView->addSeparator();
+        auto *refresh = ui.menuView->addAction(tr("Refresh room list"));
+        auto *status = ui.menuView->addAction(service->directoryStatus());
+        status->setEnabled(false);
+        connect(ui.menuView, &QMenu::aboutToShow, service, [service, refresh, status] {
+            refresh->setEnabled(!service->refreshingRooms());
+            status->setText(service->directoryStatus());
+        });
+        connect(refresh, &QAction::triggered, service, &login::LoginService::refreshRoomList);
+    }
     restoreCachedPublicRooms();
 
     // Restore fullscreen only after the base GUI and public chat are initialized.
