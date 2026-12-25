@@ -21,6 +21,8 @@ public:
 
     void setGain(float gain);
     void setPan(float pan);
+    void setPanContext(int law, bool postPan);
+    bool isPostPan() const { return postPan; }
 
     float getPan() const;
     float getGain() const;
@@ -79,6 +81,8 @@ private:
 
     float gain;
 
+    int panLaw = 2;
+    bool postPan = false;
     float pan;
     float leftGain;
     float rightGain;

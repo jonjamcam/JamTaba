@@ -47,3 +47,12 @@ Record one layer, silence the input, then compare playback against the live
 reference on each output pair. Expect 0 dB difference on each side.
 Pan hard left and right and verify the retained side stays at its original
 level. Repeat with post-fader capture and check that input pan is applied once.
+
+### Shared pan law in standalone and VST3
+
+Use a quiet stereo signal, unity faders and centered pans. Compare live and
+loop playback separately with each law. Original equal power should give
+−3.01 dB per side once, compensated and stereo balance should give 0 dB.
+Repeat pre- and post-pan, save, reload and check again. Older loops without
+capture metadata assume pre-pan. Overdubs keep the first take's capture mode.
+Check the click on both output pairs and confirm remote musicians stay unchanged.

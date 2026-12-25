@@ -1176,6 +1176,8 @@ QString MainController::getSuggestedUserName()
 void MainController::setLocalPanLaw(int mode)
 {
     settings.setLocalPanLaw(mode);
+    if (auto *click = getTrackNode(NinjamController::METRONOME_TRACK_ID))
+        click->setPanLaw(mode);
     for (auto *track : inputTracks)
         track->setPanLaw(mode);
 }

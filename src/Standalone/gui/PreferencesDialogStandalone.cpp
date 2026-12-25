@@ -31,7 +31,7 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
     panLaw->addItem(tr("Equal power compensated (0 dB center)"));
     panLaw->setItemData(1, tr("+3 dB at the extremes"), Qt::ToolTipRole);
     panLaw->addItem(tr("Stereo balance (0 dB center, no boost)"));
-    panLaw->setToolTip(tr("Applies to local input tracks."));
+    panLaw->setToolTip(tr("Applies to local inputs, metronome and looper slots. Post-pan recordings retain their level at center."));
     ui->formLayout->insertRow(2, tr("Pan law:"), panLaw);
 
     meterRate = new QComboBox(ui->tabAudio);

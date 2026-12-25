@@ -59,7 +59,7 @@ public:
     QString audioInputDevice;
     QString audioOutputDevice;
     float encodingQuality;
-    int localPanLaw = 0;
+    int localPanLaw = 2;
 };
 
 // +++++++++++++++++++++++++++++++++++++

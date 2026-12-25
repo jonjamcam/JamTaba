@@ -1,6 +1,7 @@
 #pragma once
 #include "Vst3Transmit.h"
 #include "Vst3Voice.h"
+#include "audio/core/PanGains.h"
 #include "audio/vorbis/Vorbis.h"
 #include <QThreadPool>
 #include <QRunnable>
@@ -448,7 +449,7 @@ public:
         if(frames>0)pool.start(new Task(*this,bytes,when,frames,id,strips[id].version.load()));
         else --queued;
     }
-    void mix(float* left,float* right,int frames,float* cueLeft,float* cueRight) {
+    void mix(float* left,float* right,int frames,float* cueLeft,float* cueRight,int law) {
         const bool emitClock=sendPulses.load() && !offline;
         const auto callbackTime=emitClock?micros():0;
         const auto start=clock.fetch_add(frames);
@@ -489,7 +490,7 @@ public:
 
         const bool ticking=click.load() && !clickMuted.load();
         const bool isolate=ticking && clickSolo.load();
-        const float cp=clickPan.load()*.01f;
+        const auto clickBalance=audio::panGains(clickPan.load()*.01f,law);
         const float alpha=1.f-std::exp(-502.654825f/rate); // 80 Hz
         float clickMax=0;
         const bool cue=separateClick.load();
@@ -571,9 +572,9 @@ public:
                     }
                     if(first){pulse.l*=downGain;pulse.r*=downGain;}
                 }
-                clickMax=qMax(clickMax,qMax(std::abs(pulse.l),std::abs(pulse.r))*clickGain);
-                const float tickL=pulse.l*clickGain*qMin(1.f,1.f-cp);
-                const float tickR=pulse.r*clickGain*qMin(1.f,1.f+cp);
+                const float tickL=pulse.l*clickGain*clickBalance.left;
+                const float tickR=pulse.r*clickGain*clickBalance.right;
+                clickMax=qMax(clickMax,qMax(std::abs(tickL),std::abs(tickR)));
                 if(cue){
                     cueLeft[offset+i]=qBound(-1.f,tickL,1.f);
                     cueRight[offset+i]=qBound(-1.f,tickR,1.f);

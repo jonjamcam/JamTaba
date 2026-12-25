@@ -49,7 +49,7 @@ public:
     Looper();
     Looper(Looper::Mode initialMode, quint8 maxLayers);
     ~Looper();
-    void addBuffer(const SamplesBuffer &samples); // recording
+    void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false); // recording
     void mixToBuffer(SamplesBuffer &samples); // playing/mixing
 
     void setMainGain(float gain);
@@ -60,7 +60,8 @@ public:
         return index < MAX_LOOP_LAYERS ? layers[index]->takeOutputPeak() : 0.f;
     }
 
-    void setLayerSamples(quint8 layer, const SamplesBuffer &samples);
+    void setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool postPan = false);
+    bool layerIsPostPan(quint8 layer) const;
 
     void startNewCycle(uint samplesInCycle);
 
@@ -192,6 +193,7 @@ private:
     int focusedLayerIndex; // layer clicked by user, used to choose recording layer. Sometimes focused layer will be equal to currentLayerIndex.
     quint8 maxLayers;
 
+    int panLaw = 2;
     float mainGain;
 
     bool resetRequested;

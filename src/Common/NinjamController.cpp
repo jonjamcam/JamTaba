@@ -419,7 +419,9 @@ audio::MetronomeTrackNode *NinjamController::createMetronomeTrackNode(int sample
     audio::metronomeUtils::removeSilenceInBufferStart(offBeatBuffer);
     audio::metronomeUtils::removeSilenceInBufferStart(accentBeatBuffer);
 
-    return new audio::MetronomeTrackNode(firstBeatBuffer, offBeatBuffer, accentBeatBuffer);
+    auto *click = new audio::MetronomeTrackNode(firstBeatBuffer, offBeatBuffer, accentBeatBuffer);
+    click->setPanLaw(mainController->getSettings().getLocalPanLaw());
+    return click;
 }
 
 void NinjamController::recreateMetronome(int newSampleRate)

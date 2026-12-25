@@ -101,8 +101,6 @@ private:
     float gain;
     float boost;
 
-    static const double ROOT_2_OVER_2;
-    static const double PI_OVER_2;
 
     double resamplingCorrection;
 

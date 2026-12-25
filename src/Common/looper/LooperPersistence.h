@@ -36,6 +36,7 @@ struct LoopLayerInfo
     float pan;
     float gain;
     bool locked;
+    bool postPan = false;
 };
 
 class LoopInfo
@@ -44,7 +45,7 @@ public:
     LoopInfo(quint32 bpm, quint16 bpi, const QString &name, bool usingEncodedAudio, quint8 mode);
     LoopInfo();
 
-    void addLayer(bool isLocked, float gain, float pan);
+    void addLayer(bool isLocked, float gain, float pan, bool postPan = false);
 
     bool isValid() const;
 

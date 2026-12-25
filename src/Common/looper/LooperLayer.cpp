@@ -2,7 +2,7 @@
 #include "audio/core/SamplesBuffer.h"
 
 #include <cstring>
-#include <cmath>
+#include "audio/core/PanGains.h"
 #include <QDebug>
 
 #include <QDebug>
@@ -44,6 +44,7 @@ void LooperLayer::reset()
 
 void LooperLayer::zero()
 {
+    setPanContext(panLaw, false);
     outputPeak.store(0.f, std::memory_order_relaxed);
     std::fill(leftChannel.begin(), leftChannel.end(), static_cast<float>(0));
     std::fill(rightChannel.begin(), rightChannel.end(), static_cast<float>(0));
@@ -92,11 +93,19 @@ void LooperLayer::setSamples(const SamplesBuffer &samples)
 
 void LooperLayer::setPan(float pan)
 {
-    // Each slot holds stereo audio, possibly already panned at capture.
-    // Balance only the opposite side so a centered slot passes both at unity.
     this->pan = qBound(-1.f, pan, 1.f);
-    leftGain = this->pan > 0.f ? 1.f - this->pan : 1.f;
-    rightGain = this->pan < 0.f ? 1.f + this->pan : 1.f;
+    const auto gains = audio::panGains(this->pan, panLaw, postPan);
+    leftGain = gains.left;
+    rightGain = gains.right;
+}
+
+void LooperLayer::setPanContext(int law, bool capturedPostPan)
+{
+    if (law == panLaw && capturedPostPan == postPan)
+        return;
+    panLaw = law;
+    postPan = capturedPostPan;
+    setPan(pan);
 }
 
 void LooperLayer::setGain(float gain)

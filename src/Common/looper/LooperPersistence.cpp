@@ -53,12 +53,13 @@ QString LoopInfo::toString(bool showBpm) const
     return text;
 }
 
-void LoopInfo::addLayer(bool isLocked, float gain, float pan)
+void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan)
 {
     LoopLayerInfo layerInfo;
     layerInfo.locked = isLocked;
     layerInfo.gain = gain;
     layerInfo.pan = pan;
+    layerInfo.postPan = postPan;
     layers.append(layerInfo);
 }
 
@@ -117,6 +118,7 @@ void LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encod
             layer["locked"] = looper->layerIsLocked(l);
             layer["gain"] = Utils::poweredGainToLinear(looper->getLayerGain(l));
             layer["pan"] = looper->getLayerPan(l);
+            layer["postPan"] = looper->layerIsPostPan(l);
             layers.append(layer);
         }
         root["layers"] = layers;
@@ -183,7 +185,7 @@ void LoopLoader::load(LoopInfo loopInfo, Looper *looper, uint currentSampleRate,
         SamplesBuffer samples(2, samplesPerInterval);
         bool loadResult = LoopLoader::loadLoopLayerSamples(loadPath, loopInfo.getName(), layer, audioIsEncoded, currentSampleRate, samples);
         if (loadResult) {
-            looper->setLayerSamples(layer, samples);
+            looper->setLayerSamples(layer, samples, layersInfo.at(layer).postPan);
             bool layerIsLocked = layersInfo.at(layer).locked;
             looper->setLayerLockedState(layer, layerIsLocked);
             looper->setLayerGain(layer, Utils::linearGainToPower(layersInfo.at(layer).gain));
@@ -285,7 +287,7 @@ LoopInfo LoopLoader::loadLoopInfo(const QString &loopFilePath)
                 bool isLocked = layer.contains("locked") ? layer["locked"].toBool() : false;
                 float gain = layer.contains("gain") ? layer["gain"].toDouble() : 1.0;
                 float pan = layer.contains("pan") ? layer["pan"].toDouble() : 0.0;
-                loopInfo.addLayer(isLocked, gain, pan);
+                loopInfo.addLayer(isLocked, gain, pan, layer.value("postPan").toBool(false));
             }
         }
         else { // using old loop file format

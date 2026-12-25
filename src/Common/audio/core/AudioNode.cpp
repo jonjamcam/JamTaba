@@ -1,4 +1,5 @@
 #include "AudioNode.h"
+#include "PanGains.h"
 #include "AudioDriver.h"
 #include "SamplesBuffer.h"
 #include "AudioNodeProcessor.h"
@@ -16,8 +17,6 @@ using audio::SamplesBuffer;
 using audio::AudioPeak;
 using audio::AudioNodeProcessor;
 
-const double AudioNode::ROOT_2_OVER_2 = 1.414213562373095 * 0.5;
-const double AudioNode::PI_OVER_2 = 3.141592653589793238463 * 0.5;
 
 void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, std::vector<midi::MidiMessage> &midiBuffer)
 {
@@ -194,15 +193,9 @@ void AudioNode::setPanLaw(int mode)
 
 void AudioNode::updateGains()
 {
-    if (panLaw == 2) { // Stereo balance, unity on the favored side
-        leftGain = pan > 0 ? 1.0f - pan : 1.0f;
-        rightGain = pan < 0 ? 1.0f + pan : 1.0f;
-        return;
-    }
-    const double scale = panLaw == 1 ? 1.0 : ROOT_2_OVER_2;
-    double angle = pan * PI_OVER_2 * 0.5;
-    leftGain = (float)(scale * (cos(angle) - sin(angle)));
-    rightGain = (float)(scale * (cos(angle) + sin(angle)));
+    const auto gains = audio::panGains(pan, panLaw);
+    leftGain = gains.left;
+    rightGain = gains.right;
 }
 
 AudioNode::~AudioNode()

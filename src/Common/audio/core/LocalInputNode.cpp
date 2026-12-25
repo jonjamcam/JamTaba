@@ -351,7 +351,7 @@ void LocalInputNode::preFaderProcess(SamplesBuffer &out) // this function is cal
     captureAfterFader = mainController->getLooperPostFader();
     if (!captureAfterFader)
 #endif
-        looper->addBuffer(out);
+        looper->addBuffer(out, panLaw, false);
 
     if (stereoInverted)
         out.invertStereo();
@@ -362,7 +362,7 @@ void LocalInputNode::mixMonitor(SamplesBuffer &destination)
 {
     // Capture before either monitor route adds loop playback to the live input.
     if (captureAfterFader)
-        looper->addBuffer(internalOutputBuffer);
+        looper->addBuffer(internalOutputBuffer, panLaw, true);
 
     // Muted and non-solo tracks render to a discard buffer. Never send those to Aux.
     auto &mix = mainController->roomMix;

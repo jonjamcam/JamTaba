@@ -518,13 +518,25 @@ void Looper::setActivated(bool activated)
     }
 }
 
-void Looper::addBuffer(const SamplesBuffer &samples)
+void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
 {
     auto hostLock = guardHost();
     if (!activated)
         return;
 
     uint samplesToProcess = qMin(samples.getFrameLenght(), intervalLenght - intervalPosition);
+    if (panLaw != law) {
+        panLaw = law;
+        for (auto *layer : layers)
+            layer->setPanContext(law, layer->isPostPan());
+    }
+    // A fresh take adopts the capture point. Overdubs retain the base take's
+    // context because all audio in a slot shares the same playback fader.
+    if ((isWaitingToRecord() || isRecording()) && currentLayerIndex < maxLayers) {
+        auto *layer = layers[currentLayerIndex];
+        if (!layer->getAvailableSamples())
+            layer->setPanContext(law, postPan);
+    }
     state->addBuffer(samples, samplesToProcess);
 }
 
@@ -828,10 +840,17 @@ bool Looper::canSave() const
     return false;
 }
 
-void Looper::setLayerSamples(quint8 layer, const SamplesBuffer &samples)
+bool Looper::layerIsPostPan(quint8 layer) const
+{
+    auto hostLock = guardHost();
+    return layer < maxLayers && layers[layer]->isPostPan();
+}
+
+void Looper::setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool postPan)
 {
     auto hostLock = guardHost();
     if (layer < maxLayers) {
         layers[layer]->setSamples(samples);
+        layers[layer]->setPanContext(panLaw, postPan);
     }
 }

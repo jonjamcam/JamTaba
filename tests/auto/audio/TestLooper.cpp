@@ -24,8 +24,8 @@ void TestLooper::layerBalance()
         SamplesBuffer output(2, 2);
         output.zero();
         layer.mixTo(output, 2, 0, 1.f);
-        QCOMPARE(output.get(0, 0), left);
-        QCOMPARE(output.get(1, 1), right);
+        QVERIFY(qAbs(output.get(0, 0) - left) < 1e-6f);
+        QVERIFY(qAbs(output.get(1, 1) - right) < 1e-6f);
         QCOMPARE(output.get(1, 0), 0.f);
         QCOMPARE(output.get(0, 1), 0.f);
     };
@@ -38,6 +38,14 @@ void TestLooper::layerBalance()
     check(0.25f, -0.25f);
     layer.setPan(0.f);
     check(0.5f, -0.25f);
+    layer.setPanContext(0, false);
+    check(0.5f * 0.70710678f, -0.25f * 0.70710678f);
+    layer.setPanContext(0, true);
+    check(0.5f, -0.25f);
+    layer.setPanContext(1, false);
+    check(0.5f, -0.25f);
+    layer.setPan(1.f);
+    check(0.f, -0.25f * 1.41421356f);
 }
 
 void TestLooper::tenLayers()

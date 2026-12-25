@@ -181,7 +181,7 @@ struct LocalFader {
     std::atomic<bool> swapped{false};
     float swapMix = 0, swapStep = 0;
     int swapTarget = -1, swapFrames = 0;
-    std::atomic<int> position{100}, pan{0}, panMode{0};
+    std::atomic<int> position{100}, pan{0}, panMode{2};
     // AudioNode::updateGains for PanSlider's nine positions.
     // Right gain is sin((pan + 4) * pi/16), left is its mirror.
     int previousPan = -5, previousMode = -1, panFrames = 0;
@@ -213,17 +213,9 @@ struct LocalFader {
         const int mode = panMode.load(std::memory_order_relaxed);
         if (p != previousPan || mode != previousMode) {
             previousMode = mode;
-            static constexpr float law[] = {0.f, .195090322f, .382683432f, .555570233f,
-                                             .707106781f, .831469612f, .923879533f, .980785280f, 1.f};
-            endL = law[4 - p];
-            endR = law[4 + p];
-            if (mode == 1) {
-                endL *= 1.41421356237f;
-                endR *= 1.41421356237f;
-            } else if (mode == 2) {
-                endL = p > 0 ? 1.f - p * .25f : 1.f;
-                endR = p < 0 ? 1.f + p * .25f : 1.f;
-            }
+            const auto gains = audio::panGains(p * .25f, mode);
+            endL = gains.left;
+            endR = gains.right;
             if (previousPan == -5) {
                 l = endL;
                 r = endR;
@@ -562,9 +554,9 @@ struct FaderSettings {
 
     int loadMode() const {
         QJsonObject root;
-        if (!readRoot(root)) return 0;
-        const int mode = root.value("vst3LocalPanLaw").toInt();
-        return mode == 1 || mode == 2 ? mode : 0;
+        if (!readRoot(root)) return 2;
+        const int mode = root.value("vst3LocalPanLaw").toInt(2);
+        return mode >= 0 && mode <= 2 ? mode : 2;
     }
 
     bool readRoot(QJsonObject& root) const {
@@ -725,7 +717,7 @@ struct RoomLoop {
         window=nullptr;
         room=nullptr;
     }
-    void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames) {
+    void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames,int panLaw,bool postPan) {
         rendered=false;
         std::unique_lock<std::mutex> lock(gate,std::try_to_lock);
         if(!lock || !engine || frames<=0 || frames>65536)return;
@@ -752,7 +744,7 @@ struct RoomLoop {
             // Waiting and recording already include the live signal.
             if(engine->isWaitingToRecord() || engine->isRecording())
                 std::fill_n(replacesInput.data()+offset,count,1);
-            engine->addBuffer(scratch);
+            engine->addBuffer(scratch,panLaw,postPan);
             scratch.zero();
             engine->mixToBuffer(scratch);
             for(int c=0;c<2;++c)
@@ -925,6 +917,7 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     // scratch until the monitor mix is rendered below. No audio-thread allocation.
     auto& first=activeSession->editor->fader;
     auto& other=activeSession->secondFader;
+    const int panLaw=first.panMode.load();
     const bool postFader=activeSession->plugin->getController()->getLooperPostFader();
     const bool dual=activeSession->dualInput.load();
     const bool isolated=dual && (first.soloed.load() || other.soloed.load());
@@ -935,7 +928,7 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
             f.boostDb=first.boostDb.load();f.swapped=first.swapped.load();
             f.muted=first.muted.load();f.soloed=first.soloed.load();
         }
-        f.panMode=first.panMode.load();
+        f.panMode=panLaw;
         const int route=bus.local[i].source.load();
         const int source=route%4;
         const auto* pair=route>=4?aux:in;
@@ -950,9 +943,9 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         }
         auto& loop=activeSession->loops[i];
         loop.source=route;
-        if (!postFader) loop.render(bus,*out,n);
+        if (!postFader) loop.render(bus,*out,n,panLaw,postFader);
         f.apply(*out,rate);
-        if (postFader) loop.render(bus,*out,n);
+        if (postFader) loop.render(bus,*out,n,panLaw,postFader);
         if((isolated && !f.soloed.load()) || f.muted.load())loop.rendered=false;
         if(isolated && !f.soloed.load())out->zero();
         (i?activeSession->secondMeter:activeSession->meter).capture(*out);
@@ -974,7 +967,7 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         if (!auxLoop[i]) activeSession->loops[i].sum(*out);
     if (out->getChannels() == 2)
         activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
-                                   cue->getSamplesArray(0), cue->getSamplesArray(1));
+                                   cue->getSamplesArray(0), cue->getSamplesArray(1),panLaw);
     // Receive writes the click into cue. Add loops afterwards, outside Master.
     for (int i=0; i<(dual ? 2 : 1); ++i)
         if (auxLoop[i]) activeSession->loops[i].sum(*cue);
@@ -1304,6 +1297,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     auto* modes = new QComboBox(page);
                     modes->setObjectName("localPanLaw");
                     modes->setAccessibleName("Pan law");
+                    modes->setToolTip("Applies to inputs, metronome and looper slots.");
                     modes->addItem("Original JamTaba (-3 dB center)");
                     modes->addItem("Equal power compensated (0 dB center)");
                     modes->setItemData(1, "+3 dB at the extremes", Qt::ToolTipRole);
