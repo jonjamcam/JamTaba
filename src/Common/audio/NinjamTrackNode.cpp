@@ -363,6 +363,10 @@ void NinjamTrackNode::setChannelMode(ChannelMode newMode)
 
 void NinjamTrackNode::schefuleSetChannelMode(ChannelMode mode)
 {
+    // Instrument edits also report the current mode. Keep live and queued decoders.
+    if (mode == requestedMode)
+        return;
+    requestedMode = mode;
     this->mode = NinjamTrackNode::Changing; // nothing is played when is 'changing'
 
     pendingCommands.enqueue(new ChangeChannelModeCommand(this, mode));

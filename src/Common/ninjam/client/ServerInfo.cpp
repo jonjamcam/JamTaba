@@ -52,7 +52,7 @@ void ServerInfo::updateUserChannel(const QString &userFullName, const UserChanne
         auto &user = users[userFullName];
 
         user.updateChannelName(channelIndex, serverChannel.getName());
-        user.updateChannelReceiveStatus(channelIndex, serverChannel.isActive());
+        // Receive is a local subscription. A remote rename must preserve it.
         user.updateChannelFlags(channelIndex, serverChannel.getFlags());
     }
 }

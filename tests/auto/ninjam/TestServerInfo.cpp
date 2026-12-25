@@ -40,7 +40,7 @@ void TestServerInfo::addUserChannel()
     //adding some channels
     for (quint8 channelIndex = 0; channelIndex < channelsToAdd; ++channelIndex) {
         QString channelName = "channel " + QString::number(channelIndex);
-        server.addUserChannel(userFullName, UserChannel(channelName, channelIndex));
+        server.addUserChannel(userFullName, UserChannel(channelName, channelIndex, 0, true));
     }
 
     //checking
@@ -76,7 +76,7 @@ void TestServerInfo::removeUserChannel()
     //adding some channels
     for (quint8 channelIndex = 0; channelIndex < channelsToAdd; ++channelIndex) {
         QString channelName = "channel " + QString::number(channelIndex);
-        server.addUserChannel(userFullName, UserChannel(channelName, channelIndex));
+        server.addUserChannel(userFullName, UserChannel(channelName, channelIndex, 0, true));
     }
 
     //removing channels and check
@@ -112,16 +112,34 @@ void TestServerInfo::updateUserChannel()
 
     //adding channels
     for (quint8 index = 0; index < channelsToAdd; ++index) {
-        server.addUserChannel(userFullName, UserChannel("channel name " + QString::number(index), index));
+        server.addUserChannel(userFullName, UserChannel("channel name " + QString::number(index), index, 0, true));
     }
 
     //updating channels names
     for (quint8 index = 0; index < channelsToUpdate; ++index) {
         bool channelIsExpected = index < channelsToAdd;
         QString newName = "newChannelName" + QString::number(index);
-        server.updateUserChannel(userFullName, UserChannel(newName, index));
+        server.updateUserChannel(userFullName, UserChannel(newName, index, 0, true));
         QString channelName = server.getUser(userFullName).getChannel(index).getName();
         QCOMPARE(channelName, channelIsExpected ? newName : QString("invalid"));
     }
 }
 
+
+void TestServerInfo::renameKeepsReceiveState()
+{
+    ServerInfo server("localhost", 2049, 2);
+    const QString user("anon@localhost");
+    server.addUser(User(user));
+    server.addUserChannel(user, UserChannel("Guitar", 0, 0, true));
+    server.addUserChannel(user, UserChannel("Mic", 1, 2, true));
+    server.updateUserChannelReceiveStatus(user, 1, false);
+
+    server.updateUserChannel(user, UserChannel("Electric Guitar", 0, 0, true));
+    server.updateUserChannel(user, UserChannel("Voice", 1, 2, true));
+    const auto updated = server.getUser(user);
+    QCOMPARE(updated.getChannel(0).getName(), QString("Electric Guitar"));
+    QVERIFY(updated.getChannel(0).isActive());
+    QVERIFY(!updated.getChannel(1).isActive());
+    QVERIFY(updated.getChannel(1).isVoiceChatChannel());
+}

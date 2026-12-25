@@ -98,6 +98,8 @@ private:
     QMutex decodersMutex;
 
     ChannelMode mode = Intervalic;
+    // Last request on the control thread, including a switch awaiting the next beat.
+    ChannelMode requestedMode = Intervalic;
 
     moodycamel::ReaderWriterQueue<TrackNodeCommand *> pendingCommands;
 

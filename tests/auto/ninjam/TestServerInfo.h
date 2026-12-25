@@ -18,6 +18,7 @@ private slots:
 
     void updateUserChannel_data();
     void updateUserChannel();
+    void renameKeepsReceiveState();
 };
 
 #endif

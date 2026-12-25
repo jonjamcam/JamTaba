@@ -273,11 +273,16 @@ void Service::process(const UserInfoChangeNotifyMessage &msg)
             currentServer->addUser(user);
         }
 
+        const auto previous = currentServer->getUser(user.getFullName());
         handleUserChannels(user);
 
-        // enable receive for all user channels
+        // A name or icon edit is metadata only. Refresh the subscription mask
+        // once for actual additions/removals, preserving other channels' choices.
         for (const UserChannel &channel : user.getChannels()) {
-            setChannelReceiveStatus(user.getFullName(), channel.getIndex(), true);
+            if (previous.hasChannel(channel.getIndex()) != channel.isActive()) {
+                setChannelReceiveStatus(user.getFullName(), channel.getIndex(), channel.isActive());
+                break;
+            }
         }
     }
 }
