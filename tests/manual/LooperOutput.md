@@ -38,3 +38,12 @@ Repeat in standalone and VST3 using a fresh profile and a stereo loop.
    left and the overdub plays on the right. Check both output pairs.
 5. Restart, verify the checkbox stayed selected, then disable it and confirm
    the existing recordings sound unchanged.
+
+## Slot balance
+
+Use a stereo input with different levels on left and right. Set input pan law
+to stereo balance, center the input and slot, and set all gains to unity.
+Record one layer, silence the input, then compare playback against the live
+reference on each output pair. Expect 0 dB difference on each side.
+Pan hard left and right and verify the retained side stays at its original
+level. Repeat with post-fader capture and check that input pan is applied once.

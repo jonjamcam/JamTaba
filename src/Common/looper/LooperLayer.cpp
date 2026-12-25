@@ -92,21 +92,11 @@ void LooperLayer::setSamples(const SamplesBuffer &samples)
 
 void LooperLayer::setPan(float pan)
 {
-    if (pan < -1)
-        pan = -1;
-
-    if (pan > 1)
-        pan = 1;
-
-    this->pan = pan;
-
-    // update pain gain values
-    const static double ROOT_2_OVER_2 = 1.414213562373095 *0.5;
-    const static double PI_OVER_2 = 3.141592653589793238463 * 0.5;
-
-    double angle = pan * PI_OVER_2 * 0.5;
-    leftGain = (float)(ROOT_2_OVER_2 * (cos(angle) - sin(angle)));
-    rightGain = (float)(ROOT_2_OVER_2 * (cos(angle) + sin(angle)));
+    // Each slot holds stereo audio, possibly already panned at capture.
+    // Balance only the opposite side so a centered slot passes both at unity.
+    this->pan = qBound(-1.f, pan, 1.f);
+    leftGain = this->pan > 0.f ? 1.f - this->pan : 1.f;
+    rightGain = this->pan < 0.f ? 1.f + this->pan : 1.f;
 }
 
 void LooperLayer::setGain(float gain)

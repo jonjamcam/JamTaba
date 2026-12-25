@@ -6,8 +6,39 @@
 #include <QtGlobal>
 
 #include "looper/Looper.h"
+#include "looper/LooperLayer.h"
 
 using namespace audio;
+
+void TestLooper::layerBalance()
+{
+    LooperLayer layer;
+    layer.prepareForNewCycle(2, false);
+    SamplesBuffer input(2, 2);
+    input.zero();
+    input.set(0, 0, 0.5f);
+    input.set(1, 1, -0.25f);
+    layer.setSamples(input);
+
+    auto check = [&](float left, float right) {
+        SamplesBuffer output(2, 2);
+        output.zero();
+        layer.mixTo(output, 2, 0, 1.f);
+        QCOMPARE(output.get(0, 0), left);
+        QCOMPARE(output.get(1, 1), right);
+        QCOMPARE(output.get(1, 0), 0.f);
+        QCOMPARE(output.get(0, 1), 0.f);
+    };
+    check(0.5f, -0.25f);
+    layer.setPan(-1.f);
+    check(0.5f, 0.f);
+    layer.setPan(1.f);
+    check(0.f, -0.25f);
+    layer.setPan(0.5f);
+    check(0.25f, -0.25f);
+    layer.setPan(0.f);
+    check(0.5f, -0.25f);
+}
 
 void TestLooper::tenLayers()
 {
