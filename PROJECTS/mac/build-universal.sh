@@ -42,8 +42,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hoste
     test ! -e /usr/local/bin/brew
     sudo mv /opt/homebrew "$JT_WORK/runner-brew"
     trap 'sudo mv /opt/homebrew "$JT_WORK/test-brew" && sudo mv "$JT_WORK/runner-brew" /opt/homebrew' EXIT
-    sudo mkdir -p /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
-    sudo chown "$(id -un)" /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,var,Cellar,Caskroom,Frameworks}
+    sudo mkdir -p /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,share/man,share/man/man1,var,Cellar,Caskroom,Frameworks}
+    sudo chown "$(id -un)" /opt/homebrew /usr/local/{Homebrew,bin,etc,include,lib,opt,sbin,share,share/man,share/man/man1,var,Cellar,Caskroom,Frameworks}
     cp -R "$JT_WORK/brew/." /opt/homebrew/
     mkdir -p /opt/homebrew/Caskroom
     cp -R "$JT_WORK/brew/." /usr/local/Homebrew/
