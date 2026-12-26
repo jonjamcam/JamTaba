@@ -223,6 +223,7 @@ NinjamTrackView QProgressBar                /* The progress bar in bottom of nin
 }
 
 /* instruments menu */
+LocalTrackGroupView InstrumentsButton:disabled,
 InstrumentsButton:enabled:!hover
 {
     border: none;

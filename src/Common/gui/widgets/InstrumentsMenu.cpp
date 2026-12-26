@@ -114,7 +114,10 @@ InstrumentsButton::InstrumentsButton(const QIcon &defaultIcon, const QList<QIcon
     const QSize iconSize(32, 32);
 
     setIconSize(iconSize);
-    setIcon(defaultIcon);
+    // Keep the themed artwork legible while channel metadata is locked.
+    auto initial = defaultIcon;
+    initial.addPixmap(defaultIcon.pixmap(iconSize), QIcon::Disabled);
+    setIcon(initial);
 
     toolBar = createToolBar(icons, iconSize);
 
@@ -124,7 +127,9 @@ InstrumentsButton::InstrumentsButton(const QIcon &defaultIcon, const QList<QIcon
 void InstrumentsButton::setInstrumentIcon(quint8 instrumentIconIndex)
 {
     if (instrumentIconIndex < icons.size()) {
-        setIcon(icons.at(instrumentIconIndex));
+        auto selected = icons.at(instrumentIconIndex);
+        selected.addPixmap(selected.pixmap(iconSize()), QIcon::Disabled);
+        setIcon(selected);
         selectedIcon = instrumentIconIndex;
         emit iconChanged(selectedIcon);
     }
