@@ -32,6 +32,7 @@
 #include <QSignalBlocker>
 #include <atomic>
 #include <cmath>
+#include <climits>
 #include "audio/core/SamplesBuffer.h"
 #include "gui/widgets/Slider.h"
 #include "JamTabaPlugin.h"
@@ -700,6 +701,9 @@ struct RoomLoop {
     audio::SamplesBuffer scratch{2,256};
     audio::SamplesBuffer monitor{2,65536};
     bool rendered=false, soloMonitor=false;
+    // Per-cycle diagnostics before monitor routing. Publish only at the boundary.
+    int renderedFrames=0, trailingZeros=0;
+    std::atomic<int> lastSpan{0}, lastRendered{0}, lastZeros{0};
     std::atomic<bool> separateLoop{false};
     std::array<unsigned char,65536> replacesInput{};
     int source=0;
@@ -730,6 +734,12 @@ struct RoomLoop {
         for(int offset=0;offset<frames;){
             if(g.bpm!=bpm || g.bpi!=bpi || g.generation!=generation)break;
             if(edge!=g.first){
+                if(edge>=0 && g.first>edge && g.first-edge<=INT_MAX){
+                    lastRendered.store(renderedFrames);
+                    lastZeros.store(trailingZeros);
+                    lastSpan.store(int(g.first-edge));
+                }
+                renderedFrames=trailingZeros=0;
                 edge=g.first;
                 engine->startNewCycle(uint(g.last-g.first));
             }
@@ -745,6 +755,13 @@ struct RoomLoop {
                 std::fill_n(replacesInput.data()+offset,count,1);
             for(int c=0;c<2;++c)
                 std::copy_n(scratch.getSamplesArray(c),count,monitor.getSamplesArray(c)+offset);
+            renderedFrames+=count;
+            const auto* left=scratch.getSamplesArray(0);
+            const auto* right=scratch.getSamplesArray(1);
+            int tail=0;
+            while(tail<count && left[count-1-tail]==0.f && right[count-1-tail]==0.f)
+                ++tail;
+            trailingZeros=tail==count ? trailingZeros+tail : tail;
             offset+=count;
             g.now+=count;
             if(offset<frames && g.now==g.last && !bus.loopGrid(g,offset))break;
@@ -977,15 +994,22 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     if(isolated && !loopSolo)out->add(*cue);
     cue->zero();
 
+    // As in 6d8371f1, sum main loops before receive and cue loops after
+    // the click. Snapshot each destination once so a route switch cannot
+    // duplicate or drop the block. Solo only gates monitoring, never capture.
+    RoomLoop* cueLoops[2]={};
+    for(int i=0;i<(dual?2:1);++i){
+        auto& loop=activeSession->loops[i];
+        if(loopSolo ? !loop.soloMonitor : (isolated && !inputSolo[i]))continue;
+        if(hasCue && loop.separateLoop.load())cueLoops[i]=&loop;
+        else loop.sum(*out);
+    }
     // Keep the receive clock and decoding active even while monitoring a solo.
     if (out->getChannels() == 2)
         activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
                                    cue->getSamplesArray(0), cue->getSamplesArray(1),panLaw,localSolo,hasCue);
-    for(int i=0;i<(dual?2:1);++i){
-        auto& loop=activeSession->loops[i];
-        if(loopSolo ? !loop.soloMonitor : (isolated && !inputSolo[i]))continue;
-        loop.sum(hasCue && loop.separateLoop.load() ? *cue : *out);
-    }
+    for(auto* loop:cueLoops)
+        if(loop)loop->sum(*cue);
     activeSession->editor->master.apply(*out, rate);
     activeSession->outputMeter.capture(*out);
     return true;
@@ -1159,6 +1183,8 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                 // the audio thread. Leave recorded layers intact on a vote.
                 engine->startNewCycle(uint(g.last-g.first+1));
                 engine->startNewCycle(uint(g.last-g.first));
+                slot.renderedFrames=slot.trailingZeros=0;
+                slot.lastSpan.store(0);
                 slot.generation=g.generation;slot.edge=g.first;
                 slot.bpm=g.bpm;slot.bpi=g.bpi;
                 slot.engine=engine;
@@ -1229,6 +1255,12 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     const uint beat=uint((g.now-g.first)*g.bpi/(g.last-g.first));
                     slot.window->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),beat);
                     slot.window->updateDrawings();
+                    if(auto* label=slot.window->findChild<QLabel*>("loopNameLabel")){
+                        const int span=slot.lastSpan.load();
+                        label->setToolTip(span ? QObject::tr("Last interval: %1 frames at %2 Hz\nRendered: %3 frames\nTrailing zero frames before routing: %4")
+                            .arg(span).arg(session.plugin->rate).arg(slot.lastRendered.load())
+                            .arg(slot.lastZeros.load()) : QString());
+                    }
                 }
             });
         }

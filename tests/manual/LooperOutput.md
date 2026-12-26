@@ -85,3 +85,14 @@ with a second client listening after the NINJAM interval delay.
 
 - Disable Transmit on one input. Its local monitor should continue while
   its room send stops. Check the other input is unaffected.
+
+## VST3 saved loop tail regression
+
+Use a 44,100 Hz REAPER project and a 120 BPM, 16 BPI room. Open a saved
+three-layer loop with audio through its last beat. Mute the live input,
+leave the looper unmuted, and play at least three complete intervals.
+Hover over the saved loop name. Expect 352,800 rendered frames per interval.
+Note the trailing zero count before routing (intentional rests also count).
+Check the final beat on 1/2 and 3/4 separately, then with looper solo.
+Repeat after closing and reopening the editor. Verify that switching outputs
+never doubles playback and that loop mute leaves unmuted live audio audible.
