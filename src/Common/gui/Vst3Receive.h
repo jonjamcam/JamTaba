@@ -24,8 +24,37 @@ namespace vst3room {
 // Only mix() runs on the host audio thread.
 class Receive {
 public:
+    struct MeterBlock {
+        float peakL=0, peakR=0, energyL=0, energyR=0;
+        void add(float l, float r) {
+            peakL=qMax(peakL,std::abs(l));
+            peakR=qMax(peakR,std::abs(r));
+            energyL+=l*l;
+            energyR+=r*r;
+        }
+    };
+    struct Meter {
+        std::atomic<float> peakL{0}, peakR{0}, rmsL{0}, rmsR{0};
+        // Keep each channel's loudest block until the UI drains it.
+        void publish(const MeterBlock& block, int count) {
+            if(count<=0) return;
+            hold(peakL,block.peakL);
+            hold(peakR,block.peakR);
+            hold(rmsL,std::sqrt(block.energyL/count));
+            hold(rmsR,std::sqrt(block.energyR/count));
+        }
+        static void hold(std::atomic<float>& value, float sample) {
+            if(sample>value.load(std::memory_order_relaxed))
+                value.store(sample,std::memory_order_relaxed);
+        }
+        struct Reading { float peakL, peakR, rmsL, rmsR; };
+        Reading take() {
+            return {peakL.exchange(0),peakR.exchange(0),rmsL.exchange(0),rmsR.exchange(0)};
+        }
+    };
     struct Strip {
-        std::atomic<int> trimDb{0}, gain{100}, pan{0}, peak{0}, rms{0};
+        std::atomic<int> trimDb{0}, gain{100}, pan{0};
+        Meter meter;
         std::atomic<int> encodedChannels{0};
         std::atomic<bool> receiving{true}, lowCut{false};
         // Filter history belongs exclusively to the audio thread.
@@ -36,7 +65,8 @@ public:
         std::atomic<unsigned> version{0};
     };
     Strip strips[64];
-    std::atomic<int> clickPan{0}, clickPeak{0};
+    std::atomic<int> clickPan{0};
+    Meter clickMeter, roomMeter;
     std::atomic<bool> separateClick{false};
     std::atomic<bool> clickSolo{false}, clickMuted{false};
     std::atomic<int> firstLevel{100},midiOffset{0};
@@ -311,7 +341,7 @@ public:
         if(split>=0 && !changed)tx.plan(edge+d,newLength);
         return true;
     }
-    std::atomic<int> volume{100}, peakL{0}, peakR{0};
+    std::atomic<int> volume{100};
     std::atomic<bool> muted{false};
     int progress() const {
         const auto now=clock.load()-delay.load();
@@ -351,7 +381,7 @@ public:
         if(!ids.contains(key)) return;
         auto& t=strips[ids.take(key)];
         ++t.version;
-        t.receiving=true; t.lowCut=false; t.solo=false; t.mute=false; t.trimDb=0; t.gain=100; t.pan=0; t.peak=0; t.rms=0; t.encodedChannels=0;
+        t.receiving=true; t.lowCut=false; t.solo=false; t.mute=false; t.trimDb=0; t.gain=100; t.pan=0; t.meter.take(); t.encodedChannels=0;
     }
     void reset(bool clearPlayers=true) {
         stopLocal();
@@ -366,7 +396,7 @@ public:
             for(auto& channel:local){channel.solo=false;channel.mute=false;}
         }
         else if(follow.load()==Locked || follow.load()==Waiting) follow=Mismatch;
-        provisional=false; anchor=-1; peakL=0; peakR=0; allocated=0; split=-1;
+        provisional=false; anchor=-1; roomMeter.take(); clickMeter.take(); allocated=0; split=-1;
         clips.swap(old);
     }
     int beat() const {
@@ -495,10 +525,9 @@ public:
         const bool isolate=ticking && clickSolo.load();
         const auto clickBalance=audio::panGains(clickPan.load()*.01f,law);
         const float alpha=1.f-std::exp(-502.654825f/rate); // 80 Hz
-        float clickMax=0;
+        MeterBlock clickBlock, roomBlock;
         const bool cue=hasCue && separateClick.load();
         const float clickGain=(!cue && muted.load())?0.f:clickVolume.load()*.005f;
-        float l=0,r=0;
         for(int offset=0;offset<frames;offset+=256) {
             Frame sum[256]{};
             const int count=qMin(256,frames-offset);
@@ -510,7 +539,7 @@ public:
                 const float x=t.gain.load()*.01f, g=x*x*x*std::pow(10.f,t.trimDb.load()/20.f), pan=t.pan.load()*.01f;
                 const float gl=g*qMin(1.f,1.f-pan), gr=g*qMin(1.f,1.f+pan);
                 const bool cut=t.lowCut.load();
-                float peak=0, energy=0;
+                MeterBlock stripBlock;
                 const int end=int(qMin<qint64>(count,clip.start+qint64(clip.pcm.size())-pos));
                 for(int i=int(qMax<qint64>(0,clip.start-pos));i<end;++i) {
                     const auto& v=clip.pcm[size_t(pos+i-clip.start)];
@@ -527,13 +556,9 @@ public:
                         a-=t.dcL; b-=t.dcR;
                     }
                     sum[i].l+=a;sum[i].r+=b;
-                    energy+=a*a+b*b;
-                    peak=qMax(peak,qMax(std::abs(a),std::abs(b)));
+                    stripBlock.add(a,b);
                 }
-                const int level=int(qMin(2.15f,peak)*1000);
-                if(level>t.peak.load()) t.peak.store(level);
-                const int rms=int(qMin(2.15f,std::sqrt(energy/(2.f*count)))*1000);
-                if(rms>t.rms.load()) t.rms.store(rms);
+                t.meter.publish(stripBlock,count);
             }
             auto index=intervalAt(pos);
             auto downbeat=boundary(index), next=boundary(index+1);
@@ -577,7 +602,7 @@ public:
                 }
                 const float tickL=pulse.l*clickGain*clickBalance.left;
                 const float tickR=pulse.r*clickGain*clickBalance.right;
-                clickMax=qMax(clickMax,qMax(std::abs(tickL),std::abs(tickR)));
+                clickBlock.add(tickL,tickR);
                 if(cue && !localSolo){
                     cueLeft[offset+i]=qBound(-1.f,tickL,1.f);
                     cueRight[offset+i]=qBound(-1.f,tickR,1.f);
@@ -586,13 +611,12 @@ public:
                 const float b=qBound(-1.f,sum[i].r*gain+(cue?0.f:tickR),1.f);
                 if(!localSolo){left[offset+i]+=a;right[offset+i]+=b;}
                 // Meter the room fader independently of the metronome and final clamp.
-                l=qMax(l,std::abs(sum[i].l*gain));r=qMax(r,std::abs(sum[i].r*gain));
+                roomBlock.add(sum[i].l*gain,sum[i].r*gain);
             }
         }
         if(split>=0 && playback+frames>=edge){beats=newBpi;roomTempo=newBpm;}
-        if(int(clickMax*1000)>clickPeak.load()) clickPeak.store(int(clickMax*1000));
-        if (int(l*1000)>peakL.load()) peakL.store(int(l*1000));
-        if (int(r*1000)>peakR.load()) peakR.store(int(r*1000));
+        clickMeter.publish(clickBlock,frames);
+        roomMeter.publish(roomBlock,frames);
     }
 };
 }

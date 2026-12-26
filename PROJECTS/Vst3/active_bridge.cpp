@@ -1810,7 +1810,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 QString scoped = css;
                                 // Match the standalone selectors without overriding the theme's button states.
                                 scoped.replace(QStringLiteral("NinjamTrackView"),QStringLiteral("QFrame#roomStrip"));
-                                scoped.replace(QStringLiteral("MetronomePanel"),QStringLiteral("QWidget#roomMetronome"));
+                                scoped.replace(QStringLiteral("MetronomePanel"),QStringLiteral("QWidget[objectName=\"roomMetronome\"]"));
                                 scoped.replace(QStringLiteral("PreferencesDialog"), QStringLiteral("QDialog#vst3Preferences"));
                                 if (name == QStringLiteral("Black_nm"))
                                     scoped += QStringLiteral("\nQDialog#vst3Preferences QLabel { color: rgb(230,230,230); }");

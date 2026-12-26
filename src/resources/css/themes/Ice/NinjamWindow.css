@@ -204,12 +204,6 @@ NinjamPanel
     border-radius: 6px;
 }
 
-MetronomePanel #soloButton,
-MetronomePanel #muteButton
-{
-    background-color: rgb(180,207,250);
-}
-
 #panelCombos QCheckBox,
 #panelCombos QLabel             /* The labels in left side of comboboxes (bpi, bpm, accents and shape) */
 {

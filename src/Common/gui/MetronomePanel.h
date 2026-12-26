@@ -28,8 +28,8 @@ public:
 signals:
     void gainSliderChanged(int value);
     void panSliderChanged(int value);
-    void muteButtonClicked();
-    void soloButtonClicked();
+    void muteButtonToggled(bool checked);
+    void soloButtonToggled(bool checked);
     void preferencesButtonClicked();
     void floatingWindowButtonToggled(bool checked);
 

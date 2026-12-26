@@ -82,7 +82,9 @@ LooperWindow::LooperWindow(QWidget *parent, MainController *mainController) :
         buttons->addWidget(button);
     }
     ui->mainVolumeLayout->addLayout(buttons);
-    ui->mainVolumeLayout->addLayout(ui->mainLevelSlider->createFaderLayout(tr("Looper master")));
+    auto *masterFader = ui->mainLevelSlider->createFaderLayout(tr("Looper master"));
+    masterFader->setAlignment(ui->mainLevelSlider, Qt::AlignHCenter);
+    ui->mainVolumeLayout->addLayout(masterFader);
     connect(masterMute, &QPushButton::clicked, this, [this](bool on) {
         if (looper) looper->setMasterMuted(on);
     });

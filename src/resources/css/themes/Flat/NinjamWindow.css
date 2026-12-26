@@ -137,12 +137,6 @@ NinjamPanel
     border: 1px solid rgb(190, 190, 190);
 }
 
-MetronomePanel #soloButton,
-MetronomePanel #muteButton
-{
-    background-color: white;
-}
-
 NinjamPanel QComboBox
 {
     background-color: rgba(0, 0, 0, 30);

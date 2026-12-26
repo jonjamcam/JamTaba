@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include "gui/IconFactory.h"
+#include "MetronomeButtons.h"
 #include "gui/widgets/InstrumentsMenu.h"
 #include <QToolButton>
 #include <QCheckBox>
@@ -925,7 +926,7 @@ class RoomPage final : public QWidget {
         auto* gain=new AudioSlider(panel);
         gain->setObjectName("levelSlider");
         gain->setOrientation(Qt::Vertical);
-        gain->setStereo(false);
+        gain->setStereo(true);
         gain->setPaintingDbMarkers(true);
         gain->setMinimumWidth(narrow?35:60);
         gain->setMinimumHeight(140);gain->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
@@ -1047,9 +1048,9 @@ class RoomPage final : public QWidget {
                 pan->setToolTip(Qt::convertFromPlainText(channel+" - "+mode+tr(" - Pan left / right")));
 
             }
-            const int peak=t->peak.exchange(0);
-            gain->setPeak(peak*.001f,t->rms.exchange(0)*.001f);
-            const bool lit=peak>3;
+            const auto levels=t->meter.take();
+            gain->setPeak(levels.peakL,levels.peakR,levels.rmsL,levels.rmsR);
+            const bool lit=qMax(levels.peakL,levels.peakR)>=.004f;
             if(channelTitle->property("signal").toBool()!=lit){
                 channelTitle->setProperty("signal",lit);
                 channelTitle->setStyleSheet(lit?"border-bottom:2px solid #24bc8e;":"");
@@ -1774,7 +1775,7 @@ public:
             controls->addLayout(clickRow);
             auto* clickLevel=new AudioSlider(this);
             clickLevel->setOrientation(Qt::Horizontal);
-            clickLevel->setStereo(false);
+            clickLevel->setStereo(true);
             clickLevel->setPaintingDbMarkers(true);
             clickLevel->setFixedHeight(20);
             clickLevel->setMinimumWidth(168);
@@ -1793,6 +1794,7 @@ public:
             for(auto* b:{clickMute,clickSolo}){
                 b->setCheckable(true);
             }
+            linkMetronomeButtons(clickMute, clickSolo);
             receive->clickSolo=false;
             receive->clickMuted=false;
             connect(clickMute,&QPushButton::toggled,this,[this](bool v){receive->clickMuted=v;});
@@ -2171,8 +2173,10 @@ public:
             followTimer->start(100);
             auto* timer=new QTimer(this);
             connect(timer,&QTimer::timeout,this,[this,slider,interval,clickLevel,compactBeat]{
-                clickLevel->setPeak(receive->clickPeak.exchange(0)*.001f,0.f);
-                slider->setPeak(receive->peakL.exchange(0)*.001f,receive->peakR.exchange(0)*.001f,0.f,0.f);
+                const auto tick=receive->clickMeter.take();
+                clickLevel->setPeak(tick.peakL,tick.peakR,tick.rmsL,tick.rmsR);
+                const auto roomLevels=receive->roomMeter.take();
+                slider->setPeak(roomLevels.peakL,roomLevels.peakR,roomLevels.rmsL,roomLevels.rmsR);
 
                 const int beat=receive->beat();
                 if(joined && receive->roomTempo.load()>0){

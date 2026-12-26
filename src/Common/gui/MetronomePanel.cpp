@@ -1,3 +1,4 @@
+#include "MetronomeButtons.h"
 #include "MetronomePanel.h"
 #include "ui_MetronomePanel.h"
 #include "IconFactory.h"
@@ -31,8 +32,9 @@ void MetronomePanel::setupSignals()
 {
     connect(ui->levelSlider, &QSlider::valueChanged, this, &MetronomePanel::gainSliderChanged);
     connect(ui->panSlider, &QSlider::valueChanged, this, &MetronomePanel::panSliderChanged);
-    connect(ui->muteButton, &QPushButton::clicked, this, &MetronomePanel::muteButtonClicked);
-    connect(ui->soloButton, &QPushButton::clicked, this, &MetronomePanel::soloButtonClicked);
+    linkMetronomeButtons(ui->muteButton, ui->soloButton);
+    connect(ui->muteButton, &QPushButton::toggled, this, &MetronomePanel::muteButtonToggled);
+    connect(ui->soloButton, &QPushButton::toggled, this, &MetronomePanel::soloButtonToggled);
 
     connect(ui->preferencesButton, &QPushButton::clicked, this, &MetronomePanel::preferencesButtonClicked);
     connect(ui->floatingWindowButton, &QPushButton::toggled, this, &MetronomePanel::floatingWindowButtonToggled);

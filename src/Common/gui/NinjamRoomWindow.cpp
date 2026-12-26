@@ -276,8 +276,8 @@ MetronomePanel *NinjamRoomWindow::createMetronomePanel()
 
     connect(panel, &MetronomePanel::gainSliderChanged, this, &NinjamRoomWindow::setMetronomeFaderPosition);
     connect(panel, &MetronomePanel::panSliderChanged, this, &NinjamRoomWindow::setMetronomePanSliderPosition);
-    connect(panel, &MetronomePanel::muteButtonClicked, this, &NinjamRoomWindow::toggleMetronomeMuteStatus);
-    connect(panel, &MetronomePanel::soloButtonClicked, this, &NinjamRoomWindow::toggleMetronomeSoloStatus);
+    connect(panel, &MetronomePanel::muteButtonToggled, this, &NinjamRoomWindow::setMetronomeMuteStatus);
+    connect(panel, &MetronomePanel::soloButtonToggled, this, &NinjamRoomWindow::setMetronomeSoloStatus);
     connect(panel, &MetronomePanel::preferencesButtonClicked, this, &NinjamRoomWindow::showMetronomePreferences);
     connect(panel, &MetronomePanel::floatingWindowButtonToggled, this, &NinjamRoomWindow::showMetronomeFloatingWindow);
 
@@ -370,16 +370,14 @@ void NinjamRoomWindow::setMetronomeFaderPosition(int value)
     mainController->setTrackGain(controller::NinjamController::METRONOME_TRACK_ID, value/100.0);
 }
 
-void NinjamRoomWindow::toggleMetronomeMuteStatus()
+void NinjamRoomWindow::setMetronomeMuteStatus(bool checked)
 {
-    mainController->setTrackMute(controller::NinjamController::METRONOME_TRACK_ID, !mainController->trackIsMuted(
-                                     controller::NinjamController::METRONOME_TRACK_ID));
+    mainController->setTrackMute(controller::NinjamController::METRONOME_TRACK_ID, checked);
 }
 
-void NinjamRoomWindow::toggleMetronomeSoloStatus()
+void NinjamRoomWindow::setMetronomeSoloStatus(bool checked)
 {
-    mainController->setTrackSolo(controller::NinjamController::METRONOME_TRACK_ID, !mainController->trackIsSoloed(
-                                     controller::NinjamController::METRONOME_TRACK_ID));
+    mainController->setTrackSolo(controller::NinjamController::METRONOME_TRACK_ID, checked);
 }
 
 void NinjamRoomWindow::resetBpiComboBox()

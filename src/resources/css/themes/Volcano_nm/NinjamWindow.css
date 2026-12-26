@@ -165,14 +165,6 @@ NinjamPanel
     border-radius: 3px;
 }
 
-MetronomePanel #soloButton,
-MetronomePanel #muteButton
-{
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-    stop: 0.0 #FDE5A9,
-    stop: 1.0 #FFB301);
-}
-
 #panelCombos QCheckBox,
 #panelCombos QLabel             /* The labels in left side of comboboxes (bpi, bpm, accents and shape) */
 {
