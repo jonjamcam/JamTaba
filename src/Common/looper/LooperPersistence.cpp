@@ -9,6 +9,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QJsonDocument>
 #include <QFileInfo>
+#include <climits>
 
 using audio::LoopInfo;
 using audio::LoopSaver;
@@ -206,18 +207,36 @@ bool LoopLoader::loadAudioFile(const QString &filePath, uint currentSampleRate, 
         return false;
     }
 
+    const uint intervalFrames = out.getFrameLenght();
     auto fileReader = FileReaderFactory::createFileReader(filePath);
     quint32 audioFileSampleRate = 0;
     if (!fileReader->read(filePath, out, audioFileSampleRate))
         return false;
 
-    bool needResample = audioFileSampleRate > 0 && currentSampleRate != audioFileSampleRate;
-    if (needResample) {
+    if (audioFileSampleRate && currentSampleRate && currentSampleRate != audioFileSampleRate) {
+        // WAV and Ogg readers limit decoding to the supplied buffer. A faster
+        // source needs more frames for the same interval, before resampling.
+        if (intervalFrames && out.getFrameLenght() == intervalFrames &&
+            audioFileSampleRate > currentSampleRate) {
+            const quint64 needed = (quint64(intervalFrames) * audioFileSampleRate
+                                    + currentSampleRate - 1) / currentSampleRate;
+            if (needed > INT_MAX || audioFileSampleRate > 768000)
+                return false;
+            out.setFrameLenght(uint(needed));
+            out.zero();
+            quint32 rate = 0;
+            if (!fileReader->read(filePath, out, rate) || rate != audioFileSampleRate)
+                return false;
+        }
+        const quint64 frames = (quint64(out.getFrameLenght()) * currentSampleRate
+                          + audioFileSampleRate / 2) / audioFileSampleRate;
+        if (!frames || frames > INT_MAX / 2)
+            return false;
         SamplesBufferResampler resampler;
-        uint desiredLenght = currentSampleRate/static_cast<float>(audioFileSampleRate) * out.getFrameLenght();
-        const SamplesBuffer resampledBuffer = resampler.resample(out, desiredLenght);
-        out.setFrameLenght(desiredLenght);
-        out.set(resampledBuffer);
+        const auto &converted = resampler.resample(out, int(frames));
+        // Crop only after conversion. Ogg may pad a short decode with zeros.
+        out.setFrameLenght(intervalFrames ? qMin(intervalFrames, uint(frames)) : uint(frames));
+        out.set(converted);
     }
 
     return true;

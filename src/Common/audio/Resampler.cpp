@@ -12,7 +12,7 @@ void SimpleResampler::process(const float *in, int inLength, float *out, int out
     for (int i = 0; i < outLenght; ++i) {
         int cursor = (int)doubleCursor;
         double frac = (cursor < inLength-1) ? doubleCursor - cursor : 0; // the last input samples are just copied
-        out[i] = in[cursor] * (1.0-frac) + in[cursor+1] * frac;
+        out[i] = frac == 0 ? in[cursor] : in[cursor] * (1.0-frac) + in[cursor+1] * frac;
         doubleCursor += step;
     }
 }

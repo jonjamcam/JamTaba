@@ -1,6 +1,9 @@
 #include "TestLooper.h"
 
 #include <QString>
+#include <QTemporaryDir>
+#include "looper/LooperPersistence.h"
+#include "file/WaveFileWriter.h"
 #include "audio/core/SamplesBuffer.h"
 #include <QTest>
 #include <QtGlobal>
@@ -9,6 +12,30 @@
 #include "looper/LooperLayer.h"
 
 using namespace audio;
+
+void TestLooper::savedLoopTail()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath("layer_0.wav");
+    for (uint source : {44100u, 48000u, 96000u}) {
+        SamplesBuffer saved(2, source);
+        saved.zero();
+        for (uint i = source - source / 20; i < source; ++i) {
+            saved.set(0, i, 0.5f);
+            saved.set(1, i, -0.5f);
+        }
+        WaveFileWriter().write(path, saved, source, 16);
+        for (uint host : {44100u, 48000u}) {
+            SamplesBuffer restored(2, host);
+            QVERIFY(LoopLoader::loadAudioFile(path, host, restored));
+            QCOMPARE(restored.getFrameLenght(), host);
+            QVERIFY(restored.get(0, host - 1) > 0.45f);
+            QVERIFY(restored.get(1, host - 1) < -0.45f);
+            QCOMPARE(restored.get(0, host / 2), 0.f);
+        }
+    }
+}
 
 void TestLooper::layerBalance()
 {
