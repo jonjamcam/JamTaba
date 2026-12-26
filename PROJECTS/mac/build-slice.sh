@@ -86,7 +86,7 @@ cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S PROJECTS/Vst3 -B "$build/vst" -G Xco
     -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO -DCMAKE_OSX_ARCHITECTURES="$cpu" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
     -DCMAKE_PREFIX_PATH="$qt" -DVST3_SDK_ROOT="$JT_WORK/sdk" \
     -DPLUGIN_CORE_LIB="$build/core/libJamTabaPluginCore.a"
-cmake --build "$build/vst" --config Release --target JamTabaRevival validator --parallel 3
+cmake --build "$build/vst" --config Release --target JamTabaRevival validator --parallel 3 -- ARCHS="$cpu"
 ditto "$build/vst/VST3/Release/JamTabaRevival.vst3" "$out/JamTabaRevival.vst3"
 ;;
 *) exit 2 ;;

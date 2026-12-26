@@ -87,6 +87,12 @@ for product in app au vst3; do
             mkdir -p "$(dirname "$target")"
             ditto "$dest/JamTaba.component" "$target"
             killall -u "$USER" AudioComponentRegistrar || true
+            # Wait for the new registrar to discover the installed component.
+            for attempt in {1..15}; do
+                /usr/bin/auvaltool -a > "$JT_WORK/registered.txt"
+                if grep -Eq "aufx[[:space:]]+smxr[[:space:]]+JTBA" "$JT_WORK/registered.txt"; then break; fi
+                sleep 2
+            done
             for cpu in arm64 x86_64; do
                 arch -"$cpu" /usr/bin/auvaltool -v aufx smxr JTBA | tee "$dest/auval-$cpu.txt"
             done
