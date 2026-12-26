@@ -70,7 +70,18 @@ with a second client listening after the NINJAM interval delay.
   including any MIDI instrument, continues to reach the second client.
 - Solo a loop and an input together. Loop solo takes priority. Stop the loop
   and confirm that input solo resumes. M wins over S on the same source.
-- M on an input silences its live signal and loop on both the monitor and send.
-  Test a single muted subchannel alongside an unmuted sibling.
+- With Transmit on, check the following combinations locally and remotely.
+  Repeat with loop outputs 1/2 and 3/4, both pre- and post-fader recording,
+  and a muted subchannel alongside an unmuted sibling. During count-in and
+  overdub, confirm a muted mic cannot enter the loop. Unmute mid-cycle and
+  verify the existing loop stayed in sync.
+
+  | Input M | Looper M | Expected during playback |
+  | --- | --- | --- |
+  | Off | Off | Live and loop |
+  | On | Off | Loop only |
+  | Off | On | Live only |
+  | On | On | Silence |
+
 - Disable Transmit on one input. Its local monitor should continue while
   its room send stops. Check the other input is unaffected.

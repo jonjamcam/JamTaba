@@ -943,13 +943,11 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         }
         auto& loop=activeSession->loops[i];
         loop.source=route;
+        // Mute only live samples, before both capture points and loop playback.
+        if(inputMute[i])out->zero();
         if (!postFader) loop.render(bus,*out,n,panLaw,postFader);
         f.apply(*out,rate);
         if (postFader) loop.render(bus,*out,n,panLaw,postFader);
-        if(inputMute[i]){
-            loop.rendered=false;
-            out->zero();
-        }
         // Cue is empty until receive.mix. Stage only the selected dry monitors
         // here, leaving both room sends untouched by solo.
         if(inputSolo[i]){

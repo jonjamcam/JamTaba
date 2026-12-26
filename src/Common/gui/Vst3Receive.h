@@ -276,7 +276,8 @@ public:
         const auto now=clock.load();
         if(mask&(1u<<i)){
             auto& ch=local[i];
-            const float level=ch.mute.load()?0.f:ch.volume.load()*.01f;
+            // The bridge applies input mute before adding independent loop playback.
+            const float level=ch.volume.load()*.01f;
             const float pan=ch.pan.load()*.01f;
             ch.encoder.capture(l,r,n,now,0,level*qMin(1.f,1.f-pan),level*qMin(1.f,1.f+pan));
         }

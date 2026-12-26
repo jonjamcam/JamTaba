@@ -35,9 +35,11 @@ LocalInputNode *LocalInputGroup::getInputNode(quint8 index) const
 void LocalInputGroup::mixGroupedInputs(SamplesBuffer &out)
 {
     for (auto inputTrack : groupedInputs) {
-        // The monitor mixer still processes muted nodes for timing and recording.
+#ifndef JAMTABA_STANDALONE
         if (inputTrack->isMuted()) continue;
-        auto lastBuffer = inputTrack->getLastBuffer();
+#endif
+        // Standalone already gated the live input. Keep its loop in the send.
+        const auto &lastBuffer = inputTrack->getLastBuffer();
         if (lastBuffer.getChannels() == out.getChannels()) {
             out.add(lastBuffer);
         }

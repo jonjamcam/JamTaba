@@ -61,16 +61,19 @@ void AudioMixer::process(const SamplesBuffer &in, SamplesBuffer &out, int sample
     }
     for (auto *node : nodes) {
         bool audible = !hasSolo || node->isSoloed();
+        bool muteWholeNode = node->isMuted();
 #ifdef JAMTABA_STANDALONE
+        auto *input = dynamic_cast<audio::LocalInputNode *>(node);
+        // LocalInputNode mutes the live source before it adds loop playback.
+        if (input) muteWholeNode = false;
         if (roomMix && roomMix->soloLoops) {
-            auto *input = dynamic_cast<audio::LocalInputNode *>(node);
             audible = input && input->getLooper()->masterSoloed() && !input->getLooper()->isStopped();
         }
 #endif
         // Solo changes the monitor destination only. Keep processing MIDI,
         // loop timing and the input buffer used by the network encoder.
         auto *destination = &out;
-        if (node->isMuted() || !audible) {
+        if (muteWholeNode || !audible) {
             discard.setFrameLenght(out.getFrameLenght());
             discard.zero();
             destination = &discard;
