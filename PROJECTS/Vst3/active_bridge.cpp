@@ -71,6 +71,7 @@
 #include <QScreen>
 #include <pthread.h>
 #include "../mac/qt_host.h"
+QMacNativeWidget* createMacView();
 void attachMacView(QMacNativeWidget*, void*, int, int);
 void detachMacView(QMacNativeWidget*);
 #endif
@@ -2113,7 +2114,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
         preview->setWindowFlags(Qt::FramelessWindowHint);
         preview->setAttribute(Qt::WA_NativeWindow);
 #else
-        session.container.reset(new QMacNativeWidget);
+        session.container.reset(createMacView());
         preview->setParent(session.container.get(), Qt::Widget);
         session.container->setAttribute(Qt::WA_NativeWindow);
 #endif
