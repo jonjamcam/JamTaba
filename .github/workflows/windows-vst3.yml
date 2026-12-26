@@ -137,7 +137,7 @@ jobs:
 
   desktop:
     if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64' && (inputs.platform == 'macos' || inputs.platform == 'linux')
-    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || 'ubuntu-22.04' }}
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-26' || 'ubuntu-22.04' }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
