@@ -70,34 +70,56 @@ run_slice() {
 for cpu in arm64 x86_64; do run_slice "$cpu" prepare; done
 diff -u "$JT_WORK/arm64/required.txt" "$JT_WORK/x86_64/required.txt"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo 'deps_ready=true' >> "$GITHUB_OUTPUT"; fi
-for cpu in arm64 x86_64; do run_slice "$cpu" build; done
 package="$JT_WORK/Universal"
-python3 PROJECTS/mac/universal.py merge "$JT_WORK/arm64/products" "$JT_WORK/x86_64/products" "$package" | tee "$JT_WORK/minimum-os.txt"
+mkdir "$package"
+failed=0
+for product in app au vst3; do
+    # A fresh shell with errexit prevents failed checks from publishing a bundle.
+    set +e
+    (
+        set -euo pipefail
+        for cpu in arm64 x86_64; do run_slice "$cpu" "$product"; done
+        dest="$JT_WORK/merged-$product"
+        python3 PROJECTS/mac/universal.py merge "$JT_WORK/arm64/products-$product" "$JT_WORK/x86_64/products-$product" "$dest" "$product" | tee "$JT_WORK/$product-minimum.txt"
+        if [[ "$product" == au && "${GITHUB_ACTIONS:-}" == true ]]; then
+            target="$HOME/Library/Audio/Plug-Ins/Components/JamTaba.component"
+            test ! -e "$target"
+            mkdir -p "$(dirname "$target")"
+            ditto "$dest/JamTaba.component" "$target"
+            killall -u "$USER" AudioComponentRegistrar || true
+            for cpu in arm64 x86_64; do
+                arch -"$cpu" /usr/bin/auvaltool -v aufx smxr JTBA | tee "$dest/auval-$cpu.txt"
+            done
+        elif [[ "$product" == vst3 ]]; then
+            for cpu in arm64 x86_64; do
+                validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
+                test -x "$validator"
+                arch -"$cpu" "$validator" "$dest/JamTabaRevival.vst3" | tee "$dest/validator-$cpu.txt"
+            done
+        fi
+    )
+    status=$?
+    set -e
+    if (( status )); then
+        echo "::error::Universal build failed for $product"
+        failed=1
+        continue
+    fi
+    mv "$JT_WORK/merged-$product/"* "$package/"
+    cat "$JT_WORK/$product-minimum.txt" >> "$package/minimum-os.txt"
+done
+test -s "$package/minimum-os.txt"
 for cpu in arm64 x86_64; do
     cp "$JT_WORK/$cpu/versions.txt" "$package/versions-$cpu.txt"
 done
-cp "$JT_WORK/minimum-os.txt" PROJECTS/mac/TESTING.md "$package/"
-# auval discovers components by registration, so use an isolated hosted account.
-if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    target="$HOME/Library/Audio/Plug-Ins/Components/JamTaba.component"
-    test ! -e "$target"
-    mkdir -p "$(dirname "$target")"
-    ditto "$package/JamTaba.component" "$target"
-    killall -u "$USER" AudioComponentRegistrar || true
-fi
-for cpu in arm64 x86_64; do
-    echo "Validating $cpu"
-    validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
-    test -x "$validator"
-    arch -"$cpu" "$validator" "$package/JamTabaRevival.vst3" | tee "$package/validator-$cpu.txt"
-    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-        arch -"$cpu" /usr/bin/auvaltool -v aufx smxr JTBA | tee "$package/auval-$cpu.txt"
-    fi
-done
+cp PROJECTS/mac/TESTING.md "$package/"
 if [[ -n "${CERT:-}" ]]; then
     ditto -c -k --keepParent "$package" "$JT_WORK/test.zip"
     shasum -a 256 "$JT_WORK/test.zip"
     ssl=/opt/homebrew/opt/openssl@3/bin/openssl
     printf %s "$CERT" | "$ssl" base64 -d -A | "$ssl" x509 -inform DER -out "$JT_WORK/recipient.pem"
-    "$ssl" cms -encrypt -binary -aes-256-cbc -in "$JT_WORK/test.zip" -outform DER -out test.cms "$JT_WORK/recipient.pem"
+    "$ssl" cms -encrypt -binary -aes-256-cbc -in "$JT_WORK/test.zip" -outform DER -out "$JT_WORK/test.cms" "$JT_WORK/recipient.pem"
+    mv "$JT_WORK/test.cms" test.cms
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "package_ready=true" >> "$GITHUB_OUTPUT"; fi
 fi
+exit "$failed"

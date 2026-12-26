@@ -127,7 +127,12 @@ def audit(root, path):
             require(root.resolve() in dest.parents and macho(dest), f"Invalid dependency {dest}")
 
 
-def merge(arm, intel, result):
+def selected(product):
+    names = dict(zip(("app", "au", "vst3"), PRODUCTS))
+    return (names[product],) if product else PRODUCTS
+
+
+def merge(arm, intel, result, products=PRODUCTS):
     left, right = binaries(arm), binaries(intel)
     require(left == right, f"Different dependency trees: {left ^ right}")
     shutil.copytree(arm, result, symlinks=True)
@@ -136,7 +141,7 @@ def merge(arm, intel, result):
         run("lipo", "-create", arm / rel, intel / rel, "-output", output)
         output.chmod(0o755)
         audit(result, output)
-    for name in (VIEW, *PRODUCTS):
+    for name in ((VIEW,) if PRODUCTS[1] in products else ()) + products:
         bundle = result / name
         main = executable(bundle)
         files = [bundle / rel for rel in binaries(bundle)]
@@ -152,7 +157,7 @@ def merge(arm, intel, result):
                 run("codesign", "--force", "--sign", "-", path)
         run("codesign", "--force", "--sign", "-", bundle)
         run("codesign", "--verify", "--deep", "--strict", bundle)
-    for name in PRODUCTS:
+    for name in products:
         bundle = result / name
         for rel in binaries(bundle):
             audit(bundle, bundle / rel)
@@ -161,9 +166,10 @@ def merge(arm, intel, result):
 if __name__ == "__main__":
     if sys.argv[1] == "stage":
         base = Path(sys.argv[2])
-        for name in (*PRODUCTS, VIEW):
+        products = selected(sys.argv[4] if len(sys.argv) > 4 else None)
+        for name in products + ((VIEW,) if PRODUCTS[1] in products else ()):
             stage(base / name, sys.argv[3])
     elif sys.argv[1] == "merge":
-        merge(*map(Path, sys.argv[2:]))
+        merge(*map(Path, sys.argv[2:5]), products=selected(sys.argv[5] if len(sys.argv) > 5 else None))
     else:
         raise SystemExit("Expected stage or merge")

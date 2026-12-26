@@ -43,6 +43,13 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             u.merge(self.root, self.root / "missing", self.root / "result")
 
+    def test_independent_products(self):
+        for key, bundle in zip(("app", "au", "vst3"), u.PRODUCTS):
+            self.assertEqual(u.selected(key), (bundle,))
+        self.assertEqual(u.selected(None), u.PRODUCTS)
+        with self.assertRaises(KeyError):
+            u.selected("unknown")
+
     def test_deployment_metadata(self):
         for command in ("cmd LC_BUILD_VERSION\n minos 14.2", "cmd LC_VERSION_MIN_MACOSX\n cmdsize 16\n version 14.2"):
             with patch.object(u, "run", return_value=command):

@@ -77,7 +77,10 @@ openssl x509 -in recipient.pem -outform DER | openssl base64 -A
 Use that last line of output for test_certificate, platform macos and
 branch revival-build-64. Leave distribute off. Without a certificate, the
 manual workflow runs validation only and does not upload binaries.
-After success, use the run ID within the two-day artifact window. Use
+Each format is staged, merged and verified independently. If a format fails,
+the job stays red but can still upload an encrypted archive of the formats
+that passed. Check minimum-os.txt for the included products.
+Use the run ID within the two-day artifact window. Use
 OpenSSL 3 for CMS decryption.
 
 ```sh
@@ -89,4 +92,4 @@ unzip -tq "$RUN_ID/Universal.zip"
 ```
 
 Compare the hash with the Mac job log. Send the verified ZIP privately to
-the tester, including TESTING.md and both sets of validator logs.
+the tester, including TESTING.md and validator logs for each included plug-in.
