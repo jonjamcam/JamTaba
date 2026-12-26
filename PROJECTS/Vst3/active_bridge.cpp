@@ -200,8 +200,7 @@ struct LocalFader {
         if (value != previous || boost != previousBoost) {
             previousBoost = boost;
             const float x = value / 100.0f;
-            // Fixed factors for the original +/-12 dB steps, using the fader ramp.
-            const float factor = boost > 0 ? 3.981071706f : (boost < 0 ? .251188643f : 1.f);
+            const float factor = std::pow(10.f, boost / 20.f);
             target = x * x * x * factor; // AudioSlider's original cubic law
             if (previous < 0) gain = target; // restored before first audio
             remaining = gain == target ? 0 : qMax(1, rate / 200);
@@ -541,7 +540,7 @@ struct FaderSettings {
         const int db = root.value("inputs").toObject().value("channels").toArray().at(0).toObject()
             .value("subchannels").toArray().at(0).toObject().value("boost").toInt();
         // Older default subchannels can contain 1 (unity).
-        return db == 12 || db == -12 ? db : 0;
+        return BoostSpinBox::normalizedDb(db);
     }
 
     bool loadSwap() const {
@@ -1923,8 +1922,8 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                 if(auto* boost=group->findChild<BoostSpinBox*>("boostSpinBox")){
                     boost->setEnabled(true);
                     for(auto* arrow:boost->findChildren<QToolButton*>())arrow->setEnabled(true);
-                    const int db=stored.value("boost").toInt();
-                    if(db>0)boost->setToMax();else if(db<0)boost->setToMin();else boost->setToOff();
+                    const int db=BoostSpinBox::normalizedDb(stored.value("boost").toInt());
+                    boost->setBoostDb(db);
                     f->boostDb=db;
                     QObject::connect(boost,&BoostSpinBox::boostChanged,boost,[f,save](int v){f->boostDb=v;save("boost",v);});
                 }
@@ -1977,10 +1976,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     arrow->setEnabled(true);
                 }
                 const int db = fader->boostDb.load();
-                if (db > 0) boost->setToMax();
-                else if (db < 0) boost->setToMin();
-                else boost->setToOff();
-                boost->updateToolTip();
+                boost->setBoostDb(db);
                 QObject::connect(boost, &BoostSpinBox::boostChanged, boost, [fader, saveTimer, &session](int value) {
                     fader->boostDb.store(value);
                     session.prefs.pendingBoost = value;

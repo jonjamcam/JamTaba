@@ -11,6 +11,12 @@ class BoostSpinBox : public QFrame
 public:
     explicit BoostSpinBox(QWidget *parent);
 
+    static int normalizedDb(int db)
+    {
+        // Old settings may store 1 for unity.
+        return db >= MIN_BOOST_VALUE && db <= MAX_BOOST_VALUE && db % BOOST_STEP == 0 ? db : 0;
+    }
+    void setBoostDb(int db);
     void setToMax();
     void setToMin();
     void setToOff();
@@ -36,9 +42,9 @@ private:
 
     void showToolTip();
 
-    static const int BOOST_STEP = 12;
-    static const int MIN_BOOST_VALUE = -BOOST_STEP;
-    static const int MAX_BOOST_VALUE = BOOST_STEP;
+    static const int BOOST_STEP = 3;
+    static const int MIN_BOOST_VALUE = -12;
+    static const int MAX_BOOST_VALUE = 12;
 
     int boostValue;
 

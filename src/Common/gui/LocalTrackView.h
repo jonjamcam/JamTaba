@@ -23,7 +23,7 @@ public:
     explicit LocalTrackView(PreviewOnly);
     LocalTrackView(controller::MainController *mainController, int channelIndex);
 
-    void setInitialValues(float initialGain, BaseTrackView::Boost boostValue, float initialPan, bool muted, bool stereoInverted);
+    void setInitialValues(float initialGain, int boostDb, float initialPan, bool muted, bool stereoInverted);
 
     virtual ~LocalTrackView();
 
@@ -52,7 +52,6 @@ public:
 
     void mute(bool b);
     void solo(bool b);
-    void initializeBoostSpinBox(Boost boostValue);
 
     void setTintColor(const QColor &color) override;
 

@@ -911,7 +911,7 @@ persistence::LocalInputTrackSettings MainWindow::getInputsSettings() const
             int midiDevice = inputNode->getMidiDeviceIndex();
             int midiChannel = inputNode->getMidiChannelIndex();
             float gain = Utils::poweredGainToLinear(inputNode->getGain());
-            float boost = Utils::linearToDb(inputNode->getBoost());
+            int boost = qRound(Utils::linearToDb(inputNode->getBoost()));
             float pan = inputNode->getPan();
             bool muted = inputNode->isMuted();
             bool stereoInverted = inputNode->isStereoInverted();
@@ -1122,8 +1122,7 @@ void MainWindow::removeAllInputLocalTracks()
 // this function is overrided in MainWindowStandalone to load input selections and plugins
 void MainWindow::initializeLocalSubChannel(LocalTrackView *localTrackView, const SubChannel &subChannel)
 {
-    auto boostValue = BaseTrackView::intToBoostValue(subChannel.boost);
-    localTrackView->setInitialValues(subChannel.gain, boostValue, subChannel.pan, subChannel.muted, subChannel.stereoInverted);
+    localTrackView->setInitialValues(subChannel.gain, subChannel.boost, subChannel.pan, subChannel.muted, subChannel.stereoInverted);
 }
 
 void MainWindow::openLooperWindow(uint trackID)

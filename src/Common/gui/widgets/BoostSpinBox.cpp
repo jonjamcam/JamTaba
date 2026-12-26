@@ -60,44 +60,20 @@ void BoostSpinBox::setOrientation(Qt::Orientation orientation)
     }
 }
 
-void BoostSpinBox::setToMax()
+void BoostSpinBox::setBoostDb(int db)
 {
-    if (boostValue == MAX_BOOST_VALUE)
-        return;
-
-    boostValue = MAX_BOOST_VALUE;
-
+    db = normalizedDb(db);
+    const bool changed = boostValue != db;
+    boostValue = db;
     updateButtons();
     updateToolTip();
-
-    emit boostChanged(boostValue);
+    if (changed)
+        emit boostChanged(boostValue);
 }
 
-void BoostSpinBox::setToOff()
-{
-    if (boostValue == 0)
-        return;
-
-    boostValue = 0;
-
-    updateButtons();
-    updateToolTip();
-
-    emit boostChanged(boostValue);
-}
-
-void BoostSpinBox::setToMin()
-{
-    if (boostValue == MIN_BOOST_VALUE)
-        return;
-
-    boostValue = MIN_BOOST_VALUE;
-
-    updateButtons();
-    updateToolTip();
-
-    emit boostChanged(boostValue);
-}
+void BoostSpinBox::setToMax() { setBoostDb(MAX_BOOST_VALUE); }
+void BoostSpinBox::setToOff() { setBoostDb(0); }
+void BoostSpinBox::setToMin() { setBoostDb(MIN_BOOST_VALUE); }
 
 void BoostSpinBox::updateToolTip()
 {
@@ -126,13 +102,7 @@ void BoostSpinBox::increaseBoost()
     if (!canIncrease())
         return;
 
-    boostValue += BOOST_STEP;
-
-    updateButtons();
-    updateToolTip();
-
-    emit boostChanged(boostValue);
-
+    setBoostDb(boostValue + BOOST_STEP);
     showToolTip();
 }
 
@@ -146,12 +116,6 @@ void BoostSpinBox::decreaseBoost()
     if (!canDecrease())
         return;
 
-    boostValue -= BOOST_STEP;
-
-    updateButtons();
-    updateToolTip();
-
-    emit boostChanged(boostValue);
-
+    setBoostDb(boostValue - BOOST_STEP);
     showToolTip();
 }

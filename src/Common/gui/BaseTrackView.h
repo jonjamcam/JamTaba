@@ -31,19 +31,6 @@ public:
     BaseTrackView(controller::MainController *mainController, long trackID);
     virtual ~BaseTrackView();
 
-    enum Boost {
-        ZERO, MINUS, PLUS
-    };
-
-    static Boost intToBoostValue(int intValue)
-    {
-        if (intValue == 0)
-            return Boost::ZERO;
-        if (intValue > 0)
-            return Boost::PLUS;
-        return Boost::MINUS;
-    }
-
     inline long getTrackID() const
     {
         return trackID;
@@ -74,6 +61,7 @@ public:
     static const int WIDE_WIDTH;
 
 protected:
+    void setBoostStatus(float newBoostValue);
 
     controller::MainController *mainController;
 
@@ -140,7 +128,6 @@ private slots:
     void setGainSliderPosition(float newGainValue);
     void setMuteStatus(bool newMuteStatus);
     void setSoloStatus(bool newSoloStatus);
-    void setBoostStatus(float newBoostValue);
 };
 
 inline QColor BaseTrackView::getTintColor() const

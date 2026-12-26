@@ -179,12 +179,7 @@ methods (like midi messages).
 
 void BaseTrackView::setBoostStatus(float newBoostValue)
 {
-    if (newBoostValue > 1.0) // boost value is a gain multiplier, 1.0 means 0 dB boost (boost OFF)
-        boostSpinBox->setToMax();
-    else if (newBoostValue < 1.0)
-        boostSpinBox->setToMin();
-    else
-        boostSpinBox->setToOff(); // 0 dB - OFF
+    boostSpinBox->setBoostDb(newBoostValue > 0 ? qRound(Utils::linearToDb(newBoostValue)) : -12);
 }
 
 void BaseTrackView::setGainSliderPosition(float newGainValue)

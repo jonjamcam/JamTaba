@@ -227,16 +227,8 @@ void NinjamTrackView::setInitialValues(const persistence::CacheEntry &initialVal
     if (settings.isRememberingMute() && initialValues.isMuted())
         muteButton->click();
 
-    if (settings.isRememberingBoost()) {
-        if (initialValues.getBoost() < 1.0) {
-            boostSpinBox->setToMin(); // -12 dB
-        } else {
-            if (initialValues.getBoost() > 1.0) // +12 dB
-                boostSpinBox->setToMax();
-            else
-                boostSpinBox->setToOff();
-        }
-    }
+    if (settings.isRememberingBoost())
+        setBoostStatus(initialValues.getBoost());
 
     if (settings.isRememberingLowCut()) {
         quint8 lowCutState = initialValues.getLowCutState();

@@ -138,7 +138,7 @@ LocalTrackView::LocalTrackView(controller::MainController *mainController, int c
     trackID = mainController->addInputTrackNode(this->inputNode);
     bindThisViewWithTrackNodeSignals();// now is secure bind this LocalTrackView with the respective TrackNode model
 
-    setInitialValues(1.0f, BaseTrackView::Boost::ZERO, 0.0f, false, false);
+    setInitialValues(1.0f, 0, 0.0f, false, false);
 
     setActivatedStatus(false);
 
@@ -163,12 +163,12 @@ void LocalTrackView::bindThisViewWithTrackNodeSignals()
     connect(inputNode, &audio::LocalInputNode::stereoInversionChanged, this, &LocalTrackView::setStereoInversion);
 }
 
-void LocalTrackView::setInitialValues(float initialGain, BaseTrackView::Boost boostValue,
+void LocalTrackView::setInitialValues(float initialGain, int boostDb,
                                       float initialPan, bool muted, bool stereoInverted)
 {
     inputNode->setGain(initialGain);
     inputNode->setPan(initialPan);
-    initializeBoostSpinBox(boostValue);
+    boostSpinBox->setBoostDb(boostDb);
     if (muted)
         inputNode->setMute(muted);
 
@@ -195,16 +195,6 @@ void LocalTrackView::solo(bool b)
 {
     getInputNode()->setSolo(b); // audio only
     soloButton->setChecked(b); // gui only
-}
-
-void LocalTrackView::initializeBoostSpinBox(Boost boostValue)
-{
-    if (boostValue == Boost::PLUS)
-        boostSpinBox->setToMax();
-    else if (boostValue == Boost::MINUS)
-        boostSpinBox->setToMin();
-    else
-        boostSpinBox->setToOff(); // 0 dB - OFF
 }
 
 QSize LocalTrackView::sizeHint() const
