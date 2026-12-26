@@ -21,6 +21,7 @@ qt5_add_resources(JAMTABA_RESOURCES "${JAMTABA_QRC}")
 smtg_add_vst3plugin(JamTabaRevival prototype.cpp ${JAMTABA_RESOURCES})
 target_include_directories(JamTabaRevival PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
 if(APPLE)
+    target_sources(JamTabaRevival PRIVATE "${VST3_SDK_ROOT}/public.sdk/source/main/macmain.cpp")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
         libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
