@@ -17,6 +17,7 @@ class LocalTrackGroupView : public TrackGroupView
 public:
     LocalTrackGroupView(int index, MainWindow *mainWindow);
     QLineEdit *createInstrumentNameEditor();
+    void setInstrumentEditingEnabled(bool enabled);
 
     virtual ~LocalTrackGroupView();
 

@@ -125,8 +125,11 @@ QString LocalTrackGroupView::getChannelGroupName() const
 
 void LocalTrackGroupView::updateInstrumentTip()
 {
-    const auto name = getChannelGroupName();
-    const auto help = tr("Click to select an instrument. Right-click to edit its name.");
+    const auto boundName = instrumentsButton->property("channelName");
+    const auto name = boundName.isValid() ? boundName.toString() : getChannelGroupName();
+    const auto help = instrumentsButton->isEnabled()
+        ? tr("Click to select an instrument. Right-click to edit its name.")
+        : tr("Leave the room to change the instrument or its name.");
     instrumentsButton->setToolTip(Qt::convertFromPlainText(name.isEmpty() ? help : name + "\n" + help));
     instrumentsButton->setAccessibleName(name.isEmpty() ? tr("Instrument") : name);
 }
@@ -177,9 +180,23 @@ QLineEdit *LocalTrackGroupView::createInstrumentNameEditor()
     return editor;
 }
 
+// Older receivers can reset playback on a name-only channel update.
+void LocalTrackGroupView::setInstrumentEditingEnabled(bool enabled)
+{
+    if (videoChannel) return;
+    if (!enabled) {
+        if (auto *editor = findChild<QLineEdit *>("instrumentNameEditor")) {
+            editor->setModified(false);
+            editor->hide();
+        }
+    }
+    instrumentsButton->setEnabled(enabled);
+    updateInstrumentTip();
+}
+
 void LocalTrackGroupView::editInstrumentName()
 {
-    if (videoChannel || !instrumentEditor) return;
+    if (videoChannel || !instrumentEditor || !instrumentsButton->isEnabled()) return;
     instrumentEditor->setText(getChannelGroupName());
     instrumentEditor->show();
     instrumentEditor->setFocus(Qt::OtherFocusReason);
@@ -387,7 +404,8 @@ void LocalTrackGroupView::populateMenu(QMenu &menu)
 {
 #ifdef JAMTABA_STANDALONE
     if (!videoChannel) {
-        menu.addAction(tr("Edit instrument name..."), this, &LocalTrackGroupView::editInstrumentName);
+        menu.addAction(tr("Edit instrument name..."), this, &LocalTrackGroupView::editInstrumentName)
+            ->setEnabled(instrumentsButton->isEnabled());
         menu.addSeparator();
     }
 #endif

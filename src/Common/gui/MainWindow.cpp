@@ -1075,6 +1075,10 @@ LocalTrackGroupView *MainWindow::addLocalChannel(int channelGroupIndex, int inst
     localGroupChannels.append(localChannel);
 
     localChannel->setInstrumentIcon(instrumentIndex);
+#ifdef JAMTABA_STANDALONE
+    if (mainController->isPlayingInNinjamRoom())
+        localChannel->setInstrumentEditingEnabled(false);
+#endif
     ui.localTracksLayout->addWidget(localChannel);
 
     if (createFirstSubchannel) {
@@ -1823,7 +1827,8 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
             if(index!=InstrumentIndex::JamTabaIcon && instrumentIndexToString(index)!=name)
                 icon->setInstrumentIcon(quint8(InstrumentIndex::JamTabaIcon));
         });
-        auto editName=[editor,field]{
+        auto editName=[editor,field,icon]{
+            if(!icon->isEnabled())return;
             editor->setText(field->text());
             editor->show();
             editor->setFocus(Qt::OtherFocusReason);
@@ -3136,6 +3141,9 @@ void MainWindow::showFeedbackAboutUnblockedUserInChat(const QString &userFullNam
 void MainWindow::enableLooperButtonInLocalTracks(bool enable)
 {
     for (auto trackGroupView : localGroupChannels) {
+#ifdef JAMTABA_STANDALONE
+        trackGroupView->setInstrumentEditingEnabled(!enable);
+#endif
         auto tracks = trackGroupView->getTracks<LocalTrackView *>();
         for (auto track : tracks) {
             track->enableLopperButton(enable);

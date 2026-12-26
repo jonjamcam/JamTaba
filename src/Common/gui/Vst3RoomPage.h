@@ -1179,6 +1179,8 @@ private:
         endTx(false);
         setProperty("loopRoomActive",false);
         joined = false;
+        for(auto& group : inputGroups)
+            if(group) group->setInstrumentEditingEnabled(true);
         roomLog.close();
         clearVote(false);clearVote(true);
         watchdog.stop();
@@ -1222,6 +1224,7 @@ public:
         auto* tx=group->findChild<QPushButton*>("xmitButton");
         stripTx[i]=tx;
         inputGroups[i]=qobject_cast<LocalTrackGroupView*>(group);
+        if(inputGroups[i] && !ended) inputGroups[i]->setInstrumentEditingEnabled(false);
         if(tx && tx->isChecked()){
             lobbyMask|=1u<<i;
             if(!i || dual)pendingMask|=1u<<i;
@@ -1652,6 +1655,10 @@ public:
                 level->setRange(0,1000);level->setValue(0);level->setTextVisible(false);level->setFixedSize(65,10);
                 int x=0;
                 for(auto* w:QList<QWidget*>{enabled,field,icons,source,vol,pan,m,s,level})rows->addWidget(w,i+1,x++);
+                // This dialog exists only in the room. Keep routing editable.
+                field->setEnabled(false);
+                icons->setEnabled(false);
+                field->setToolTip(tr("Leave the room to change the instrument or its name."));
                 sources[i]=source;solos[i]=s;
             }
             channelName->show();instrument->show();
