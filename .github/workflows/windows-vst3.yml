@@ -2,6 +2,10 @@ name: Windows x64 VST3 Build 64
 on:
   workflow_dispatch:
     inputs:
+      test_6d8371f1:
+        type: boolean
+        description: 'Test Windows VST3 at 6d8371f1'
+        default: false
       platform:
         description: Test platform
         type: choice
@@ -31,6 +35,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ inputs.test_6d8371f1 && !inputs.standalone && '6d8371f18388ee290402f83e7363d5ed466b5e85' || github.sha }}
+      - if: inputs.test_6d8371f1 && !inputs.standalone
+        run: |
+          if ((git rev-parse HEAD) -ne '6d8371f18388ee290402f83e7363d5ed466b5e85') { throw "Unexpected source revision" }
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
