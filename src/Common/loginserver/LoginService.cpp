@@ -631,17 +631,23 @@ RoomInfo LoginService::buildRoomInfoFromJson(const QJsonObject &jsonObject)
     auto serverNameText = jsonObject.contains("name") ? jsonObject["name"].toString() : QString("Error");
     auto name =  getServerName(serverNameText);
     int port = getServerPort(serverNameText);
-    int maxUsers = jsonObject.contains("user_max") ? jsonObject["user_max"].toString().toInt() : getServerGuessedMaxUsers(name, port);
-    if (name.contains(QRegExp("discordonlinejammingcentral|mutant"))) maxUsers--; // ugly hack to get bots subtracted from maxusers in jamroomview
+    // The directory sends counts as strings or numbers. user_count can be
+    // stale and cannot tell us how many musicians are in the users array.
+    const int advertised = jsonObject.value("user_max").toVariant().toInt();
+    const int limit = jsonObject.value("user_limit").toVariant().toInt();
+    int maxUsers = advertised > 0 ? advertised :
+                   limit > 0 ? limit : getServerGuessedMaxUsers(name, port);
     auto streamLink = jsonObject.contains("stream") ? jsonObject["stream"].toString() : QString("");
     int bpi = jsonObject.contains("bpi") ? jsonObject["bpi"].toString().toInt() : 16;
     int bpm = jsonObject.contains("bpm") ? jsonObject["bpm"].toString().toInt() : 120;
 
     auto usersArray = jsonObject.contains("users") ? jsonObject["users"].toArray() : QJsonArray();
     QList<UserInfo> users;
+    bool listedBot = false;
     for (int i = 0; i < usersArray.size(); ++i) {
         auto userObject = usersArray[i].toObject();
         auto userName = userObject.contains("name") ? userObject["name"].toString() : QString("Error");
+        listedBot = listedBot || ninjam::client::Service::isBotName(userName);
         auto userIp = userObject.contains("ip") ? userObject["ip"].toString() : QString("Error");
         float latitude = userObject.contains("lat") ? userObject["lat"].toString().toFloat() : 0;
         float longitude = userObject.contains("lon") ? userObject["lon"].toString().toFloat() : 0;
@@ -656,5 +662,20 @@ RoomInfo LoginService::buildRoomInfoFromJson(const QJsonObject &jsonObject)
         if (path.size() <= 300 && !path.contains("..") && allowed.match(path).hasMatch())
             users.last().avatarPath = path;
     }
+    // Ninbot omits the resident bot from these rosters but includes it in
+    // user_max. Cockos lists the bot explicitly and has its own parser.
+    const auto host = name.toLower();
+    const bool residentBot =
+        (host == "ninbot.com" && port >= 2049 && port <= 2054) ||
+        (host == "ninbot.rootsociety.nl" && port == 8001) ||
+        (host == "ninjamer.com" && port >= 2049 && port <= 2052) ||
+        host.contains("discordonlinejammingcentral") || host.contains("mutant");
+    // Listed bots already occupy a slot in isFull() and are deducted by
+    // JamRoomViewPanel. A lower user_limit may already exclude the bot.
+    if (residentBot && !listedBot && (advertised > 0 || limit <= 0))
+        --maxUsers;
+    if (limit > 0 && !listedBot)
+        maxUsers = qMin(maxUsers, limit);
+
     return RoomInfo(name, port, maxUsers, users, 0, bpi, bpm, streamLink);
 }
