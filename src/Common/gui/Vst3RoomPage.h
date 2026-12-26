@@ -257,7 +257,7 @@ class RoomPage final : public QWidget {
             }
             sendEnabled[i]->setChecked(button->isChecked());
             // A pending send can always be cancelled, even with the DAW stopped.
-            button->setEnabled(ended || ((!i || dual) && (!server || server->getMaxChannels()>0)));
+            button->setEnabled(ended || ((!i || dual) && (!server || server->getMaxChannels()>i)));
         }
     }
     QVariantMap prefs;
@@ -341,9 +341,6 @@ class RoomPage final : public QWidget {
     QProgressBar* localLevel[2]{};
     bool dual=false;
     unsigned activeMask=0;
-    unsigned selectedMask() const {
-        return (sendEnabled[0]->isChecked()?1u:0u) | (dual && sendEnabled[1]->isChecked()?2u:0u);
-    }
     QString outgoingName(int i=0) const {
         auto text=localNames[i]->text().simplified();
         text.remove(QChar(0));
@@ -355,7 +352,7 @@ class RoomPage final : public QWidget {
     bool cameraRequested=false;
     static constexpr int videoWire=1; // NINJAM channels are zero-based.
     static int requiredChannels(unsigned mask,bool sharing) {
-        return (sharing || mask==3) ? 2 : 1;
+        return (sharing || (mask&2u)) ? 2 : 1;
     }
     QByteArray videoUpload;
     void finishVideo(){
@@ -364,22 +361,21 @@ class RoomPage final : public QWidget {
         if(!id.isEmpty() && joined && !ended && client)
             client->sendIntervalPart(id,QByteArray(),true);
     }
+    // Registration follows the configured strips, even when both sends are off.
     void announce() {
+        if(!joined || ended || !receive || !client)return;
+        const auto server=client->getCurrentServer();
+        if(!server || !server->getMaxChannels())return;
         QList<ChannelMetadata> list;
-        for(int i=0;i<2;++i)if((activeMask&(1u<<i)) && (!i || !cameraRequested)){
+        const bool sharing=video && video->sharing;
+        const int inputs=dual && !cameraRequested && !sharing && server->getMaxChannels()>=2 ? 2 : 1;
+        for(int i=0;i<inputs;++i){
             ChannelMetadata channel{};
             channel.name=outgoingName(i);
             channel.voiceChatActivated=(voiceMask()&(1u<<i))!=0;
-            localNames[i]->setText(channel.name);
             list.append(channel);
         }
-        if(video && video->sharing){
-            // Keep the first audio slot even during camera-only transmission.
-            if(list.isEmpty()){
-                ChannelMetadata silent{};
-                silent.name=outgoingName();
-                list.append(silent);
-            }
+        if(sharing && server->getMaxChannels()>=2){
             ChannelMetadata camera{};
             camera.name=QStringLiteral("Video");
             list.append(camera);
@@ -391,6 +387,19 @@ class RoomPage final : public QWidget {
     bool announced=false;
     double txPeriod=0;
     std::function<float()> quality;
+    void finishInput(int i) {
+        // Close only this GUID. Leave the other input on its existing beat grid.
+        auto& tx=receive->local[i].encoder;
+        const auto id=uploads[i];
+        uploads[i].clear();
+        const auto tail=tx.finishUpload();
+        if(!id.isEmpty() && !client->backlogged()){
+            client->sentBytes+=tail.size();
+            if(tail.isEmpty())client->sendIntervalPart(id,QByteArray(),true);
+            for(int pos=0;pos<tail.size() && !ended;pos+=4096)
+                client->sendIntervalPart(id,tail.mid(pos,4096),pos+4096>=tail.size());
+        }
+    }
     void endTx(bool notify) {
         const bool wasOn=announced;
         announced=false;
@@ -426,16 +435,15 @@ class RoomPage final : public QWidget {
         }
         if(joined && !ended) showActivity(tr("Joined as %1. Audio transmission off.").arg(nickname));
     }
-    void toggleTx(bool on) {
-        if(on && receive && receive->follow.load()==Receive::Waiting){
+    void startTx(unsigned mask) {
+        if(receive && receive->follow.load()==Receive::Waiting){
             endTx(true);
             logLine(tr("Start DAW playback before transmitting."));
             return;
         }
-        if(!on || !joined || ended || !receive){endTx(true);return;}
+        if(!joined || ended || !receive){endTx(true);return;}
         auto* server=client->getCurrentServer();
         txPeriod=server && server->getMaxChannels() && server->getBpm()?60000.*server->getBpi()/server->getBpm():0;
-        const unsigned mask=selectedMask();
         if(!server || !mask || (cameraRequested && (mask&2u)) || server->getMaxChannels()<requiredChannels(mask,video && video->sharing)){
             endTx(true);
             logLine(!mask?tr("Select a send in Local channels."):tr("The server does not allow this many channels."));
@@ -448,7 +456,6 @@ class RoomPage final : public QWidget {
         }
         activeMask=mask;announced=true;
         syncTransmit();
-        announce();
         txLevel->show();
         showActivity((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
@@ -456,17 +463,17 @@ class RoomPage final : public QWidget {
         if(pendingMask && joined && !ended && receive && receive->follow.load()!=Receive::Waiting){
             auto* server=client->getCurrentServer();
             if(!server || !server->getBpm() || !server->getBpi())return;
-            if(!dual || cameraRequested || (server->getMaxChannels()==1 && pendingMask==3u))
+            if(!dual || cameraRequested || server->getMaxChannels()<2)
                 pendingMask&=1u;
             if(!server->getMaxChannels())pendingMask=0;
             syncTransmit();
-            const bool start=pendingMask!=0;
+            const unsigned start=pendingMask;
             pendingMask=0;
-            if(start)toggleTx(true);
+            if(start)startTx(start);
             else status->setText(tr("Transmission off. No available audio channel."));
         }
         if(!announced || !joined || ended || !receive) return;
-        int meter=0,wire=0;
+        int meter=0;
         for(int iChannel=0;iChannel<2;++iChannel){
         if(!(activeMask&(1u<<iChannel)))continue;
         auto& tx=receive->local[iChannel].encoder;
@@ -487,7 +494,7 @@ class RoomPage final : public QWidget {
                     syncTransmit();
                 }
                 upload=QUuid::createUuid().toRfc4122();
-                client->sendIntervalBegin(upload,quint8(wire),true);
+                client->sendIntervalBegin(upload,quint8(iChannel),true);
                 showActivity((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
             }
             client->sentBytes+=part.bytes.size();
@@ -498,7 +505,6 @@ class RoomPage final : public QWidget {
                 upload.clear();
             }
         }
-        ++wire;
         }
         if(announced)txLevel->setValue(meter);
     }
@@ -1222,18 +1228,9 @@ public:
         }
         mic[i]=group->findChild<QPushButton*>("voiceChatButton");
         if(mic[i])connect(mic[i].data(),&QPushButton::toggled,this,[this,i](bool){
-            if(!joined || ended || !(activeMask&(1u<<i)))return;
-            // Close only this GUID. Leave the other input on its existing beat grid.
-            auto& tx=receive->local[i].encoder;
-            const auto id=uploads[i];
-            uploads[i].clear();
-            const auto tail=tx.finishUpload();
-            if(!id.isEmpty() && !client->backlogged()){
-                client->sentBytes+=tail.size();
-                if(tail.isEmpty())client->sendIntervalPart(id,QByteArray(),true);
-                for(int pos=0;pos<tail.size() && !ended;pos+=4096)
-                    client->sendIntervalPart(id,tail.mid(pos,4096),pos+4096>=tail.size());
-            }
+            if(!joined || ended)return;
+            if(!(activeMask&(1u<<i))){announce();return;}
+            finishInput(i);
             if(ended)return;
             const bool voice=mic[i]->isChecked();
             if(client->backlogged() || !receive->startInput(i,quality(),voice)){
@@ -1260,11 +1257,31 @@ public:
                 logLine(tr("No free server channel for another audio send."));
                 return;
             }
-            if(announced)endTx(true);
+            // Only the first send arms the room clock. An additional input
+            // joins that grid without interrupting the existing upload.
+            if(checked && activeMask && !(activeMask&bit)){
+                if(!receive->startInput(i,quality(),(voiceMask()&bit)!=0)){
+                    syncTransmit();
+                    logLine(tr("Could not start this audio channel."));
+                    return;
+                }
+                receive->sending.fetch_or(bit);
+                activeMask|=bit;
+            }else if(!checked && (activeMask&bit)){
+                if(!next){
+                    endTx(true);
+                }else{
+                    receive->sending.fetch_and(~bit);
+                    activeMask&=~bit;
+                    finishInput(i);
+                    localLevel[i]->setValue(0);
+                }
+            }else if(!activeMask){
+                pendingMask=next;
+            }
             lobbyMask=checked?(lobbyMask|bit):(lobbyMask&~bit);
-            pendingMask=next;
             syncTransmit();
-            if(joined)showActivity(next?tr("Transmit armed."):tr("Transmission off."));
+            if(joined && checked)showActivity(tr("Transmit armed."));
         });
         syncTransmit();
 
@@ -1527,7 +1544,7 @@ public:
         connect(channelName,&QLineEdit::editingFinished,this,[this]{
             channelName->setText(outgoingName());
             remember("channel",outgoingName());
-            if(joined && announced) announce();
+            announce();
         });
 
         auto* instrument=new QComboBox;
@@ -1556,7 +1573,7 @@ public:
             }
             channelName->setText(instrument->itemText(i));
             remember("channel",outgoingName());
-            if(joined && announced) announce();
+            announce();
         });
         if(receive){
             channelName->hide();instrument->hide();
@@ -1590,7 +1607,7 @@ public:
                     localNames[i]->setMaxLength(31);
                     connect(localNames[i],&QLineEdit::editingFinished,this,[this]{
                         localNames[1]->setText(outgoingName(1));remember("secondName",outgoingName(1));
-                        if(joined && announced)announce();
+                        announce();
                     });
                 }
                 auto* field=localNames[i];
@@ -1609,7 +1626,7 @@ public:
                             return;
                         }
                         field->setText(icons->itemText(index));remember("secondName",outgoingName(1));
-                        if(joined && announced)announce();
+                        announce();
                     });
                 }
                 auto* source=new QComboBox;
@@ -1653,6 +1670,7 @@ public:
                     solos[1]->setChecked(false);
                 }
                 remember("dualSend",dual);showSecond();localDialog->adjustSize();
+                if(!cameraRequested)announce();
             });
 
         }
@@ -2464,6 +2482,7 @@ private:
             joined = true;
             entryMask=pendingMask;
             if(video){video->start();setCameraEnabled(cameraRequested);}
+            if(!video || !video->sharing)announce();
             setProperty("loopRoomActive",true);
             if (directoryPause) directoryPause(true);
             roomLog.close();logStart=QDateTime::currentDateTime();
