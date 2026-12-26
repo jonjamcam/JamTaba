@@ -9,6 +9,7 @@
 #include "MainWindow.h"
 
 #include <QMenu>
+#include <QTextDocument>
 #include <QDateTime>
 #include <QLayout>
 #include <QStackedLayout>
@@ -287,7 +288,10 @@ void NinjamTrackGroupView::updateGeoLocation(const QString &ip)
     auto location = mainController->getGeoLocation(ip);
     QString countryCode = location.countryCode.toLower();
     QString flagImage = ":/flags/flags/" + countryCode +".png";
-    countryFlag->setPixmap(QPixmap(flagImage));
+    const QPixmap flag(flagImage);
+    countryFlag->setPixmap(flag);
+    countryFlag->setVisible(!flag.isNull());
+    countryFlag->setToolTip(Qt::convertFromPlainText(location.countryName));
     countryLabel->setText(location.countryName);
 }
 
@@ -488,6 +492,7 @@ Qt::Orientation NinjamTrackGroupView::getTracksOrientation() const
 
 void NinjamTrackGroupView::setNarrowStatus(bool narrow)
 {
+    countryLabel->setVisible(!narrow);
     bool containsVideoChannel = false;
     for (auto track : getTracks<NinjamTrackView *>())
         containsVideoChannel |= track->isVideoChannel();

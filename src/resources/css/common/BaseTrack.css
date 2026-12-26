@@ -20,6 +20,15 @@ BoostSpinBox > QToolButton
     max-height: 12px;
 }
 
+/* Gain arrows are momentary controls. Keep their geometry on press. */
+#boostSpinBox > QToolButton:enabled:pressed,
+#roomStrip #roomBoost > QToolButton:enabled:pressed
+{
+    border-image: none;
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
 NinjamTrackView[horizontal="false"] BoostSpinBox,
 LocalTrackView BoostSpinBox
 {

@@ -305,11 +305,28 @@ class RoomPage final : public QWidget {
     }
     QSpinBox *tempoBpm=nullptr,*tempoBpi=nullptr;
     struct VoteState {
-        QTimer expiry;
+        QTimer expiry, chatExpiry;
+        QPushButton* chatButton=nullptr;
+        int candidate=0;
+        void dismiss(){
+            chatExpiry.stop();
+            candidate=0;
+            if(chatButton) chatButton->hide();
+        }
         int current=0, proposed=0;
         bool accepted=false;
     };
     VoteState bpmVote,bpiVote;
+    void sendVote(bool bpi,int target,int seconds){
+        if(!joined || ended) return;
+        auto& v=bpi?bpiVote:bpmVote;
+        v.dismiss();
+        if(target!=v.current) showVote(bpi,target,seconds,false);
+        else clearVote(bpi);
+        if(bpi) client->voteToChangeBPI(target);
+        else client->voteToChangeBPM(target);
+        logLine(tr("Voted for %1 %2").arg(target).arg(bpi?tr("BPI"):tr("BPM")));
+    }
     void clearVote(bool bpi){
         auto& v=bpi?bpiVote:bpmVote;
         auto* field=bpi?tempoBpi:tempoBpm;
@@ -332,6 +349,7 @@ class RoomPage final : public QWidget {
         auto& v=bpi?bpiVote:bpmVote;
         if(n<=0 || n==v.current)return;
         const bool initial=v.current==0;
+        v.dismiss();
         v.current=n;
         if(initial || !receive || (bpi?receive->beats.load():receive->roomTempo.load())==n)clearVote(bpi);
         else showVote(bpi,n,32,true);
@@ -815,14 +833,22 @@ class RoomPage final : public QWidget {
             const auto code=flagCode(name).toLower();
             if(code.size()==2) flag.load(":/flags/flags/"+code+".png");
         }
+        const auto countryName=country?country(name):QString();
         if(!flag.isNull()){
             auto* icon=new QLabel;
+            icon->setToolTip(Qt::convertFromPlainText(countryName));
             icon->setFixedWidth(20);
             icon->setPixmap(flag.scaledToWidth(18,Qt::SmoothTransformation));
             icon->setAlignment(Qt::AlignCenter);
             place->addWidget(icon);
         }
-        place->addWidget(label(country?country(name):QString(),width-(flag.isNull()?0:23)),1);
+        if(narrow){
+            place->setAlignment(Qt::AlignHCenter);
+            // Keep adjacent strips aligned even when the flag is unavailable.
+            place->addStrut(userLabel->fontMetrics().height());
+        }else{
+            place->addWidget(label(countryName,width-(flag.isNull()?0:23)),1);
+        }
         names->addLayout(place);
         identity->addLayout(names,1);
         outer->addLayout(identity);
@@ -1183,6 +1209,7 @@ private:
         for(auto& group : inputGroups)
             if(group) group->setInstrumentEditingEnabled(true);
         roomLog.close();
+        bpmVote.dismiss();bpiVote.dismiss();
         clearVote(false);clearVote(true);
         watchdog.stop();
         disableClock();
@@ -1703,13 +1730,8 @@ public:
             timing->addWidget(new QLabel(unit),row,0);
             timing->addWidget(value,row,1);
             timing->addWidget(vote,row,2);
-            connect(vote,&QPushButton::clicked,this,[this,value,bpi,unit]{
-                if(!joined || ended) return;
-                if(value->value()!=(bpi?bpiVote:bpmVote).current) showVote(bpi,value->value(),60,false);
-                else clearVote(bpi);
-                if(bpi) client->voteToChangeBPI(value->value());
-                else client->voteToChangeBPM(value->value());
-                logLine(tr("Voted for %1 %2").arg(value->value()).arg(unit));
+            connect(vote,&QPushButton::clicked,this,[this,value,bpi]{
+                sendVote(bpi,value->value(),60);
             });
             return value;
         };
@@ -2309,7 +2331,7 @@ public:
         header->addWidget(direct,1);
         auto* clearChat=new QPushButton(tr("Clear"));
         clearChat->setToolTip(tr("Clear local chat history"));
-        connect(clearChat,&QPushButton::clicked,this,[this]{bubbles.clear();history->clear();});
+        connect(clearChat,&QPushButton::clicked,this,[this]{bubbles.clear();history->clear();bpmVote.dismiss();bpiVote.dismiss();});
         chatTimes=prefs.value("chatTimes",false).toBool();
         auto* menuButton=new QPushButton(QString(QChar(0x22ef)));
         menuButton->setFixedWidth(30);
@@ -2368,6 +2390,24 @@ public:
         chat->addLayout(header);
         topic=line(chat);
         chat->addWidget(history,1);
+        // Keep active server proposals visible even when chat scrolls.
+        for(bool bpi : {true,false}){
+            auto& v=bpi?bpiVote:bpmVote;
+            v.chatButton=new QPushButton;
+            v.chatButton->hide();
+            chat->addWidget(v.chatButton);
+            v.chatExpiry.setSingleShot(true);
+            connect(&v.chatExpiry,&QTimer::timeout,this,[this,bpi]{
+                (bpi?bpiVote:bpmVote).dismiss();
+            });
+            connect(v.chatButton,&QPushButton::clicked,this,[this,bpi]{
+                auto& vote=bpi?bpiVote:bpmVote;
+                const int remaining=vote.chatExpiry.remainingTime();
+                if(remaining>0 && vote.candidate)
+                    sendVote(bpi,vote.candidate,(remaining+999)/1000);
+                else vote.dismiss();
+            });
+        }
         sidebar->setFixedWidth(qBound(230,prefs.value("chatWidth",250).toInt(),420));
         auto* widths=menu->addMenu(tr("Chat width"));
         for(int width:{230,250,320,380,420}){
@@ -2463,6 +2503,21 @@ public:
             if(message.startsWith("/") && !message.startsWith("/me ")) {
                 logLine(tr("Commands: /me action, /msg name message"));
                 return;
+            }
+            // Track manually typed votes too, so the server echo won't invite a duplicate.
+            static const QRegularExpression manualVote(
+                QStringLiteral(R"(^!vote\s+(bpi|bpm)\s+(\d{1,3})$)"),QRegularExpression::CaseInsensitiveOption);
+            const auto match=manualVote.match(message);
+            if(match.hasMatch()){
+                const bool bpi=match.captured(1).compare("bpi",Qt::CaseInsensitive)==0;
+                const auto* field=bpi?tempoBpi:tempoBpm;
+                const int target=match.captured(2).toInt();
+                if(target>=field->minimum() && target<=field->maximum()){
+                    auto& vote=bpi?bpiVote:bpmVote;
+                    if(vote.candidate==target) vote.dismiss();
+                    if(target!=vote.current) showVote(bpi,target,60,false);
+                    else clearVote(bpi);
+                }
             }
             client->sendPublicChatMessage(message);
             logLine(tr("You: %1").arg(message));
@@ -2590,13 +2645,23 @@ private:
             redraw();
         });
         connect(client, &Service::publicChatMessageReceived, this, [this](const User& u, const QString& text) {
-            if(joined && u.getName().isEmpty()){
+            if(joined && (u.getFullName().isEmpty() || u.getFullName()=="server@server")){
                 auto msg=gui::chat::parseSystemVotingMessage(text);
                 if(msg.isValidVotingMessage()){
                     const bool bpi=msg.isBpiVotingMessage();
                     auto& v=bpi?bpiVote:bpmVote;
-                    if(!v.accepted && v.proposed && v.proposed==int(msg.getVoteValue()))
-                        v.expiry.start(qBound(1,int(msg.getExpirationTime()),999)*1000);
+                    const int target=int(msg.getVoteValue());
+                    const int duration=int(msg.getExpirationTime())*1000;
+                    const auto* field=bpi?tempoBpi:tempoBpm;
+                    v.dismiss();
+                    if(!v.accepted && v.proposed==target){
+                        v.expiry.start(duration);
+                    }else if(target!=v.current && target>=field->minimum() && target<=field->maximum()){
+                        v.candidate=target;
+                        v.chatButton->setText(tr("Vote for %1 %2").arg(target).arg(bpi?tr("BPI"):tr("BPM")));
+                        v.chatExpiry.start(duration);
+                        v.chatButton->show();
+                    }
                 }
             }
             if(joined && u.getFullName()!=nickname){
