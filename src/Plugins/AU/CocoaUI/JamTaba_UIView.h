@@ -3,7 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 
 #include "JamTabaAUPlugin.h"
-#include "MainWindow.h"
+#include "gui/MainWindow.h"
 
 /************************************************************************************************************/
 /* NOTE: It is important to rename ALL ui classes when using the XCode Audio Unit with Cocoa View template	*/
