@@ -19,6 +19,7 @@
 #include "chat/ChatPanel.h"
 #include "chat/NinjamChatMessageParser.h"
 #include "MainWindow.h"
+#include "ExternalVideo.h"
 #include "log/Logging.h"
 #include "persistence/UsersDataCache.h"
 #include "MetronomeUtils.h"
@@ -56,6 +57,22 @@ NinjamRoomWindow::NinjamRoomWindow(MainWindow *mainWindow, const RoomInfo &roomI
     qCDebug(jtNinjamGUI) << "NinjamRoomWindow::NinjamRoomWindow ctor";
     ui->setupUi(this);
 
+    auto *external = new QPushButton(tr("VDO.Ninja"), this);
+    ui->topLayout->insertWidget(ui->topLayout->indexOf(ui->licenceButton), external);
+#ifdef Q_OS_WIN
+    externalVideo::install(this, external, [this] {
+        return this->mainController->getNinjamService()->getCurrentServer() && !this->mainWindow->cameraIsActivated()
+            ? this->mainController->getUserName() : QString();
+    });
+#else
+    connect(external, &QPushButton::clicked, this, [this] {
+        auto *server = this->mainController->getNinjamService()->getCurrentServer();
+        if (!server) return;
+        externalVideo::show(this, this->roomInfo.getName(), this->roomInfo.getPort(), server->getBpm(), server->getBpi(),
+            [this] { return this->mainController->getNinjamService()->getCurrentServer() && !this->mainWindow->cameraIsActivated(); });
+    });
+
+#endif
     ui->licenceButton->setIcon(QIcon(QPixmap(":/images/licence.png")));
 
     ui->tracksPanel->layout()->setAlignment(Qt::AlignLeft); // tracks are left aligned

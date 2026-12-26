@@ -2,6 +2,7 @@
 #include <cmath>
 #include "gui/IconFactory.h"
 #include "MetronomeButtons.h"
+#include "ExternalVideo.h"
 #include "gui/widgets/InstrumentsMenu.h"
 #include <QToolButton>
 #include <QCheckBox>
@@ -855,6 +856,11 @@ class RoomPage final : public QWidget {
         auto* strips=new QHBoxLayout;
         strips->setSpacing(1);
         outer->addLayout(strips,1);
+#ifdef Q_OS_WIN
+        auto *tile = externalVideo::surface(frame, name);
+        tile->setProperty("vertical", true);
+        outer->addWidget(tile);
+#endif
         // The camera belongs below the musician's controls, inside the same frame.
         if(hasVideo){
             auto* display=new RemoteVideoView;
@@ -1490,6 +1496,20 @@ public:
                 return !ended;
             };
         }
+        auto *external = new QPushButton(tr("VDO.Ninja"), this);
+        top->addWidget(external);
+#ifdef Q_OS_WIN
+        externalVideo::install(this, external, [this] {
+            return joined && !ended && !cameraRequested && !(video && video->sharing) ? nickname : QString();
+        });
+#else
+        connect(external, &QPushButton::clicked, this, [this, host, port] {
+            auto *server = joined && !ended && client ? client->getCurrentServer() : nullptr;
+            if (!server) return;
+            externalVideo::show(this, host, port, server->getBpm(), server->getBpi(),
+                [this] { return joined && !ended && !cameraRequested && !(video && video->sharing); });
+        });
+#endif
         top->addWidget(licence);
         auto* chords=new QPushButton(this);
         chords->setObjectName("chordsButton");

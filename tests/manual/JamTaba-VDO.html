@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JamTaba · Video room test</title>
+<style>
+*{box-sizing:border-box}body{background:#0c1524;color:#edf5ff;font:16px/1.5 system-ui;margin:0;padding:5vw 16px}main{max-width:540px;margin:auto;background:#15253b;padding:clamp(18px,5vw,36px);border-radius:16px;border:1px solid #334863}small{color:#72e6d2;letter-spacing:2px}h1{margin:8px 0;font-size:30px}p,output{color:#bdcde2}label{display:block;margin-top:14px}input,button{color:inherit;background:#091625;font:inherit;border:1px solid #516986;border-radius:7px;padding:10px;width:100%;margin-top:5px}div{display:flex;gap:14px}div label{flex:1}input[type=checkbox]{width:auto;accent-color:#72e6d2}button{background:#72e6d2;color:#0b2631;font-weight:700;cursor:pointer}output{display:block;margin-top:8px}footer{font-size:14px;color:#bdcde2;margin-top:16px}
+</style><main><small>JAMTABA / VIDEO TEST 01</small><h1>Open a video room</h1>
+<p>Join a jam in standalone or VST3. Turn off JamTaba’s camera and leave your audio running. Both musicians must enter the same video room name.</p>
+<form id="launch">
+<label>Video room name<input id="room" required maxlength="64" pattern="[a-zA-Z0-9_\-]+" placeholder="e.g. ninbot_2053" autocomplete="off"></label>
+<output id="hint">Use a unique name for a private test. Anyone who knows it can join.</output>
+<div><label>BPM<input id="bpm" type="number" min="1" max="999" required value="120"></label><label>BPI<input id="bpi" type="number" min="1" max="999" required value="16"></label></div>
+<label><input id="delay" type="checkbox"> Request one interval of video delay</label>
+<output id="status"></output>
+<p>VDO.Ninja opens in a separate tab. Choose your camera there. Keep browser audio off and close the tab when you leave the jam.</p>
+<button>Open VDO.Ninja ↗</button></form>
+<footer>This page cannot read JamTaba timing. The delay is fixed and experimental. Reopen with new values after tempo changes. No NINJAM credentials are needed.</footer></main>
+<script>
+const el=id=>document.getElementById(id);
+function url(){
+ const ms=el('delay').checked?Math.round(60000*Number(el('bpi').value)/Number(el('bpm').value)):0;
+ const valid=Number.isFinite(ms)&&ms<=180000;
+ el('status').textContent=valid?(ms?'Requested delay · '+ms+' ms':'Live video · no added delay'):'Delay exceeds 180 seconds. Uncheck delay to continue.';
+ if(!valid)return null;
+ const target=new URL('https://vdo.ninja/alpha/?noaudio=1&chunked=1200&chunkbitrate=1200&chunkindex=1&chunknack=1&chunkadapt=bitrate&chunkbufferadaptive=0&chunkbufferceil=180000&buffer2=0');
+ target.searchParams.set('room',el('room').value);
+ target.searchParams.set('buffer',ms);
+ return target.href;
+}
+el('launch').oninput=url;
+el('launch').onsubmit=e=>{e.preventDefault();const target=url();if(target)window.open(target,'_blank','noopener,noreferrer')};
+url();
+</script></html>
