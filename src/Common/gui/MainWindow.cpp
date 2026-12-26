@@ -57,6 +57,9 @@
 #include <QCameraInfo>
 #include <QSignalBlocker>
 #include "video/CameraPreference.h"
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+#include "ExternalVideo.h"
+#endif
 #include <QToolTip>
 #include <QHelpEvent>
 #include <QHoverEvent>
@@ -144,7 +147,17 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     initializeTranslator();
     initializeThemeMenu();
     initializeMeteringOptions();
-    initializeCameraWidget();
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+    if (externalVideo::selected()) {
+        auto *control = new QPushButton(IconFactory::createWebcamIcon(tintColor), QString(), ui.leftPanel);
+        control->setAccessibleName(tr("VDO.Ninja camera"));
+        control->setObjectName("externalCamera");
+        ui.leftPanel->layout()->addWidget(control);
+        externalSession = new externalVideo::Session(control);
+        mainController->getNinjamService()->setExternalVideo(true);
+    } else
+#endif
+        initializeCameraWidget();
     setupWidgets();
     setupSignals();
 
@@ -2496,6 +2509,11 @@ void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
 
     qCDebug(jtGUI) << "creating NinjamRoomWindow...";
     ninjamWindow.reset(createNinjamWindow(roomInfo, mainController));
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+    if (externalSession)
+        externalSession->join(ninjamWindow.data(), roomInfo.getName(), roomInfo.getPort(),
+                              mainController->getNinjamService()->getConnectedUserName());
+#endif
 
     auto tabText = QString("%1 [%2]").arg(roomInfo.getName()).arg(roomInfo.getPort());
     auto index = ui.contentTabWidget->addTab(ninjamWindow.data(), tabText);
@@ -3196,6 +3214,9 @@ void MainWindow::prepareTransmission()
 
 void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMessage)
 {
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+    if (externalSession) externalSession->leave();
+#endif
     hideBusyDialog();
 
     // unlock the user name field

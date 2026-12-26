@@ -44,6 +44,7 @@ namespace client
     public:
 
         explicit Service();
+        void setExternalVideo(bool enable) { externalVideoMode = enable; }
         ~Service();
         static bool isBotName(const QString &userName);
 
@@ -119,6 +120,7 @@ namespace client
         void handleSocketConnection();
 
     private:
+        bool externalVideoMode = false;
         QScopedPointer<ServerMessagesHandler> messagesHandler;
 
         static const long DEFAULT_KEEP_ALIVE_PERIOD = 3000;

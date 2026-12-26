@@ -65,6 +65,8 @@ using persistence::SubChannel;
 using gui::chat::SystemVotingMessage;
 using login::MainChat;
 
+namespace externalVideo { class Session; }
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -208,6 +210,9 @@ protected:
     QCamera *camera;
     CameraFrameGrabber *videoFrameGrabber;
     VideoWidget *cameraView;
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+    externalVideo::Session *externalSession = nullptr;
+#endif
     QComboBox *cameraCombo;
     QVBoxLayout *cameraLayout;
     QString preferredCameraName;

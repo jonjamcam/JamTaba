@@ -17,7 +17,8 @@ static class Program {
     [STAThread] static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         Application.EnableVisualStyles();
-        if (args.Length == 2 && args[0]=="--host") Application.Run(new Engine(uint.Parse(args[1])));
+        if (args.Length == 2 && (args[0]=="--host" || args[0]=="--session"))
+            Application.Run(new Engine(uint.Parse(args[1]),args[0]=="--session"));
         else Application.Run(new Bench());
     }
     public static string Encode(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
@@ -111,11 +112,18 @@ class Engine : Form {
         } catch(COMException){} catch(NotImplementedException){}
         lastTime=now;
     }
-    public Engine(uint pid) {
+    readonly bool session;
+    public Engine(uint pid, bool sessionMode) {
+        session=sessionMode;
         host=pid; Text="JamTaba Video • Close to stop"; ClientSize=new Size(485,110);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=46,Padding=new Padding(6)};
         bar.Controls.AddRange(new Control[]{new Label{Text="Shared test phrase",AutoSize=true},code,live});
         Controls.Add(bar); Controls.Add(status);
+        if(session) {
+            bar.Hide();
+            ClientSize=new Size(360,320);
+            status.Text="VDO.Ninja • Allow camera access to share. Close to stop.";
+        }
         live.Click+=(s,e)=>{
             if(code.Text.Length<12){status.Text="Use the same random phrase of at least 12 characters on both PCs.";return;}
             if(MessageBox.Show(this,"Share camera through VDO.Ninja? Use a unique phrase, never a server password. Anyone with the phrase and nickname can view.","Live test",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
@@ -149,16 +157,29 @@ class Engine : Form {
             } catch(Exception ex){if(!IsDisposed)MessageBox.Show("Video helper: "+ex.Message);}
             if(!IsDisposed)Close();
         };
-        FormClosing+=(s,e)=>{timer.Stop();ResetViews();};
+        FormClosing+=(s,e)=>{timer.Stop();ResetViews();if(sender!=null)sender.Dispose();};
     }
     bool Owned(IntPtr h){uint id;return GetWindowThreadProcessId(h,out id)!=0 && id==host;}
     void Remove(IntPtr h){panels[h].Dispose();panels.Remove(h);}
     void ResetViews(){foreach(var h in panels.Keys.ToArray())Remove(h);}
-    string Decode(string s){return Encoding.UTF8.GetString(Convert.FromBase64String(s));}
+    string Decode(string s){
+        if (!session) return Encoding.UTF8.GetString(Convert.FromBase64String(s));
+        if (s.Length!=32 || s.Any(c=>!Uri.IsHexDigit(c)))throw new InvalidDataException("Invalid video stream ID");
+        return s;
+    }
     void Apply(string line){
         last=line;
         var parts=line.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
-        local=Decode(parts[0]);live.Enabled=secret=="" && local.Length>0;
+        string id=Decode(parts[0]);
+        if(session && local!="" && local!=id)throw new InvalidDataException("Session changed");
+        local=id;
+        if(session && sender==null){
+            sender=new WebView2 {Dock=DockStyle.Fill};
+            Controls.Add(sender);
+            sender.BringToFront();
+            LoadView(sender,local,true);
+        }
+        live.Enabled=!session && secret=="" && local.Length>0;
         var keep=new HashSet<IntPtr>();
         foreach(string part in parts.Skip(1).Take(12)){
             var fields=part.Split(':');var h=new IntPtr(long.Parse(fields[0]));
@@ -197,14 +218,15 @@ class Engine : Form {
             core.NavigationStarting+=(s,e)=>{
                 if(!e.Uri.StartsWith("https://vdo.ninja/")&&!e.Uri.StartsWith("https://test.invalid/"))e.Cancel=true;
             };
-            if(secret==""){
+            if(!session && secret==""){
                 core.SetVirtualHostNameToFolderMapping("test.invalid",Path.Combine(Application.StartupPath,"media"),CoreWebView2HostResourceAccessKind.DenyCors);
                 core.Navigate("https://test.invalid/index.html");
             } else {
                 string id;
-                using(var sha=SHA256.Create())
+                if(session) id=name;
+                else using(var sha=SHA256.Create())
                     id=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(secret+"\n"+name.Trim().ToLowerInvariant()))).Replace("-","").Substring(0,24);
-                core.Navigate("https://vdo.ninja/?"+(publish?"push=":"view=")+id+"&noaudio=1&width=320&height=240&fps=15"+(publish?"":"&cleanoutput=1"));
+                core.Navigate("https://vdo.ninja/?"+(publish?"push=":"view=")+id+"&noaudio&audiodevice=0&width=320&height=240&fps=15"+(publish?"&webcam&autostart":"&cleanoutput=1"));
             }
         }catch(Exception ex){if(!view.IsDisposed)status.Text=ex.Message;}
     }

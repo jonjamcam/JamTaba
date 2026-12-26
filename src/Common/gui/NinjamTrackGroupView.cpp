@@ -1,5 +1,7 @@
-#include "ExternalVideo.h"
 #include "NinjamTrackGroupView.h"
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+#include "ExternalVideo.h"
+#endif
 #include "MainController.h"
 #include "loginserver/LoginService.h"
 #include "ninjam/client/ServerInfo.h"
@@ -150,8 +152,8 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     auto ninjamController = mainController->getNinjamController();
     connect(ninjamController, &controller::NinjamController::startingNewInterval, this, &NinjamTrackGroupView::startVideoStream);
 
-#ifdef Q_OS_WIN
-    auto *tile = externalVideo::surface(this, initialValues.getUserName());
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+    auto *tile = externalVideo::surface(this);
     tile->setProperty("vertical", true);
     mainLayout->addWidget(tile, 3, 0);
 #endif
@@ -324,7 +326,7 @@ QString NinjamTrackGroupView::getRgbaColorString(const QColor &color, int alpha)
 void NinjamTrackGroupView::setTracksLayout(TracksLayout newLayout)
 {
     tracksLayoutEnum = newLayout;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
     if (auto *tile = findChild<QWidget*>("externalVideoSurface")) {
         tile->setProperty("vertical", newLayout == TracksLayout::VerticalLayout);
         if (newLayout != TracksLayout::VerticalLayout) tile->hide();

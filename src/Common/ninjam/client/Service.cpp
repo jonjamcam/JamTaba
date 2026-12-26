@@ -268,13 +268,28 @@ void Service::process(const UserInfoChangeNotifyMessage &msg)
 {
     //msg.printDebug(qDebug());
 
-    for (const User &user : msg.getUsers()) {
+    for (const User &incoming : msg.getUsers()) {
+        User user = incoming;
+        bool suppressVideo = false;
+        if (externalVideoMode) {
+            for (const auto &channel : incoming.getChannels()) {
+                if (channel.getIndex() == 1 && channel.isActive() && !channel.isVoiceChatChannel()
+                    && channel.getName().trimmed().compare("Video", Qt::CaseInsensitive) == 0) {
+                    user.updateChannelReceiveStatus(1, false);
+                    suppressVideo = true;
+                }
+            }
+        }
         if (!currentServer->containsUser(user)) {
             currentServer->addUser(user);
         }
 
         const auto previous = currentServer->getUser(user.getFullName());
         handleUserChannels(user);
+        if (suppressVideo) {
+            setChannelReceiveStatus(user.getFullName(), 1, false);
+            continue;
+        }
 
         // A name or icon edit is metadata only. Refresh the subscription mask
         // once for actual additions/removals, preserving other channels' choices.
@@ -306,6 +321,7 @@ void Service::setChannelReceiveStatus(const QString &userFullName, quint8 channe
 
 void Service::process(const DownloadIntervalBegin &msg)
 {
+    if (externalVideoMode && msg.isVideo()) return;
     if (!msg.shouldBeStopped() && (msg.isAudio() || msg.isVideo())) {
         quint8 channelIndex = msg.getChannelIndex();
         QString userFullName = msg.getUserName();
@@ -344,7 +360,7 @@ void Service::process(const DownloadIntervalWrite &msg)
             emit videoIntervalCompleted(user, download.getEncodedData());
             downloads.remove(msg.getGUID());
         }
-    } else {
+    } else if (!externalVideoMode) {
         qCritical() << "GUID is not in map!";
     }
 }
@@ -487,6 +503,7 @@ void Service::handleUserChannels(const User &remoteUser)
                 }
             }
         } else {
+            if (externalVideoMode && !localUser.hasChannel(serverChannel.getIndex())) continue;
             currentServer->removeUserChannel(remoteUser.getFullName(), serverChannel);
             emit userChannelRemoved(localUser, serverChannel);
         }

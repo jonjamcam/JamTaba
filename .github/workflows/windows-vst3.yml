@@ -24,7 +24,7 @@ permissions:
 concurrency: jamtaba-build64-${{ inputs.platform || 'windows' }}
 jobs:
   build:
-    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
+    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/revival-build-64' || (inputs.standalone && github.ref == 'refs/heads/experiment/external-video-02'))
     runs-on: windows-2022
     timeout-minutes: 350
     steps:

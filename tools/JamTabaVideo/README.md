@@ -1,4 +1,4 @@
-# JamTaba Video • Windows x64 experiment 01
+# JamTaba Video • Windows x64 experiment 02
 
 Requires Windows 10 or 11 x64, .NET Framework 4.8 and Microsoft Edge WebView2 Evergreen Runtime. Extract everything together. This unsigned test application does not install or replace JamTaba.
 
@@ -15,14 +15,22 @@ Set both benches to 1 track. Tick Second PC (B) only on computer B. Start video 
 
 Live mode contacts VDO.Ninja and uses WebRTC. A stream ID derived from the phrase and nickname controls discovery. Anyone with the ID may view. This is not authenticated access. VDO.Ninja audio is disabled and microphone permission is denied. If you see a black tile, record which side, whether the publisher preview works and the WebView2 version. The offline clip is bundled locally.
 
-## Native source integration
+## Standalone integration
 
-The accompanying patch targets public JamTaba commit 55b88107. Apply with git apply from the repository root. Build the Windows client separately. Extract the helper files to %LOCALAPPDATA%\JamTabaVideo so JamTabaVideo.exe is directly inside that directory. In the room use vertical tracks, switch off the legacy camera, and click VDO.Ninja. A native child window per remote musician hosts the external view. Stop video or leave the room to exit. Both testers need matching phrases and distinct nicknames. Test with simple ASCII names. The first 12 tiles are supported. Legacy incoming video can still consume resources. For measurements disable traditional cameras on all peers.
+The helper requires a matching Windows standalone built from experiment/external-video-02. Test 01 and the released JamTaba clients cannot launch this session protocol. Place the entire JamTabaVideo folder alongside Jamtaba2.exe. The experimental packaging script does this automatically.
 
-Experimental limits include Windows cross-process window parenting, DPI changes, host focus and child window cleanup. The helper uses one WebView2 environment with multiple views. Hardware decode depends on Windows and the graphics driver. There is no interval delay, NINJAMplus negotiation, or automatic mapping of duplicate names.
+- [ ] On both PCs join the same public test server using the same hostname and port. Use distinct accounts, vertical mixer strips and two audio channels.
+- [ ] Click the camera under local controls, accept the public streaming warning and grant camera permission. No phrase, manual IDs or separate launch are needed. The helper shows the local camera preview.
+- [ ] Verify each camera appears below the correct remote musician. Confirm audio stays in JamTaba and both audio channels remain present. Test remote join and departure.
+- [ ] Stop with the same button, close the preview, and leave the room in separate runs. Check the camera light and helper processes stop. Joining another room must never start sharing automatically.
+- [ ] Disable external video under Preferences > Video and restart to restore traditional video. A previously saved traditional camera selection may reactivate.
+
+The experimental streams are PUBLIC. The server address, port and server-assigned full musician name determine a predictable stream ID. Anyone with that information may derive the link even outside the jam. Do not use for confidential sessions. VDO.Ninja receives the stream ID rather than NINJAM login credentials. IP/hostname aliases or different identities returned by the server can prevent a match. Only use one active publisher per identity.
+
+There is no musical delay or NINJAMplus negotiation yet. Up to 12 vertical remote groups get a WebView, including waiting views for musicians without an active feed. Hardware decode depends on the graphics driver. Measure resource usage again with a real group. Traditional JTBv reception is bypassed in external mode.
 
 ## Rebuilding
 
-Build JamTabaVideo.cs as a Windows x64 winexe targeting .NET Framework 4.8. Reference System, System.Core, System.Drawing, System.Windows.Forms and Microsoft.Web.WebView2 1.0.2903.40 (net462 Core and WinForms). Include those two WebView2 DLLs, its native x64 WebView2Loader.dll and LICENSE.txt. Copy index.html to media and generate the silent test clip there with
+The Windows standalone build calls build.ps1. For manual builds, build JamTabaVideo.cs as a Windows x64 winexe targeting .NET Framework 4.8. Reference System, System.Core, System.Drawing, System.Windows.Forms and Microsoft.Web.WebView2 1.0.2903.40 (net462 Core and WinForms). Include those two WebView2 DLLs, its native x64 WebView2Loader.dll and LICENSE.txt. Copy index.html to media and generate the silent test clip there with
 
     ffmpeg -f lavfi -i testsrc2=size=320x240:rate=15 -t 8 -c:v libvpx -b:v 250k -an media/test.webm

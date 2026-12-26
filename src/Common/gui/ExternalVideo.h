@@ -1,173 +1,166 @@
 #pragma once
-#include <QCheckBox>
-#include <QDesktopServices>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QHostAddress>
-#include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QRegularExpression>
-#include <QUrlQuery>
-#include <QVBoxLayout>
-#include <functional>
-
-namespace externalVideo {
-inline QString suggestedRoom(QString host, int port)
-{
-    host = host.trimmed().toLower();
-    if (host == "localhost" || host.contains(':') || !QHostAddress(host).isNull())
-        return {};
-    QString label = host.section('.', 0, 0);
-    label.replace(QRegularExpression("[^a-z0-9]+"), "_");
-    return label.isEmpty() ? QString() : label + "_" + QString::number(port);
-}
-
-inline QUrl roomUrl(const QString &room, int delayMs)
-{
-    QUrl url("https://vdo.ninja/alpha/");
-    QUrlQuery query("noaudio=1&chunked=1200&chunkbitrate=1200&chunkindex=1&chunknack=1&chunkadapt=bitrate&chunkbufferadaptive=0&chunkbufferceil=180000&buffer2=0");
-    query.addQueryItem("room", room);
-    query.addQueryItem("buffer", QString::number(delayMs));
-    url.setQuery(query);
-    return url;
-}
-
-// Browser owns the camera and remains open independently of the DAW.
-inline void show(QWidget *parent, const QString &host, int port, int bpm, int bpi,
-                 std::function<bool()> available)
-{
-    auto *dialog = new QDialog(parent);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(QObject::tr("VDO.Ninja • Experimental"));
-    auto *layout = new QVBoxLayout(dialog);
-    layout->addWidget(new QLabel(QObject::tr("Video room name shared by all musicians"), dialog));
-    auto *room = new QLineEdit(suggestedRoom(host, port), dialog);
-    room->setMaxLength(64);
-    layout->addWidget(room);
-    const int delay = bpm > 0 ? qRound(60000.0 * bpi / bpm) : 0;
-    auto *buffer = new QCheckBox(QObject::tr("Request a fixed one-interval delay (%1 ms)").arg(delay), dialog);
-    buffer->setEnabled(delay > 0 && delay <= 180000);
-    layout->addWidget(buffer);
-    auto *note = new QLabel(QObject::tr("Anyone with the room name may join. Use a unique name for testing. "
-        "Turn off JamTaba’s camera first. The browser handles video only. Close its tab when leaving the jam. "
-        "Reopen after tempo changes."), dialog);
-    note->setWordWrap(true);
-    layout->addWidget(note);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
-    auto *launch = buttons->addButton(QObject::tr("Open in browser"), QDialogButtonBox::AcceptRole);
-    layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    QObject::connect(launch, &QPushButton::clicked, dialog, [=] {
-        const auto name = room->text().trimmed();
-        if (!QRegularExpression("^[A-Za-z0-9_-]{1,64}$").match(name).hasMatch()) {
-            note->setText(QObject::tr("Enter a room name using letters, numbers, underscores or hyphens."));
-            return;
-        }
-        if (!available()) {
-            note->setText(QObject::tr("Join a jam and turn off the JamTaba camera before launching."));
-            return;
-        }
-        if (QDesktopServices::openUrl(roomUrl(name, buffer->isChecked() ? delay : 0)))
-            dialog->accept();
-        else
-            note->setText(QObject::tr("Could not launch the default browser."));
-    });
-    dialog->open();
-}
-}
-
-#ifdef Q_OS_WIN
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
+#include <QPushButton>
+#include <QSettings>
 #include <QTimer>
+#include <QWidget>
 
 namespace externalVideo {
-// The host sends one line per layout change, never video frames or audio.
-inline QWidget *surface(QWidget *parent, const QString &name)
+inline QString executable()
+{
+    return QCoreApplication::applicationDirPath() + "/JamTabaVideo/JamTabaVideo.exe";
+}
+
+inline bool selected()
+{
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
+    return settings.value("enabled", QFileInfo::exists(executable())).toBool();
+}
+
+// This identifier is public routing information. Never include login credentials.
+inline QByteArray stream(const QString &server, quint16 port, const QString &user)
+{
+    if (server.trimmed().isEmpty() || !port || user.trimmed().isEmpty()) return {};
+    const auto material = QByteArray("jt02\n") + server.trimmed().toLower().toUtf8()
+        + '\n' + QByteArray::number(port) + '\n' + user.trimmed().toUtf8();
+    return QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex().left(32);
+}
+
+inline QWidget *surface(QWidget *parent)
 {
     auto *tile = new QWidget(parent);
     tile->setObjectName("externalVideoSurface");
-    tile->setProperty("peer", name.section('@', 0, 0));
     tile->setFixedHeight(84);
     tile->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     tile->hide();
     return tile;
 }
 
-inline void install(QWidget *page, QPushButton *button, std::function<QString()> identity)
-{
-    const QString exe = qEnvironmentVariable("LOCALAPPDATA") + "/JamTabaVideo/JamTabaVideo.exe";
-    auto *process = new QProcess(page);
-    auto *timer = new QTimer(process);
-    timer->setInterval(250);
-    auto reset = [=] {
-        timer->stop();
-        for (auto *tile : page->findChildren<QWidget*>("externalVideoSurface"))
-            tile->hide();
-        button->setText("VDO.Ninja");
-        button->setEnabled(true);
-        process->setProperty("lastLayout", QByteArray());
-    };
-    QObject::connect(process, static_cast<void(QProcess::*)(int,QProcess::ExitStatus)>(&QProcess::finished),
-                     page, reset);
-    QObject::connect(process, &QProcess::errorOccurred, page, [=](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            reset();
-            QMessageBox::warning(page, "JamTaba Video", process->errorString());
-        }
-    });
-    QObject::connect(timer, &QTimer::timeout, page, [=] {
-        if (process->state() != QProcess::Running || process->bytesToWrite()) return;
-        const auto name = identity();
-        if (name.isEmpty()) {
-            button->click();
-            return;
-        }
-        QByteArray line = name.section('@', 0, 0).toUtf8().toBase64();
+// All IPC runs on the GUI thread. The child owns every WebView and camera.
+class Session final : public QObject {
+    QPointer<QWidget> room;
+    QPushButton *button;
+    QProcess process;
+    QTimer timer;
+    QByteArray last;
+    QByteArray publisher;
+    QString server;
+    quint16 port = 0;
+    bool stopping = false;
+
+    void reset()
+    {
+        timer.stop();
+        last.clear();
+        stopping = false;
+        if (room)
+            for (auto *tile : room->findChildren<QWidget*>("externalVideoSurface")) tile->hide();
+        button->setChecked(false);
+        button->setEnabled(room && !publisher.isEmpty());
+        button->setToolTip(tr("Share camera with VDO.Ninja (public, live video)"));
+    }
+
+    void sendLayout()
+    {
+        if (!room) { stop(); return; }
+        if (process.state() != QProcess::Running || process.bytesToWrite()) return;
+        QByteArray line = publisher;
         int count = 0;
-        for (auto *tile : page->findChildren<QWidget*>("externalVideoSurface")) {
-            if (!tile->property("vertical").toBool() || count >= 12) {
+        for (auto *tile : room->findChildren<QWidget*>("externalVideoSurface")) {
+            const auto peer = stream(server, port, tile->property("peer").toString());
+            if (peer.isEmpty() || peer == publisher || !tile->property("vertical").toBool() || count >= 12) {
                 tile->hide();
                 continue;
             }
             tile->show();
-            if (!tile->isVisible()) continue;
             ++count;
             line += ' ';
             line += QByteArray::number(qulonglong(tile->winId()));
             line += ':';
-            line += tile->property("peer").toString().toUtf8().toBase64();
+            line += peer;
         }
-        if (line == process->property("lastLayout").toByteArray()) return;
-        process->setProperty("lastLayout", line);
-        process->write(line + '\n');
-    });
-    QObject::connect(button, &QPushButton::clicked, page, [=] {
-        if (process->state() != QProcess::NotRunning) {
-            timer->stop();
-            button->setEnabled(false);
-            process->write("STOP\n");
-            process->closeWriteChannel();
-            QTimer::singleShot(2000, process, [=] {
-                if (!timer->isActive() && process->state() != QProcess::NotRunning) process->kill();
-            });
-            return;
+        if (line == last) return;
+        last = line;
+        process.write(line + '\n');
+    }
+
+    void start()
+    {
+        if (!room || publisher.isEmpty() || stopping) { reset(); return; }
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
+        if (!settings.value("publicWarningAccepted", false).toBool()) {
+            const auto before = room;
+            const auto answer = QMessageBox::question(button, tr("Public camera stream"),
+                tr("Share live camera video via VDO.Ninja? Anyone who knows the server and musician identity "
+                   "can derive the viewing link, even outside the jam. Use only in public test rooms. "
+                   "Future clicks will start sharing immediately."), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer != QMessageBox::Yes || !room || room != before) { reset(); return; }
+            settings.setValue("publicWarningAccepted", true);
         }
-        if (identity().isEmpty()) {
-            QMessageBox::information(page, "JamTaba Video", QObject::tr("Join a room and turn off the JamTaba camera first."));
-            return;
-        }
-        if (!QFileInfo::exists(exe)) {
-            QMessageBox::information(page, "JamTaba Video", QObject::tr("Extract the video helper to %1").arg(exe));
-            return;
-        }
-        button->setText(QObject::tr("Stop video"));
-        timer->start();
-        process->start(exe, QStringList() << "--host" << QString::number(QCoreApplication::applicationPid()));
-    });
+        button->setToolTip(tr("Stop live video"));
+        timer.start();
+        process.start(executable(), QStringList() << "--session" << QString::number(QCoreApplication::applicationPid()));
+    }
+
+public:
+    explicit Session(QPushButton *control) : QObject(control), button(control)
+    {
+        timer.setInterval(250);
+        button->setCheckable(true);
+        reset();
+        connect(button, &QPushButton::clicked, this, [this](bool on) { if (on) start(); else stop(); });
+        connect(&timer, &QTimer::timeout, this, [this] { sendLayout(); });
+        connect(&process, &QProcess::started, this, [this] { if (!stopping) sendLayout(); });
+        connect(&process, static_cast<void(QProcess::*)(int,QProcess::ExitStatus)>(&QProcess::finished),
+                this, [this](int code, QProcess::ExitStatus status) {
+            const bool failed = !stopping && (code || status == QProcess::CrashExit);
+            reset();
+            if (failed) QMessageBox::warning(button, tr("Video"), tr("Video helper exited unexpectedly. Check WebView2."));
+        });
+        connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart) return;
+            reset();
+            QMessageBox::warning(button, tr("Video"), process.errorString());
+        });
+    }
+
+    ~Session() override
+    {
+        process.disconnect(this);
+        if (process.state() != QProcess::NotRunning) process.kill();
+    }
+
+    void join(QWidget *page, const QString &host, quint16 number, const QString &name)
+    {
+        room = page;
+        server = host;
+        port = number;
+        publisher = stream(server, port, name);
+        if (!stopping) reset();
+    }
+
+    void leave()
+    {
+        room.clear();
+        publisher.clear();
+        stop();
+    }
+
+    void stop()
+    {
+        if (process.state() == QProcess::NotRunning) { reset(); return; }
+        if (stopping) return;
+        stopping = true;
+        timer.stop();
+        button->setEnabled(false);
+        process.write("STOP\n");
+        process.closeWriteChannel();
+        QTimer::singleShot(2000, this, [this] { if (stopping) process.kill(); });
+    }
+};
 }
-}
-#endif

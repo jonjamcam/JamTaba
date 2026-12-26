@@ -1,4 +1,9 @@
 #include "PreferencesDialogStandalone.h"
+#ifdef Q_OS_WIN
+#include "gui/ExternalVideo.h"
+#include <QCheckBox>
+#include <QVBoxLayout>
+#endif
 
 #include <QMessageBox>
 #include "QFileDialog"
@@ -25,6 +30,20 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
     midiDriver(midiDriver),
     showAudioDriverControlPanelButton(showAudioControlPanelButton)
 {
+#ifdef Q_OS_WIN
+    auto *videoPage = new QWidget(ui->prefsTab);
+    auto *videoLayout = new QVBoxLayout(videoPage);
+    auto *useExternal = new QCheckBox(tr("Use external VDO.Ninja camera (restart required)"), videoPage);
+    useExternal->setChecked(externalVideo::selected());
+    useExternal->setToolTip(tr("Clear to use traditional JamTaba video. External video requires the Test 02 helper."));
+    videoLayout->addWidget(useExternal);
+    videoLayout->addStretch();
+    ui->prefsTab->addTab(videoPage, tr("Video"));
+    connect(this, &QDialog::accepted, this, [useExternal] {
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
+        settings.setValue("enabled", useExternal->isChecked());
+    });
+#endif
     panLaw = new QComboBox(ui->tabAudio);
     panLaw->setObjectName("localPanLaw");
     panLaw->addItem(tr("Original JamTaba (-3 dB center)"));

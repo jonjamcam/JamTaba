@@ -19,6 +19,7 @@ foreach ($project in 'VstScanner','Standalone') {
     } finally { Pop-Location }
 }
 New-Item -Type Directory -Force package | Out-Null
+& "$root/tools/JamTabaVideo/build.ps1" -Output "$root/package/JamTabaVideo"
 foreach ($exe in 'Jamtaba2.exe','VstScanner.exe') {
     Copy-Item "build/Standalone/release/$exe" package
     if (!((dumpbin /headers "package/$exe") -match '8664 machine')) { throw "Expected x64 $exe" }
