@@ -1,0 +1,21 @@
+# Repackage the upstream Beta3 binaries without translating Debian dependencies.
+pkgname=jamtaba2-beta-bin
+pkgver=3.55b88107
+pkgrel=1
+pkgdesc='Online music jam client and VST scanner (Beta3)'
+arch=(x86_64)
+url='https://github.com/jonjamcam/JamTaba'
+license=('LicenseRef-JamTaba')
+depends=(glibc gcc-libs alsa-lib jack portaudio x264 libvorbis libogg miniupnpc
+         qt5-base qt5-websockets qt5-multimedia ffmpeg4.4)
+conflicts=(jamtaba2-beta-git jamtaba2-beta jamtaba2)
+options=(!strip !debug)
+source=('https://github.com/jonjamcam/JamTaba/releases/download/Beta3/jamtaba2-beta-55b88107-amd64.deb')
+sha256sums=('c16b84f9bca8e35606aad8a6987732de73f362f4e1b342a3091b4718e2adaaa4')
+
+package() {
+    # makepkg unpacks the outer ar archive. Only install its data payload.
+    local payload=("$srcdir"/data.tar.*)
+    [[ ${#payload[@]} == 1 && -f ${payload[0]} ]] || return 1
+    bsdtar -xf "${payload[0]}" -C "$pkgdir" --no-same-owner || return 1
+}

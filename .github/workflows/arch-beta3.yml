@@ -1,0 +1,46 @@
+name: Arch Linux Beta3 package
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/arch-beta3]
+    paths: ['installers/linux/arch/**', '.github/workflows/arch-beta3.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build as an unprivileged user and check installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --needed --noconfirm base-devel jack2
+          useradd -m builder
+          install -o builder -g builder -m644 installers/linux/arch/PKGBUILD /home/builder/
+          cd /home/builder
+          runuser -u builder -- makepkg --nodeps --cleanbuild
+          pkg=(jamtaba2-beta-bin-*.pkg.tar.zst)
+          pacman -Qip "${pkg[0]}"
+          pacman -U --noconfirm "${pkg[0]}"
+          pacman -Q gcc-libs
+          checked=0
+          while IFS= read -r file; do
+            [[ -f "$file" && -x "$file" ]] || continue
+            readelf -h "$file" >/dev/null 2>&1 || continue
+            echo "Checking $file"
+            links=$(runuser -u builder -- ldd "$file")
+            echo "$links"
+            if grep -q 'not found' <<<"$links"; then exit 1; fi
+            checked=$((checked + 1))
+          done < <(pacman -Qlq jamtaba2-beta-bin)
+          (( checked >= 2 ))
+          cp "${pkg[0]}" "$GITHUB_WORKSPACE/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jamtaba2-beta3-arch-x86_64
+          path: '*.pkg.tar.zst'
+          if-no-files-found: error
