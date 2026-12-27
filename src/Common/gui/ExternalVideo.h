@@ -51,6 +51,7 @@ class Session final : public QObject {
     QPushButton *button;
     QString helper;
     bool receiveOnly;
+    QAction *externalClient;
     QWidget *preview;
     QToolButton *options;
     QProcess process;
@@ -71,6 +72,13 @@ class Session final : public QObject {
         preview->hide();
         options->setEnabled(true);
         button->setChecked(false);
+        button->setAccessibleName(externalClient->isChecked() ? tr("External video client") : tr("VDO.Ninja camera"));
+        if (externalClient->isChecked()) {
+            button->setEnabled(false);
+            button->setText(tr("External video"));
+            button->setToolTip(tr("Desktop video is off. Start video separately on your other device. Pairing and sync are unavailable."));
+            return;
+        }
         button->setEnabled(room && !publisher.isEmpty());
         button->setText(receiveOnly ? tr("Receive") : tr("Camera"));
         button->setToolTip(receiveOnly ? tr("Receive VDO.Ninja video without opening a camera")
@@ -109,7 +117,7 @@ class Session final : public QObject {
 
     void start()
     {
-        if (!room || publisher.isEmpty() || stopping) { reset(); return; }
+        if (externalClient->isChecked() || !room || publisher.isEmpty() || stopping) { reset(); return; }
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
         if (!receiveOnly && !settings.value("publicWarningAccepted", false).toBool()) {
             const auto before = room;
@@ -156,6 +164,19 @@ public:
                 reset();
             });
         }
+        menu->addSeparator();
+        externalClient = menu->addAction(tr("Use external video client"));
+        externalClient->setCheckable(true);
+        const QString key = listen ? "externalClientVst3" : "externalClientStandalone";
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
+        externalClient->setChecked(settings.value(key, false).toBool());
+        modes->setEnabled(!externalClient->isChecked());
+        connect(externalClient, &QAction::toggled, this, [this, modes, key](bool enabled) {
+            QSettings prefs(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
+            prefs.setValue(key, enabled);
+            modes->setEnabled(!enabled);
+            stop();
+        });
         if (panel && panel->layout()) {
             panel->layout()->addWidget(preview);
             panel->layout()->addWidget(options);
