@@ -7,7 +7,7 @@ arch=(x86_64)
 url='https://github.com/jonjamcam/JamTaba'
 license=('LicenseRef-JamTaba')
 depends=(glibc gcc-libs alsa-lib jack portaudio x264 libvorbis libogg miniupnpc
-         qt5-base qt5-websockets qt5-multimedia ffmpeg4.4)
+         qt5-base qt5-multimedia ffmpeg4.4)
 conflicts=(jamtaba2-beta-git jamtaba2-beta jamtaba2)
 options=(!strip !debug)
 source=('https://github.com/jonjamcam/JamTaba/releases/download/Beta3/jamtaba2-beta-55b88107-amd64.deb')
@@ -18,4 +18,5 @@ package() {
     local payload=("$srcdir"/data.tar.*)
     [[ ${#payload[@]} == 1 && -f ${payload[0]} ]] || return 1
     bsdtar -xf "${payload[0]}" -C "$pkgdir" --no-same-owner || return 1
+    find "$pkgdir" -type f -executable -exec readelf -d {} \; | grep NEEDED
 }
