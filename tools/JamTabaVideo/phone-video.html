@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>JamTaba • Phone video lab</title>
+<style>
+*{box-sizing:border-box}body{background:#0e1821;color:#eef6fa;font:16px/1.5 system-ui;margin:0}main{max-width:570px;margin:4vh auto;padding:20px}header{color:#69e4c0;font-weight:700;letter-spacing:.13em;font-size:12px}h1{font-size:32px;letter-spacing:-1px;margin:8px 0}p,small{color:#afc3d2}section{background:#172735;border:1px solid #304657;border-radius:18px;padding:18px}label{display:block;font-size:14px;font-weight:600}input,select,a,button{font:inherit;font-size:16px;padding:11px;border-radius:9px;width:100%;color:inherit;background:#0d1924;border:1px solid #41596a;margin:5px 0 14px;min-width:0}div{display:grid;grid-template-columns:1fr 1fr;gap:12px}div label{min-width:0}output{color:#74eac8;display:block;overflow-wrap:anywhere;margin:4px 0 14px}a,button{display:block;text-decoration:none;text-align:center;cursor:pointer;font-weight:700}a{background:#72e4bf;color:#092d25}a:not([href]),button:disabled{opacity:.45;cursor:default}textarea{width:100%;background:#0d1924;color:white}small{display:block}
+</style>
+<main><header>JAMTABA / EXPERIMENT 03</header>
+<h1>Phone video</h1><p>Keep audio in JamTaba. Open the video scene on your phone. Use a room you’re participating in.</p>
+<section>
+<label>Public NINJAM server<input id="host" placeholder="example.org:2050" autocapitalize="none" spellcheck="false"></label>
+<label>Shared VDO room (overrides server)<input id="room" placeholder="Optional for named servers" autocapitalize="none" spellcheck="false"></label>
+<label>Requested video delay<select id="mode"><option value="0">Live • check reception first</option><option value="1">One interval • manual estimate</option></select></label>
+<fieldset id="timing" hidden style="border:0;padding:0;margin:0"><div><label>BPM<input id="bpm" type="number" value="120" min="1" step="any"></label><label>Beats per interval<input id="bpi" type="number" value="16" min="1"></label></div>
+<label>Fine adjustment (ms)<input id="offset" type="number" value="0" step="50"></label>
+<small>Increase if video arrives early. Reopen the scene after changes. No automatic sync.</small></fieldset>
+<output id="status" aria-live="polite"></output>
+<a id="open" target="_blank" rel="noopener noreferrer">Open video scene ↗</a>
+<button id="copy">Copy phone link</button><textarea id="link" rows="4" hidden readonly aria-label="Phone link"></textarea>
+<small>On a PC, copy the link to your phone or open the scene in Chrome and choose Cast, save and share → Create QR code. Close the PC scene after scanning.</small>
+</section>
+<p>Opens VDO.Ninja Alpha in scene mode with audio disabled. Decline camera or mic prompts. Keep the phone awake and the tab visible. Close the tab to disconnect.</p>
+<small>If the scene stays empty, confirm someone is publishing VDO video and ask for the exact room name. This page cannot read NINJAMplus room announcements. Never enter a password.</small>
+</main>
+<script>
+function build(host,room,mode,bpm,bpi,offset){
+ let token=room.trim();
+ if(!token){
+  const m=/^([a-z0-9-]+)(?:\.[a-z0-9-]+)*:(\d{1,5})$/i.exec(host.trim());
+  if(!m||/^(localhost|[0-9.]+):/i.test(host.trim())||+m[2]<1||+m[2]>65535)throw Error('Enter hostname:port or a shared room. For IP addresses use the shared room.');
+  token=(m[1]+'_'+m[2]).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+/,'');
+ }
+ if(!/^[a-z0-9_-]+$/i.test(token))throw Error('Use only letters, numbers, underscores or hyphens in the room.');
+ let delay=0;
+ if(mode==='1'){
+  if(!(bpm>0&&Number.isFinite(+bpm)&&bpi>0&&Number.isInteger(+bpi)&&Number.isInteger(+offset)))throw Error('Check tempo, beats and adjustment.');
+  delay=Math.round(60000*bpi/bpm)+Number(offset);
+  if(!(delay>=0&&delay<=180000))throw Error('Choose a delay between 0 and 180 seconds.');
+ }
+ return {token,delay,url:'https://vdo.ninja/alpha/?scene&room='+token+'&noaudio=1&chunked=1000&chunkindex=1&chunknack=1&chunkedbuffer=500&chunkbufferadaptive=0&chunkbufferfloor=0&chunkbufferceil=180000&buffer2=0&buffer='+delay};
+}
+const el=id=>document.getElementById(id);
+function refresh(){
+ el('link').hidden=true;el('link').value='';el('copy').textContent='Copy phone link';
+ el('timing').hidden=el('mode').value==='0';
+ try{
+  const r=build(...['host','room','mode','bpm','bpi','offset'].map(id=>el(id).value));
+  el('status').textContent=r.token+' • '+(r.delay/1000)+' s requested';
+  el('open').href=r.url;el('link').value=r.url;el('copy').disabled=false;
+ }catch(e){el('status').textContent=e.message;el('open').removeAttribute('href');el('copy').disabled=true}
+}
+document.addEventListener('input',refresh);refresh();
+el('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(el('link').value);el('copy').textContent='Copied'}
+ catch{el('link').hidden=false;el('link').select()}
+};
+</script></html>
