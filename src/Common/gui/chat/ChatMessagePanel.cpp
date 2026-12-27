@@ -37,7 +37,10 @@ ChatMessagePanel::ChatMessagePanel(QWidget *parent, const QString &userFullName,
 
     setBackgroundRole(QPalette::NoRole);
 
-    setStyleSheet(QString("color: %1;").arg(textColor.name()));
+    auto colors = palette();
+    colors.setColor(QPalette::WindowText, textColor);
+    colors.setColor(QPalette::Text, textColor);
+    setPalette(colors);
 
     buildPainterPath();
 
@@ -198,7 +201,7 @@ void ChatMessagePanel::paintEvent(QPaintEvent *)
     }
 
     painter.setPen(Qt::NoPen);
-    painter.fillPath(painterPath, backgroundColor);
+    painter.fillPath(painterPath, bubbleColor.isValid() ? bubbleColor : backgroundColor);
 }
 
 void ChatMessagePanel::focusInEvent(QFocusEvent *ev)

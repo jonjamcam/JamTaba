@@ -5,6 +5,8 @@
 #endif
 
 #include "Configurator.h"
+#include "gui/ThemePaths.h"
+#include <QDirIterator>
 #include <QFile>
 #include <QDebug>
 #include <QApplication>
@@ -229,11 +231,12 @@ bool Configurator::setUp()
 #endif
 
     // themes dir is the same for Standalone and Vst plugin
-    themesDir = QDir(getApplicationDataDir().absoluteFilePath(THEMES_FOLDER_NAME));
+    themesDir = theme::library();
 
     if (!folderTreeExists())
         createFoldersTree();
 
+    migrateStandaloneThemes(QDir(getApplicationDataDir().filePath(THEMES_FOLDER_NAME)));
     exportThemes();
 
     qInfo() << "JamTaba Base dir:" << baseDir.absolutePath();
@@ -264,6 +267,34 @@ void Configurator::exportThemeFile(const QString &themeName, const QFileInfo &so
             qCritical() << "Can't copy " << source.absoluteFilePath() << " to " << destination.absoluteFilePath();
         }
     }
+}
+
+// Copy once, before seeding defaults. Keep the legacy library intact for older builds.
+void Configurator::migrateStandaloneThemes(const QDir& legacy) const
+{
+    QFile marker(themesDir.filePath(".standalone-imported"));
+    if (!legacy.exists() || legacy == themesDir || marker.exists()) return;
+    const auto flags = QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    bool complete = true;
+    for (const auto& name : legacy.entryList(QDir::Dirs | flags)) {
+        const QDir source(legacy.filePath(name));
+        if (source.entryList({"*.css"}, QDir::Files | flags).isEmpty()) continue;
+        const QDir target(themesDir.filePath(name));
+        if (QFileInfo(target.path()).isSymLink()) continue;
+        QDirIterator files(source.path(), QDir::Files | flags, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const auto file = files.next();
+            const auto relative = source.relativeFilePath(file);
+            const QFileInfo dest(target.filePath(relative));
+            if (dest.exists() || dest.isSymLink()) continue;
+            if (!dest.dir().mkpath(".") || !QFile::copy(file, dest.filePath())) {
+                complete = false;
+                qWarning() << "Could not migrate theme file" << file;
+            }
+        }
+    }
+    if (complete && !marker.open(QIODevice::WriteOnly))
+        qWarning() << "Could not mark theme migration complete" << marker.fileName();
 }
 
 void Configurator::exportThemes() const

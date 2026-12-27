@@ -13,6 +13,9 @@ class Looper;
 class LooperWavePanel : public WavePeakPanel
 {
     Q_OBJECT
+    Q_PROPERTY(QColor cursorColor MEMBER cursorColor)
+    Q_PROPERTY(QColor recordingColor MEMBER recordingColor)
+    QColor cursorColor, recordingColor;
 
 public:
     LooperWavePanel(audio::Looper *looper, quint8 layerIndex);

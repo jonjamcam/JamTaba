@@ -24,6 +24,12 @@ int main(int argc, char** argv)
     CHECK(writeEdits(path,settings));
     Values loaded;
     CHECK(readEdits(path,loaded) && loaded == settings);
+    settings["css|AudioSlider|qproperty-peakStartColor"] = "#567890";
+    settings["Current beat"] = "#123456";
+    settings["Chat bubble"] = "#abcdef";
+    settings["Waveform"] = "#654321";
+    CHECK(writeEdits(path,settings));
+    CHECK(readEdits(path,loaded) && loaded == settings);
     CHECK(theme::Loader::loadCSS(root.path(),"Original").contains("#abc123"));
     CHECK(!theme::Loader::loadCSS(root.path(),"Original",false).contains("#abc123"));
     CHECK(copyTheme(QDir(root.filePath("Original")),root,"Copy_nm",settings));
@@ -37,10 +43,16 @@ int main(int argc, char** argv)
     const auto meters = editor.findChildren<AudioSlider*>();
     CHECK(meters.size()==4);
     for (auto* meter : meters) CHECK(meter->property("rmsColor").value<QColor>() == QColor("#abc123"));
+    CHECK(meters.first()->property("peakStartColor").value<QColor>() == QColor("#567890"));
+    CHECK(editor.findChild<IntervalProgressDisplay*>()->property("currentBeatColor").value<QColor>() == QColor("#123456"));
+    CHECK(editor.findChild<ChatMessagePanel*>()->property("bubbleColor").value<QColor>() == QColor("#abcdef"));
+    CHECK(editor.findChild<LooperWavePanel*>()->property("peaksColor").value<QColor>() == QColor("#654321"));
     for (auto* button : editor.findChildren<QPushButton*>())
         if (button->text()=="Restore base") button->click();
     app.processEvents();
     CHECK(editor.isWindowModified());
+    CHECK(!editor.findChild<ChatMessagePanel*>()->property("bubbleColor").value<QColor>().isValid());
+    CHECK(editor.findChild<IntervalProgressDisplay*>()->property("currentBeatColor").value<QColor>() == QColor(Qt::white));
     for (auto* meter : meters) CHECK(meter->property("rmsColor").value<QColor>() == QColor("#112233"));
     for (auto* button : editor.findChildren<QPushButton*>())
         if (button->text()=="Save") button->click();
@@ -53,12 +65,21 @@ int main(int argc, char** argv)
     if (argc > 1) {
         const auto names = theme::Loader::getAvailableThemes(argv[1]);
         CHECK(names.size() >= 7);
+        QSet<QString> keys;
         for (const auto& name : names) {
+            const auto index = themeRules::inventory(QDir(QDir(argv[1]).filePath(name)));
+            for (auto it=index.begin();it!=index.end();++it) keys.insert(it.key());
             CHECK(editor.start(argv[1],name));
-            app.processEvents();
-            CHECK(!editor.grab().isNull());
+            auto* tabs=editor.findChild<QTabWidget*>("contentTabWidget");
+            CHECK(tabs && tabs->count()>=4);
+            for (int i=0;i<tabs->count();++i) {
+                tabs->setCurrentIndex(i);
+                app.processEvents();
+                CHECK(!editor.grab().isNull());
+            }
         }
-        qInfo() << names.size() << "stock previews checked";
+        CHECK(keys.size()>2000);
+        qInfo() << keys.size() << "rules," << names.size() << "stock previews checked";
     }
     qInfo() << "Theme editor checks passed";
 }

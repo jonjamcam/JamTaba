@@ -3,18 +3,23 @@
 The Windows standalone package includes Jamtaba2-ThemeEditor.exe. Open
 **Theme → Theme editor…** from standalone or VST3. VST3 looks for the editor
 in the default Windows standalone installation if it is not beside the host.
-You can also run the editor directly and select the Themes directory shown
-by **Theme → Open themes folder**. Start the client once to create that folder.
+Running the editor directly opens the shared Revival library when available.
+Start either client once to create it. **Theme → Open themes folder** shows
+the location. On Windows it is `%LOCALAPPDATA%\JamTaba Revival\Themes`.
 
 1. Choose a theme. **Duplicate** creates a new theme from the current preview.
    Keep the suffix _nm for night maps.
-2. Choose a color or font. The offline sample uses JamTaba faders and simulated
-   levels. No audio device or server is involved. It previews a room and its
-   controls. Host-specific widgets and custom stylesheet rules may differ.
-3. Use the arrow to reset a single entry. **Restore base** removes all overrides
+2. Expand a category or search by name, selector or property. Double-click a
+   quick setting to choose a font or color. The CSS categories list shared
+   and theme-specific declarations. Use **Edit…** for a single Qt stylesheet
+   value or **Color…** for a color with optional transparency. CSS overrides
+   follow quick settings, so an equally specific CSS override takes priority.
+   The room, lobby, chat and looper previews use simulated data. Host-specific
+   controls may differ. Check custom CSS in the client after saving.
+3. **Reset entry** removes one override. **Restore base** removes all overrides
    in the preview. Save with Ctrl+S to commit changes, or discard on exit.
 4. Restart the client and select the saved theme. Restart the host for VST3.
-   Standalone and VST3 have separate Themes directories.
+   Standalone and VST3 share the same Themes directory.
 5. **Export** writes the preview as a new folder with the base CSS, images and
    fonts. **Import** copies a trusted theme folder into the current library.
    Use a new name. Existing folders are never replaced. Symbolic links are

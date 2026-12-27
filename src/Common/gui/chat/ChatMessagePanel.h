@@ -16,6 +16,8 @@ class Emojifier;
 class ChatMessagePanel : public QFrame
 {
     Q_OBJECT
+    Q_PROPERTY(QColor bubbleColor MEMBER bubbleColor)
+    QColor bubbleColor;
 
 public:
     ChatMessagePanel(QWidget *parent, const QString &userFullName, const QString &msg, const QColor &backgroundColor,

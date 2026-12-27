@@ -555,6 +555,8 @@ void ChatPanel::addMessage(const QString &localUserName, const QString &msgAutho
     ChatMessagePanel *msgPanel = new ChatMessagePanel(this, fullName, msgText,
                                                       userNameBackgroundColor, textColor, showTranslationButton, showBlockButton, emojiManager);
 
+    msgPanel->setProperty("systemMessage", isBot);
+    msgPanel->setProperty("privateMessage", !remoteUserFulName.isEmpty());
     connect(msgPanel, &ChatMessagePanel::startingTranslation, this, &ChatPanel::showTranslationProgressFeedback);
     connect(msgPanel, &ChatMessagePanel::translationFinished, this, &ChatPanel::hideTranslationProgressFeedback);
 

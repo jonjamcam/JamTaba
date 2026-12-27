@@ -78,6 +78,7 @@ private:
     void exportPrivateServersExampleFile();
     void setupLogConfigFile();
 
+    void migrateStandaloneThemes(const QDir& legacy) const;
     void exportThemes() const;
 
     void exportThemeFile(const QString &themeName, const QFileInfo &source, const QFileInfo &destination) const;

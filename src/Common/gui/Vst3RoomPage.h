@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include "chat/NinjamChatMessageParser.h"
 #include "recorder/ClipSession.h"
+#include "chat/RoomChatHistory.h"
 #include "gui/widgets/Slider.h"
 #include <QComboBox>
 #include <QSpinBox>
@@ -619,14 +620,19 @@ class RoomPage final : public QWidget {
         const int sep=text.indexOf(": ");
         const auto sender=sep>0?text.left(sep):tr("Room");
         const auto message=sep>0?text.mid(sep+2):text;
-        const auto color=sep<0?QStringLiteral("#dce2ec"):QColor::fromHsv(int(::qHash(sender)%360),65,250).name();
+        history->ensurePolished();
+        const auto bg=sep<0 && history->systemColor.isValid()?history->systemColor:history->bubbleColor;
+        const auto color=bg.isValid()?bg.name():(sep<0?QStringLiteral("#dce2ec"):QColor::fromHsv(int(::qHash(sender)%360),65,250).name());
+        const auto ink=history->messageColor.isValid()?history->messageColor.name():QStringLiteral("#101b2a");
+        const auto authorInk=history->authorColor.isValid()?history->authorColor.name():ink;
+        const auto timeInk=history->timestampColor.isValid()?history->timestampColor.name():ink;
         QString displayName=sender.toHtmlEscaped();
         if(!author.isEmpty() && musicians.contains(author)){
             const auto token=QString::fromLatin1(QCryptographicHash::hash(author.toUtf8(),QCryptographicHash::Sha256).toHex());
-            displayName="<a style='color:#101b2a' href='musician:"+token+"'>"+displayName+"</a>";
+            displayName="<a style='color:"+authorInk+"' href='musician:"+token+"'>"+displayName+"</a>";
         }
-        auto html=QStringLiteral("<table cellspacing='3' cellpadding='6'><tr><td bgcolor='%1'><font color='#101b2a'><b>%2</b> &nbsp;<small>%3</small><br>%4</font></td></tr></table>")
-            .arg(color,displayName,QTime::currentTime().toString("HH:mm:ss"),chatHtml(message));
+        auto html=QStringLiteral("<table cellspacing='3' cellpadding='6'><tr><td bgcolor='%1'><font color='%5'><b><font color='%6'>%2</font></b> &nbsp;<font color='%7'><small>%3</small></font><br>%4</font></td></tr></table>")
+            .arg(color,displayName,QTime::currentTime().toString("HH:mm:ss"),chatHtml(message),ink,authorInk,timeInk);
         auto* scroll=history->verticalScrollBar();
         const int old=scroll->value();
         const bool follow=old>=scroll->maximum()-3;
@@ -823,7 +829,7 @@ class RoomPage final : public QWidget {
         const auto tint=QColor::fromHsv(int(::qHash(name)%360),65,250);
         userLabel->setObjectName("musicianHeader");
         userLabel->setFixedHeight(userLabel->fontMetrics().height()+6);
-        userLabel->setStyleSheet(QStringLiteral("QLabel#musicianHeader {color:#101b2a; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 %1,stop:0.5 %2,stop:1 %1);border:none;font-weight:bold;}")
+        userLabel->setStyleSheet(QStringLiteral("QLabel#musicianHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 %1,stop:0.5 %2,stop:1 %1);border:none;font-weight:bold;}")
             .arg(tint.darker(115).name(),tint.lighter(112).name()));
         userLabel->setToolTip(userLabel->toolTip()+tr(" - right-click for chat and mixer controls"));
         userLabel->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -893,7 +899,9 @@ class RoomPage final : public QWidget {
             // Keep adjacent strips aligned even when the flag is unavailable.
             place->addStrut(userLabel->fontMetrics().height());
         }else{
-            place->addWidget(label(countryName,width-(flag.isNull()?0:23)),1);
+            auto* countryText=label(countryName,width-(flag.isNull()?0:23));
+            countryText->setObjectName("countryLabel");
+            place->addWidget(countryText,1);
         }
         names->addLayout(place);
         identity->addLayout(names,1);
@@ -1130,7 +1138,7 @@ class RoomPage final : public QWidget {
         });
         timer->start(50);
     }
-    QTextBrowser* history;
+    RoomChatHistory* history;
     QStringList bubbles;
     bool chatTimes=false;
     int chatZoom=0;
@@ -1176,6 +1184,7 @@ class RoomPage final : public QWidget {
             heading->setText(tr("Private - %1").arg(name));
             box->addWidget(heading);
             auto* transcript=new QPlainTextEdit;
+            transcript->setObjectName("privateTranscript");
             transcript->setReadOnly(true);
             applyChatSize(transcript);
             transcript->setMaximumBlockCount(250);
@@ -2352,7 +2361,7 @@ public:
         sideLayout->addWidget(chats);
         auto* chat=new QVBoxLayout(serverChat);
         chat->setContentsMargins(0,0,0,0);
-        history = new QTextBrowser(sidebar);
+        history = new RoomChatHistory(sidebar);
         history->setReadOnly(true);
         history->setOpenLinks(false);
         history->setContextMenuPolicy(Qt::CustomContextMenu);

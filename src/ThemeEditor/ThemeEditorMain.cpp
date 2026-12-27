@@ -1,6 +1,8 @@
 #include "ThemeLoader.h"
+#include "ThemePaths.h"
 #include "widgets/Slider.h"
-#include <QtWidgets>
+#include "PreviewWidgets.h"
+#include "ThemeRules.h"
 #include <cmath>
 
 namespace {
@@ -23,7 +25,49 @@ const Rule colors[] = {
     {"Meter low", "AudioSlider", "qproperty-peakStartColor"},
     {"Meter high", "AudioSlider", "qproperty-peakEndColor"},
     {"RMS", "AudioSlider", "qproperty-rmsColor"},
-    {"Peak hold", "AudioSlider", "qproperty-maxPeakColor"}
+    {"Peak hold", "AudioSlider", "qproperty-maxPeakColor"},
+    {"Fader groove", "AudioSlider::groove:vertical, AudioSlider::groove:horizontal", "background"},
+    {"Button hover", "QPushButton:hover, QToolButton:hover", "background"},
+    {"Button pressed", "QPushButton:pressed, QToolButton:pressed", "background"},
+    {"Button checked", "QPushButton:checked, QToolButton:checked", "background"},
+    {"Disabled text", "QPushButton:disabled, QToolButton:disabled", "color"},
+    {"Menu background", "QMenu, QMenuBar", "background"},
+    {"Selected tab", "QTabBar::tab:selected", "background"},
+    {"Tooltip text", "QToolTip", "color"},
+    {"Tooltip background", "QToolTip", "background"},
+    {"Instrument name", "#instrumentNameEditor, #stripName", "color"},
+    {"Input selector", "LocalTrackViewStandalone QComboBox, #stripRoute", "background"},
+    {"Transmit on", "#xmitButton:checked", "background"},
+    {"Transmit off", "#xmitButton:!checked", "background"},
+    {"Effect slot", "FxPanelItem[containPlugin=\"true\"]", "background"},
+    {"Remote strip", "NinjamTrackView, QFrame#roomStrip", "background"},
+    {"Country", "NinjamTrackGroupView #countryLabel, QLabel#countryLabel, #vst3RoomPage QLabel#countryLabel", "color"},
+    {"Musician name", "#groupNameField, #vst3RoomPage QLabel#musicianHeader, #musicianHeader", "color"},
+    {"Gain pressed", "#boostSpinBox > QToolButton:enabled:pressed, #roomStrip #roomBoost > QToolButton:enabled:pressed", "background"},
+    {"Chat bubble", "ChatMessagePanel, RoomChatHistory", "qproperty-bubbleColor"},
+    {"System bubble", "ChatMessagePanel[systemMessage=\"true\"]", "qproperty-bubbleColor"},
+    {"Message text", "ChatMessagePanel #labelMessage", "color"},
+    {"Chat author", "ChatMessagePanel #labelUserName", "color"},
+    {"Timestamp", "#chatTimestamp", "color"},
+    {"Private messages", "QPlainTextEdit#privateTranscript", "color"},
+    {"Private background", "QPlainTextEdit#privateTranscript", "background"},
+    {"Chat input", "ChatPanel #chatText", "background"},
+    {"Current beat", "IntervalProgressDisplay", "qproperty-currentBeatColor"},
+    {"Accent", "IntervalProgressDisplay", "qproperty-accentsColor"},
+    {"Current accent", "IntervalProgressDisplay", "qproperty-currentAccentColor"},
+    {"Other beats", "IntervalProgressDisplay", "qproperty-secondaryBeatsColor"},
+    {"Disabled beat", "IntervalProgressDisplay", "qproperty-disabledBeatsColor"},
+    {"Beat line", "IntervalProgressDisplay", "qproperty-linesColor"},
+    {"Waveform", "LooperWavePanel", "qproperty-peaksColor"},
+    {"Playback cursor", "LooperWavePanel", "qproperty-cursorColor"},
+    {"Recording overlay", "LooperWavePanel", "qproperty-recordingColor"},
+    {"Layer background", "LooperWindow #layersWidget", "background"},
+    {"Record button", "LooperWindow #buttonRec:checked", "background"},
+    {"Server name", "JamRoomViewPanel #labelName", "color"},
+    {"Room status", "JamRoomViewPanel #labelRoomStatus", "color"},
+    {"Room listing", "JamRoomViewPanel[empty=\"false\"] #content", "background"},
+    {"Listen active", "JamRoomViewPanel[empty=\"false\"] QPushButton#buttonListen:checked", "background"},
+    {"Enter button", "JamRoomViewPanel[empty=\"false\"] QPushButton#buttonEnter", "background"}
 };
 
 using Values = QMap<QString, QString>;
@@ -48,7 +92,20 @@ QString stylesheet(const Values& values)
             .arg(font.italic() ? "italic " : "", font.bold() ? "bold " : "")
             .arg(qMax(1,font.pointSize())).arg(family);
     }
-    return css;
+    // The two clients render messages differently but share the same color controls.
+    const QMap<QString,QString> chatRules={
+        {"System bubble","RoomChatHistory { qproperty-systemColor: %1; }"},
+        {"Chat author","RoomChatHistory { qproperty-authorColor: %1; }"},
+        {"Message text","RoomChatHistory { qproperty-messageColor: %1; }"},
+        {"Timestamp","RoomChatHistory { qproperty-timestampColor: %1; }"},
+        {"Private messages","ChatMessagePanel[privateMessage=\"true\"] #labelMessage { color: %1; }"},
+        {"Private background","ChatMessagePanel[privateMessage=\"true\"] { qproperty-bubbleColor: %1; }"}
+    };
+    for (auto it=chatRules.begin();it!=chatRules.end();++it) {
+        const QColor color(values.value(it.key()));
+        if (color.isValid()) css += it.value().arg(color.name()) + "\n";
+    }
+    return css + themeRules::render(values);
 }
 
 QByteArray encode(const Values& values)
@@ -67,7 +124,7 @@ bool readEdits(const QString& path, Values& values)
     QFile f(path);
     if (QFileInfo(path).isSymLink()) return false;
     if (!f.exists()) return true;
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 65536) return false;
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 4*1024*1024) return false;
     const auto bytes = f.readAll();
     const auto obj = QJsonDocument::fromJson(QByteArray::fromBase64(bytes.split(' ').value(2))).object();
     for (auto it = obj.begin(); it != obj.end(); ++it)
@@ -121,33 +178,150 @@ class Editor : public QMainWindow {
     QComboBox* themes = new QComboBox;
     QLabel* status = new QLabel;
     QMainWindow* sample = new QMainWindow;
-    QMap<QString, QPushButton*> buttons;
+    QTreeWidget* tree = new QTreeWidget;
+    QLineEdit* search = new QLineEdit;
+    QMap<QString,QTreeWidgetItem*> rows;
+    themeRules::Index rules;
     QList<AudioSlider*> meters;
 
+    QString selected() const {
+        auto* item=tree->currentItem();
+        return item ? item->data(0,Qt::UserRole).toString() : QString();
+    }
+
+    void filter() {
+        const auto query=search->text().trimmed();
+        for (int i=0; i<tree->topLevelItemCount(); ++i) {
+            auto* group=tree->topLevelItem(i);
+            int count=0;
+            for (int j=0; j<group->childCount(); ++j) {
+                auto* row=group->child(j);
+                const auto text=group->text(0)+" "+row->text(0)+" "+row->toolTip(0)+" "+row->text(1);
+                const bool match=text.contains(query,Qt::CaseInsensitive);
+                row->setHidden(!match);
+                count+=match;
+            }
+            group->setHidden(!count);
+            if (!query.isEmpty()) group->setExpanded(count>0);
+        }
+    }
+
+    void buildIndex() {
+        tree->clear();
+        rows.clear();
+        rules=themeRules::inventory(QDir(root.filePath(current)));
+        QMap<QString,QTreeWidgetItem*> groups;
+        auto add=[&](QString group,QString label,QString key,QString hint) {
+            if (!groups.contains(group)) {
+                auto* section=new QTreeWidgetItem(tree,{group});
+                section->setFirstColumnSpanned(true);
+                section->setFlags(Qt::ItemIsEnabled);
+                auto font=section->font(0);
+                font.setBold(true);
+                section->setFont(0,font);
+                groups.insert(group,section);
+            }
+            auto* item=new QTreeWidgetItem(groups[group],{label});
+            item->setData(0,Qt::UserRole,key);
+            item->setToolTip(0,hint);
+            rows.insert(key,item);
+        };
+        add("General","Font",fontKey,"Family, size and style");
+        QString group="General";
+        const QMap<QString,QString> sections={
+            {"Fader handle","Faders and meters"},{"Button hover","Button states"},
+            {"Menu background","General"},{"Instrument name","Local tracks"},
+            {"Remote strip","Remote tracks"},{"Chat bubble","Chat"},
+            {"Current beat","Metronome"},{"Waveform","Looper"},{"Server name","Lobby"}};
+        for (const auto& rule:colors) {
+            group=sections.value(rule.label,group);
+            add(group,rule.label,rule.label,QString(rule.selector)+" • "+rule.property);
+        }
+        // Keep saved overrides accessible even when the base CSS has changed.
+        for (auto it=edits.begin();it!=edits.end();++it) {
+            const auto parts=it.key().split('|');
+            if (parts.size()==3 && parts.first()=="css" && !rules.contains(it.key()))
+                rules.insert(it.key(),{"Saved rules",parts[1],parts[2],{}});
+        }
+        for (const auto& rule:rules) {
+            const auto label=rule.selector+"  •  "+rule.property;
+            add("CSS  /  "+rule.category,label,rule.key(),label);
+        }
+        groups["General"]->setExpanded(true);
+        search->clear();
+    }
+
+    static QColor cssColor(const QString& value) {
+        static const QRegularExpression rgb(R"(^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$)");
+        const auto m=rgb.match(value);
+        if (!m.hasMatch()) return QColor(value);
+        return QColor(m.captured(1).toInt(),m.captured(2).toInt(),m.captured(3).toInt(),
+                      m.captured(4).isEmpty()?255:m.captured(4).toInt());
+    }
+
+    void editRule(const QString& key, bool picker=false) {
+        if (key.isEmpty()) return;
+        if (!rules.contains(key)) { choose(key); return; }
+        const auto rule=rules.value(key);
+        const auto value=edits.value(key,rule.value);
+        if (picker) {
+            const auto previous=edits;
+            QColorDialog dialog(cssColor(value).isValid()?cssColor(value):QColor(Qt::gray),this);
+            dialog.setOption(QColorDialog::ShowAlphaChannel);
+            dialog.setOption(QColorDialog::DontUseNativeDialog);
+            auto change=[this,key](const QColor& c){
+                edits[key]=c.alpha()==255 ? c.name() : QString("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
+                preview();
+            };
+            connect(&dialog,&QColorDialog::currentColorChanged,this,change);
+            if (dialog.exec()) change(dialog.selectedColor());
+            else { edits=previous; preview(); }
+            return;
+        }
+        bool ok=false;
+        auto text=QInputDialog::getText(this,"Edit CSS value",rule.selector+"\n"+rule.property,QLineEdit::Normal,value,&ok).trimmed();
+        if (!ok) return;
+        if (!themeRules::valid(text)) { error("Enter one CSS value without braces or semicolons."); return; }
+        edits[key]=text;
+        preview();
+    }
+
+    void refreshRow(const QString& key) {
+        auto* row=rows.value(key);
+        if (!row) return;
+        QString value=edits.value(key,rules.value(key).value);
+        if (key==fontKey && !value.isEmpty()) {
+            QFont f; f.fromString(value);
+            value=f.family()+" "+QString::number(f.pointSize());
+        }
+        if (value.isEmpty()) value="Use theme";
+        row->setText(1,value);
+        row->setToolTip(1,value);
+        auto font=row->font(1);
+        font.setBold(edits.contains(key));
+        row->setFont(1,font);
+        const QColor color=cssColor(value);
+        row->setData(1,Qt::DecorationRole,color.isValid()?QVariant(color):QVariant());
+    }
+    Values displayed;
     QString path() const { return root.filePath(current + "/" + editFile); }
     void error(const QString& message) { QMessageBox::warning(this, "Theme editor", message); }
 
+    // Qt leaves qproperty values in place when a stylesheet drops a rule.
+    QMap<QWidget*, QVariantMap> initialColors;
     void preview()
     {
         setWindowModified(edits != saved);
-        sample->setStyleSheet(base + "\n" + stylesheet(edits));
+        QString css=stylesheet(edits);
+        theme::Loader::resolveRelativeImagePaths(css,root.filePath(current));
+        for (auto widget=initialColors.begin();widget!=initialColors.end();++widget)
+            for (auto prop=widget->cbegin();prop!=widget->cend();++prop)
+                widget.key()->setProperty(prop.key().toLatin1(),prop.value());
+        sample->setStyleSheet(base + "\n" + css);
         for (auto* meter : meters) meter->updateStyleSheet();
-        for (auto it = buttons.begin(); it != buttons.end(); ++it) {
-            const auto value = edits.value(it.key());
-            auto* button = it.value();
-            button->setIcon(QIcon());
-            if (value.isEmpty()) button->setText("Use theme");
-            else if (it.key() == fontKey) {
-                QFont font;
-                font.fromString(value);
-                button->setText(font.family() + " " + QString::number(font.pointSize()));
-            } else {
-                QPixmap swatch(20, 16);
-                swatch.fill(QColor(value));
-                button->setIcon(QIcon(swatch));
-                button->setText(value);
-            }
-        }
+        for (const auto& key : displayed.keys()+edits.keys())
+            if (displayed.value(key)!=edits.value(key)) refreshRow(key);
+        displayed=edits;
         status->setText(isWindowModified() ? "Preview only • Save to apply on next launch" : root.absolutePath());
     }
 
@@ -198,6 +372,9 @@ class Editor : public QMainWindow {
         themes->clear();
         themes->addItems(names);
         themes->setCurrentText(name);
+        buildIndex();
+        for (const auto& key:rows.keys()) refreshRow(key);
+        displayed=edits;
         preview();
         return true;
     }
@@ -264,6 +441,92 @@ class Editor : public QMainWindow {
 
     void closeEvent(QCloseEvent* e) override { if (!canLeave()) e->ignore(); }
 
+    void addPages(QTabWidget* tabs) {
+        auto* lobby=new QWidget;
+        auto* list=new QVBoxLayout(lobby);
+        for (int i=0;i<3;++i) {
+            auto* card=new JamRoomViewPanel;
+            card->setProperty("empty",i==2);
+            auto* content=new QFrame;
+            content->setObjectName("content");
+            auto* grid=new QGridLayout(content);
+            auto* title=new QLabel(QString("Studio %1").arg(i+1));
+            title->setObjectName("labelName");
+            auto* info=new QLabel(QString("%1 / 8 players    120 BPM    16 BPI").arg(i==2?0:i+2));
+            info->setObjectName("labelRoomStatus");
+            grid->addWidget(title,0,0);
+            grid->addWidget(info,1,0,1,3);
+            auto* listen=new QPushButton("Listen");
+            listen->setObjectName("buttonListen");
+            listen->setCheckable(true);
+            listen->setChecked(i==0);
+            listen->setEnabled(i!=2);
+            auto* enter=new QPushButton("Enter");
+            enter->setObjectName("buttonEnter");
+            grid->addWidget(listen,0,1);
+            grid->addWidget(enter,0,2);
+            (new QVBoxLayout(card))->addWidget(content);
+            list->addWidget(card);
+        }
+        list->addStretch();
+        tabs->addTab(lobby,"Lobby");
+
+        auto* chat=new ChatPanel;
+        auto* messages=new QVBoxLayout(chat);
+        for (int i=0;i<2;++i) {
+            auto* bubble=new ChatMessagePanel;
+            bubble->setProperty("systemMessage",i==0);
+            auto* grid=new QGridLayout(bubble);
+            auto* author=new QLabel(i?"Alex":"Room");
+            author->setObjectName("labelUserName");
+            auto* timestamp=new QLabel("12:34");
+            timestamp->setObjectName("chatTimestamp");
+            auto* message=new QLabel(i?"Ready for the next chorus?":"The tempo changed to 120 BPM.");
+            message->setObjectName("labelMessage");
+            grid->addWidget(author,0,0);
+            grid->addWidget(timestamp,0,1);
+            grid->addWidget(message,1,0,1,2);
+            messages->addWidget(bubble,0,i?Qt::AlignRight:Qt::AlignLeft);
+        }
+        auto* pm=new QPlainTextEdit("Private • Alex\nCount me in.");
+        pm->setReadOnly(true);
+        pm->setObjectName("privateTranscript");
+        messages->addWidget(pm,1);
+        auto* input=new QLineEdit;
+        input->setObjectName("chatText");
+        input->setPlaceholderText("Type a message");
+        messages->addWidget(input);
+        tabs->addTab(chat,"Chat");
+
+        auto* looper=new LooperWindow;
+        auto* column=new QVBoxLayout(looper);
+        auto* rec=new QPushButton("Record");
+        rec->setObjectName("buttonRec");
+        rec->setCheckable(true);
+        rec->setChecked(true);
+        column->addWidget(rec);
+        auto* layers=new QFrame;
+        layers->setObjectName("layersWidget");
+        auto* grid=new QGridLayout(layers);
+        for (int i=0;i<3;++i) {
+            auto* wave=new LooperWavePanel;
+            wave->setMinimumHeight(40);
+            grid->addWidget(new QLabel(QString::number(i+1)),i,0);
+            grid->addWidget(wave,i,1);
+            grid->setColumnStretch(1,1);
+            auto* mute=new QPushButton("M");
+            mute->setObjectName("muteButton");
+            mute->setCheckable(true);
+            grid->addWidget(mute,i,2);
+            if (!i) {
+                wave->recording=true;
+                connect(rec,&QPushButton::toggled,wave,[wave](bool on){wave->recording=on;});
+            }
+        }
+        column->addWidget(layers,1);
+        tabs->addTab(looper,"Looper");
+    }
+
     void buildSample()
     {
         sample->setWindowFlags(Qt::Widget);
@@ -276,8 +539,26 @@ class Editor : public QMainWindow {
         auto* room = new QWidget;
         auto* row = new QHBoxLayout(room);
         for (const auto& name : {"Guitar", "Keys", "Drums"}) {
-            auto* strip = new QVBoxLayout;
-            strip->addWidget(new QLabel(name),0,Qt::AlignCenter);
+            const bool local=meters.isEmpty();
+            QFrame* track=local ? static_cast<QFrame*>(new LocalTrackViewStandalone) : new NinjamTrackView;
+            track->setObjectName(local?"localTrack":"roomStrip");
+            auto* strip = new QVBoxLayout(track);
+            if (local) {
+                auto* field=new QLineEdit(name);
+                field->setObjectName("instrumentNameEditor");
+                strip->addWidget(field);
+                auto* route=new QComboBox;
+                route->setObjectName("stripRoute");
+                route->addItems({"Stereo 1/2","Stereo 3/4"});
+                strip->addWidget(route);
+            } else {
+                auto* title=new QLabel(name);
+                title->setObjectName("groupNameField");
+                strip->addWidget(title,0,Qt::AlignCenter);
+                auto* country=new QLabel(meters.size()==1?"France":"Chile");
+                country->setObjectName("countryLabel");
+                strip->addWidget(country,0,Qt::AlignCenter);
+            }
             auto* pan = new QSlider(Qt::Horizontal);
             pan->setValue(50);
             strip->addWidget(pan);
@@ -296,13 +577,41 @@ class Editor : public QMainWindow {
                 controls->addWidget(button);
             }
             strip->addLayout(controls);
-            row->addLayout(strip);
+            if (local) {
+                auto* fx=new FxPanelItem;
+                fx->setProperty("containPlugin",true);
+                (new QHBoxLayout(fx))->addWidget(new QLabel("EQ"));
+                strip->addWidget(fx);
+                auto* tx=new QPushButton("Transmit");
+                tx->setObjectName("xmitButton");
+                tx->setCheckable(true);
+                tx->setChecked(true);
+                strip->addWidget(tx);
+            } else {
+                auto* gain=new QWidget;
+                gain->setObjectName("boostSpinBox");
+                auto* steps=new QHBoxLayout(gain);
+                for (const auto& sign:{"−","+"}) {
+                    auto* b=new QToolButton;
+                    b->setText(sign);
+                    steps->addWidget(b);
+                }
+                strip->addWidget(gain);
+                auto* receive=new QPushButton("Receive");
+                receive->setEnabled(meters.size()==2);
+                strip->addWidget(receive);
+            }
+            row->addWidget(track,1);
         }
         tabs->addTab(room,"Studio [2049]");
+        addPages(tabs);
         layout->addWidget(tabs,1);
         auto* footer = new QFrame;
         footer->setObjectName("bottomPanel");
         auto* bottom = new QVBoxLayout(footer);
+        auto* beats=new IntervalProgressDisplay;
+        beats->setFixedHeight(32);
+        bottom->addWidget(beats);
         bottom->addWidget(new QLabel("Room"));
         auto* level = new AudioSlider;
         level->setOrientation(Qt::Horizontal);
@@ -311,11 +620,18 @@ class Editor : public QMainWindow {
         bottom->addLayout(level->createFaderLayout("Room"));
         auto* output = new QComboBox;
         output->addItems({"Stereo 1/2","Stereo 3/4","Stereo 5/6","Stereo 7/8"});
-        bottom->addWidget(output);
+        auto* outputRow=new QHBoxLayout;
+        outputRow->addWidget(new QLabel("Output"));
+        outputRow->addWidget(output,1);
+        bottom->addLayout(outputRow);
         layout->addWidget(footer);
         auto* timer = new QTimer(this);
-        connect(timer,&QTimer::timeout,this,[this,t=0]() mutable {
-            ++t;
+        const auto waves=sample->findChildren<LooperWavePanel*>();
+        connect(timer,&QTimer::timeout,this,[this,beats,waves,t=0]() mutable {
+            t=(t+1)%64;
+            beats->beat=t/4;
+            beats->update();
+            for (auto* wave:waves) { wave->step=t; wave->update(); }
             for (int i=0; i<meters.size(); ++i) {
                 auto* meter = meters[i];
                 const float peak = (.51 + .46*std::sin(t*.14+i*2)) * meter->value()/100.;
@@ -329,7 +645,7 @@ public:
     Editor()
     {
         setWindowTitle("JamTaba Theme Editor[*]");
-        resize(860,600);
+        resize(1050,680);
         auto* area = new QWidget;
         setCentralWidget(area);
         auto* page = new QVBoxLayout(area);
@@ -357,30 +673,37 @@ public:
         });
         auto* body = new QHBoxLayout;
         page->addLayout(body,1);
-        auto* scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        auto* panel = new QWidget;
-        auto* grid = new QGridLayout(panel);
-        auto add = [this,grid](const QString& key) {
-            const int row = buttons.size();
-            auto* button = new QPushButton;
-            buttons.insert(key,button);
-            auto* reset = new QPushButton("↶");
-            reset->setToolTip("Restore " + key);
-            reset->setFixedWidth(32);
-            grid->addWidget(new QLabel(key),row,0);
-            grid->addWidget(button,row,1);
-            grid->addWidget(reset,row,2);
-            connect(button,&QPushButton::clicked,this,[this,key]{choose(key);});
-            connect(reset,&QPushButton::clicked,this,[this,key]{edits.remove(key);preview();});
-        };
-        for (const auto& rule : colors) add(rule.label);
-        add(fontKey);
-        scroll->setWidget(panel);
-        scroll->setMinimumWidth(325);
-        body->addWidget(scroll,2);
+        auto* toolbox=new QVBoxLayout;
+        search->setPlaceholderText("Find a control, selector or property");
+        search->setClearButtonEnabled(true);
+        toolbox->addWidget(search);
+        tree->setHeaderLabels({"Control or CSS rule","Value"});
+        tree->setColumnWidth(0,235);
+        tree->setMinimumWidth(335);
+        tree->setUniformRowHeights(true);
+        toolbox->addWidget(tree,1);
+        auto* tools=new QHBoxLayout;
+        auto* edit=new QPushButton("Edit…");
+        auto* pick=new QPushButton("Color…");
+        auto* reset=new QPushButton("Reset entry");
+        for (auto* b:{edit,pick,reset}) tools->addWidget(b);
+        toolbox->addLayout(tools);
+        connect(search,&QLineEdit::textChanged,this,[this]{filter();});
+        connect(tree,&QTreeWidget::itemActivated,this,[this]{editRule(selected());});
+        connect(edit,&QPushButton::clicked,this,[this]{editRule(selected());});
+        connect(pick,&QPushButton::clicked,this,[this]{editRule(selected(),true);});
+        connect(reset,&QPushButton::clicked,this,[this]{edits.remove(selected()); preview();});
+        body->addLayout(toolbox,4);
         buildSample();
-        body->addWidget(sample,3);
+        body->addWidget(sample,5);
+        for (auto* w:sample->findChildren<QWidget*>()) {
+            const auto* meta=w->metaObject();
+            for (int i=QWidget::staticMetaObject.propertyCount();i<meta->propertyCount();++i) {
+                const auto prop=meta->property(i);
+                if (prop.userType()==QMetaType::QColor && prop.isWritable())
+                    initialColors[w].insert(prop.name(),prop.read(w));
+            }
+        }
         status->setTextInteractionFlags(Qt::TextSelectableByMouse);
         status->setWordWrap(true);
         page->addWidget(status);
@@ -404,7 +727,11 @@ int main(int argc, char** argv)
     QApplication app(argc,argv);
     Editor editor;
     const auto args = app.arguments();
-    if (!editor.start(args.value(1),args.value(2))) return 0;
+    QString folder = args.value(1);
+    const auto library = theme::library();
+    if (folder.isEmpty() && library.exists() && !theme::Loader::getAvailableThemes(library.path()).isEmpty())
+        folder = library.path();
+    if (!editor.start(folder,args.value(2))) return 0;
     editor.show();
     return app.exec();
 }

@@ -187,7 +187,8 @@ void LooperWavePanel::paintEvent(QPaintEvent *ev)
 
     const bool useHighlightPainting = canUseHighlightPainting();
 
-    static const QColor redColor(255, 0, 0, 30);
+    QColor redColor = recordingColor.isValid() ? recordingColor : QColor(Qt::red);
+    redColor.setAlpha(30);
     const QColor transparentColor(peaksColor.red(), peaksColor.green(), peaksColor.blue(), 80);
 
     QColor previousPeakColor(peaksColor);
@@ -276,7 +277,7 @@ void LooperWavePanel::drawBorder(QPainter &painter, const QColor &color)
 void LooperWavePanel::drawCurrentBeatRect(QPainter &painter, qreal pixelsPerBeat)
 {
     qreal x = currentIntervalBeat * pixelsPerBeat;
-    QColor color(peaksColor);
+    QColor color = cursorColor.isValid() ? cursorColor : peaksColor;
     color.setAlpha(30);
     painter.fillRect(QRectF(x, 0, pixelsPerBeat, height()), color);
 }

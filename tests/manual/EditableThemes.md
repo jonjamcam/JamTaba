@@ -1,9 +1,13 @@
 # Editable themes
 
-Run these checks separately in standalone and VST3. Each uses its existing
-per-user Themes directory. Use **Theme → Open themes folder** in the client
-you want to customize. To share a custom theme, copy its entire directory
-between the two locations.
+- [ ] Launch standalone with an old JamTaba 2 theme and check that it is copied
+      into the Revival library without modifying the old folder.
+- [ ] Verify existing Revival files win conflicts. Remove an imported custom
+      theme and restart to check that the old copy is not imported again.
+- [ ] Verify standalone, VST3 and the editor use the same folder. On Windows
+      open **Theme → Open themes folder** and check
+      `%LOCALAPPDATA%\JamTaba Revival\Themes`.
+- [ ] Save an edit in one client and check the other sees it after restarting.
 
 - [ ] Check that opening the folder leaves the selected theme unchanged.
 - [ ] Copy Navy_nm to My.Studio_nm. Keep the images and fonts subfolders.

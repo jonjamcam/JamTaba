@@ -1913,7 +1913,8 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 "#roomFooter QProgressBar::chunk, #vst3RoomPage QProgressBar::chunk { background: #24bc8e; }")
                                 .arg(c.panel,c.field,c.ink,c.edge,c.accent);
                             MapWidget::setNightMode(name.endsWith("_nm"));
-                            window->setStyleSheet(scoped + theme::Loader::loadEdits(root, name));
+                            window->setStyleSheet(scoped + QStringLiteral("#vst3RoomPage QLabel#musicianHeader { color:#101b2a; }\n")
+                                                  + theme::Loader::loadEdits(root, name));
                             // The preview strip is outside localGroupChannels, so the
                             // normal updateLocalInputChannelsGeometry() exits early.
                             auto* panel = window->findChild<QWidget*>("leftPanel");

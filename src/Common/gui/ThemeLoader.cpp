@@ -79,7 +79,9 @@ QString Loader::loadEdits(const QString& themeDir, const QString& themeName)
     if (!canLoad(themeDir, themeName)) return {};
     QFile edits(QDir(themeDir).filePath(themeName + "/Editor.css"));
     if (!edits.open(QIODevice::ReadOnly)) return {};
-    return "\n" + QString::fromUtf8(edits.readAll());
+    QString css = QString::fromUtf8(edits.readAll());
+    resolveRelativeImagePaths(css, QDir(themeDir).absoluteFilePath(themeName));
+    return "\n" + css;
 }
 
 void Loader::loadFonts(QString themesDir, const QString &themeName)

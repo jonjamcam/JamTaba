@@ -1,5 +1,6 @@
 #include <QStandardPaths>
 #include "Configurator.h"
+#include "gui/ThemePaths.h"
 bool Configurator::setUpForVst3(const QDir &root)
 {
     if (!root.isAbsolute()) return false;
@@ -7,7 +8,7 @@ bool Configurator::setUpForVst3(const QDir &root)
     const QDir local(QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).absoluteFilePath("JamTaba Revival"));
     cacheDir = QDir(local.absoluteFilePath(CACHE_FOLDER_NAME));
     presetsDir = createPresetsDir(baseDir);
-    themesDir = QDir(local.absoluteFilePath(THEMES_FOLDER_NAME));
+    themesDir = theme::library();
     createFoldersTree();
     if (!baseDir.exists() || !folderTreeExists()) return false;
     exportPrivateServersExampleFile();

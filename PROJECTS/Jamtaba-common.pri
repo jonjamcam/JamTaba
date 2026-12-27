@@ -122,6 +122,7 @@ HEADERS += gui/MetronomePanel.h
 HEADERS += gui/BusyDialog.h
 HEADERS += gui/chat/ChatPanel.h
 HEADERS += gui/chat/ChatMessagePanel.h
+HEADERS += gui/chat/RoomChatHistory.h
 HEADERS += gui/chat/NinjamChatMessageParser.h
 HEADERS += gui/chat/ChatTextEditor.h
 HEADERS += gui/chat/EmojiWidget.h
