@@ -12,5 +12,9 @@ New-Item -ItemType Directory -Force "$Output/media" | Out-Null
 Copy-Item "$work/sdk/lib/net462/Microsoft.Web.WebView2.Core.dll","$work/sdk/lib/net462/Microsoft.Web.WebView2.WinForms.dll","$work/sdk/build/native/x64/WebView2Loader.dll","$work/sdk/LICENSE.txt","$PSScriptRoot/README.md" $Output
 Copy-Item "$PSScriptRoot/index.html","$PSScriptRoot/test.webm" "$Output/media"
 $compiler = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$Output/JamTabaVideo.exe" "/lib:$Output" '/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll' "$PSScriptRoot/JamTabaVideo.cs"
-if ($LASTEXITCODE) { throw 'Video helper compilation failed' }
+$source = (Get-Item -LiteralPath (Join-Path $PSScriptRoot 'JamTabaVideo.cs')).FullName
+Push-Location -LiteralPath $Output
+try {
+    & $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /out:JamTabaVideo.exe '/r:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll' $source
+    if ($LASTEXITCODE -or !(Test-Path JamTabaVideo.exe)) { throw 'Video helper compilation failed' }
+} finally { Pop-Location }
