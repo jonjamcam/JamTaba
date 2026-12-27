@@ -1,81 +1,57 @@
-JamTaba 2 — Native VST3 Port (Windows x64)
+# JamTaba 2
 
-What's New in This Fork: Native VST3 plugin support (JamTaba.vst3) for modern DAWs that have dropped legacy VST 2.4 support (such as Cubase 13+, Studio One, and Ableton Live), alongside the standalone application.
+Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) servers. Use the standalone app with your audio and MIDI devices, or join from your DAW with the Windows VST3 or macOS Audio Unit plug-in.
 
-Features Added in This Fork
+## Current downloads
 
-• Native VST3 Architecture: Built directly against the Steinberg VST3 SDK (IAudioProcessor / IEditController), eliminating the need for third-party VST2-to-VST3 wrappers or bridge hosts.
-• Windows x64 Installer: Includes a unified NSIS setup (Jamtaba2-beta-WIN10-x64-Setup.exe) that deploys the standalone app and installs the .vst3 bundle into the standard system directory (C:\Program Files\Common Files\VST3).
-• Full NINJAM & Video Compatibility: Retains full multi-channel audio streaming, MIDI sync, and live video support from upstream JamTaba 2.
+**Beta4 is a Linux installation test.** It rebuilds the Beta3 standalone app and VST scanner with new packaging. The audio engine is unchanged. Windows and macOS users can stay on Beta3.
 
-Installation (Windows 10 / 11 x64)
+| Platform | Installer | Includes |
+| --- | --- | --- |
+| Arch Linux x86_64 | [Beta4 · .pkg.tar.zst](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst) | Standalone and VST scanner |
+| Ubuntu 22.04 amd64 | [Beta4 · .deb](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta4-amd64.deb) | Standalone and VST scanner |
+| macOS 26 Tahoe or later, Apple Silicon and Intel | [Beta3 · .pkg](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/JamTaba-Mac-Beta-55b88107.pkg) | Standalone and Audio Unit |
+| Windows 10/11 x64 | [Beta3 · .exe](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/Jamtaba2-beta-55b88107-x64-Setup.exe) | Standalone, VST scanner and VST3 |
 
-1. Download Jamtaba2-beta-WIN10-x64-Setup.exe from the Releases page.
-2. Run the installer and ensure the VST3 Plugin component is selected.
-3. Rescan plugins in your DAW (default path: C:\Program Files\Common Files\VST3).
+## Install Beta4 on Linux
 
+Download the package for your distribution above. Open a terminal in the folder where you saved it. To verify the download, save [SHA256SUMS](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/SHA256SUMS) in the same folder and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that your installer is listed as `OK` before continuing.
 
-**Jamtaba 2** is a software to play online music jam sessions. At moment you can use Jamtaba to play with musicians around the world using [ninjam ](http://www.cockos.com/ninjam/) servers.
+### Arch Linux
 
-![Jamtaba](http://jamtaba-music-web-site.appspot.com/img/Jamtaba_2_0_14_jamming.png)
+Use the native package directly. No conversion with `debtap` is needed.
 
-Jamtaba is a **standalone** software and a **VST plugin** (windows only at moment). Using the standalone version you can use your audio and midi devices and use VST plugins inside Jamtaba (Jamtaba standalone is a VST host). Using the VST plugin you can use Jamtaba in your preferred DAW and send your audio tracks to Jamtaba, and Jamtaba will stream these audio tracks to ninjam servers. Off course Jamtaba will receive and play the other musicians audio streams, so you can play with others and have some fun playing online!
-
-At moment Jamtaba standalone works for Windows (32 and 64 bits) and Mac OSX (10.7+) and Linux. The VST plugin is available only for windows (32 and 64 bits).
-More information and User's manual are here : https://github.com/elieserdejesus/JamTaba/wiki      
-***
-
-## Tools and dependencies
-JamTaba is builded using **Qt framework**. We are using Qt for GUI, threads, sockets, json, http requests, file handling, etc. 
-
-Jamtaba is using some libraries: [portaudio](http://www.portaudio.com/), [rtmidi](https://www.music.mcgill.ca/~gary/rtmidi/), [minimp3](http://keyj.emphy.de/minimp3/), [libvorbis and libogg](http://www.vorbis.com/). We are distributing **pre compiled static libs** just for convenience (see more details in the next sections), but feel free to compile the libs yourself!
-
-####IMPORTANT FOR WINDOWS if you will use the pre compiled libs (recommended):
-The library **portaudio** was **pre compiled** in windows using **only the ASIO flags**. So, if you don't have any **ASIO driver** installed JamTaba will emit an error message in initialization and fallback to an NullAudioDriver, and no sound will be produced. If you have no ASIO devices please install [Asio4ALL](http://www.asio4all.com/).
-
-##Downloading Pre Compiled Libs
-- To avoid store big binay files in the GitHub repository the [pre compiled libs](https://dl.dropboxusercontent.com/u/23791949/jamtaba/jamtaba2/JamTaba-static-libs.zip) are stored in my personal dropbox account. Please download this file!
-- After download the **zip** file with the **pre compiled static libraries** please unpack this file inside a folder **libs** (create this folder). The folders layout will be:
+```bash
+sudo pacman -U ./jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst
 ```
-[Jamtaba source code folder in your hard disk]
-	|_ installers
-	|_ libs	  
-		|_ includes
-		|_ static
-	|_ PROJECTS
-	|_ src
-    |_ tests
+
+**Cancel if Pacman asks to remove `gcc-libs`.** Check that you selected the Beta4 file above. Avoid forcing file overwrites. Beta4 keeps its compatible Qt WebSockets and MiniUPnPc libraries in JamTaba’s own directory.
+
+### Ubuntu 22.04
+
+```bash
+sudo apt install ./jamtaba2-beta4-amd64.deb
 ```
-***
 
-## Compiling JamTaba Standalone
+This build requires FFmpeg 4 libraries. Compatibility with other Ubuntu releases and Debian-based distributions is unconfirmed.
 
-- Download and install [Qt](http://www.qt.io/download-open-source/). The Qt installer will install the **Qt Framework** and the **QtCreator**, the Qt IDE.
-- Download [VST SDK](http://www.steinberg.net/en/company/developers.html)
-- Unpack the VST SDK content inside a **VST_SDK** folder (you need create this folder) in Jamtaba source code path. After this you have something like that:
-```
-[Jamtaba source code folder in your hard disk]
-	|_ PROJECTS
-	|_ installers
-	|_ src
-    |_ tests
-	|_ VST_SDK       <- create this folder
-		|_ base
-		|_ bin
-		|_ doc
-		|_ pluginterfaces
-		|_ plublic.sdk
-		|_ vstgui.sf
-		|_ vstgui4
-		|_ index.html
-```
-- The **QtCreator projects** are in the folder **PROJECTS**. Try open the **Standalone.pro** in QtCreator to compile **JamTaba Standalone**. 
+### Test the installation
 
-- Compile the project in QtCreator (the green button in left side)!
+Open **Jamtaba2 beta** from the applications menu. If it fails to start, run `/opt/jamtaba2-beta/Jamtaba2` in a terminal to see diagnostic messages.
 
-***
+Both packages passed automated installation and shared library checks. We’re looking for reports from real audio setups. Please include your distribution and version, installer filename, audio interface, and the first step that failed. Copy the exact error message and remove any personal information before sharing.
 
-##Compiling JamTaba Vst Plugin
-- To compile JamTaba **Vst Plugin** you need run all steps described in the section **Compiling Jamtaba Standalone**, except the 2 last steps.
-- In the last steps you need open the file **VstPlugin.pro** in **QtCreator**. If you try to compile this project you will got some errors, because the Vst Plugin can't be compiled using **official Qt releases** downloaded in Qt official site. These Qt releases are compiled/using shared libraries. You need a **static compiled Qt** to compile the Vst Plugin, and you need compile this special Qt version for your self. Check the [Qt docs](http://doc.qt.io/qt-5/build-sources.html) to see how compile Qt in a "static flavor". 
-- Inside the folder **PROJECTS/VstPlugin** you have a file **Qt static compile flags.txt** with some flags to configure Qt before compile and reduce the size of Qt static libs. These flags will speed up the compilation process too. In my machine (a common laptop with 4 cores) the compilation process lasted 15 minutes using these flags. 
+## Install Beta3 on macOS or Windows
+
+- **macOS** — Quit JamTaba and your DAW, back up your preferences, then open the Universal 2 installer. The package is unsigned and has not been notarized. If Gatekeeper blocks it, leave security protections enabled and report the exact warning.
+- **Windows** — Close JamTaba and your DAW, back up preferences and uninstall any earlier beta. Move manual copies of `JamTabaRevival.vst3` outside your scan folders. Run the installer and select the components you want. The standalone app requires an ASIO driver. Rescan VST3 plug-ins in your DAW after installation.
+
+> **Before joining a room**, check your inputs, Transmit buttons and camera. Transmit defaults to on. Turning on the camera shares video with the room.
+
+## Documentation and source
+
+- [User manual](https://github.com/elieserdejesus/JamTaba/wiki)
+- [Beta4 Linux release notes](https://github.com/jonjamcam/JamTaba/releases/tag/Beta4) and [Beta3 features and installation details](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3)
+- [Beta4 source](https://github.com/jonjamcam/JamTaba/tree/Beta4) and [Linux build and packaging workflow](https://github.com/jonjamcam/JamTaba/blob/Beta4/.github/workflows/linux-beta4.yml)
+- [Beta3 application source](https://github.com/jonjamcam/JamTaba/tree/55b88107e612dffee9a54288c1af18a9971e8f48)
+- [Legacy Qt build instructions for the master branch](https://github.com/jonjamcam/JamTaba/blob/8a3557a84543a480161fbeeb53051917516ea67c/README.md#tools-and-dependencies)
