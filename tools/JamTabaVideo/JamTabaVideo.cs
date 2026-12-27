@@ -17,8 +17,8 @@ static class Program {
     [STAThread] static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
         Application.EnableVisualStyles();
-        if (args.Length == 2 && (args[0]=="--host" || args[0]=="--session"))
-            Application.Run(new Engine(uint.Parse(args[1]),args[0]=="--session"));
+        if (args.Length == 2 && (args[0]=="--host" || args[0]=="--session" || args[0]=="--embedded" || args[0]=="--receive"))
+            Application.Run(new Engine(uint.Parse(args[1]),args[0]));
         else Application.Run(new Bench());
     }
     public static string Encode(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
@@ -112,9 +112,19 @@ class Engine : Form {
         } catch(COMException){} catch(NotImplementedException){}
         lastTime=now;
     }
-    readonly bool session;
-    public Engine(uint pid, bool sessionMode) {
-        session=sessionMode;
+    readonly bool session, embedded, receiveOnly;
+    public Engine(uint pid, string mode) {
+        session=mode!="--host";
+        receiveOnly=mode=="--receive";
+        embedded=receiveOnly || mode=="--embedded";
+        if(embedded) {
+            // Keep a message pump for WebView2. Only the reparented panels are visible.
+            ShowInTaskbar=false;
+            FormBorderStyle=FormBorderStyle.None;
+            StartPosition=FormStartPosition.Manual;
+            Location=new Point(-32000,-32000);
+            Opacity=0;
+        }
         host=pid; Text="JamTaba Video • Close to stop"; ClientSize=new Size(485,110);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=46,Padding=new Padding(6)};
         bar.Controls.AddRange(new Control[]{new Label{Text="Shared test phrase",AutoSize=true},code,live});
@@ -135,7 +145,7 @@ class Engine : Form {
         };
         var timer=new Timer{Interval=100};
         timer.Tick+=(s,e)=>{
-            Measure();
+            if(!embedded)Measure();
             foreach(var h in panels.Keys.ToArray()){
                 Rectangle r;
                 if(!Owned(h)||!GetClientRect(h,out r)){Remove(h);continue;}
@@ -173,7 +183,7 @@ class Engine : Form {
         string id=Decode(parts[0]);
         if(session && local!="" && local!=id)throw new InvalidDataException("Session changed");
         local=id;
-        if(session && sender==null){
+        if(session && !embedded && sender==null){
             sender=new WebView2 {Dock=DockStyle.Fill};
             Controls.Add(sender);
             sender.BringToFront();
@@ -181,10 +191,13 @@ class Engine : Form {
         }
         live.Enabled=!session && secret=="" && local.Length>0;
         var keep=new HashSet<IntPtr>();
-        foreach(string part in parts.Skip(1).Take(12)){
+        foreach(string part in parts.Skip(1).Take(embedded && !receiveOnly ? 13 : 12)){
             var fields=part.Split(':');var h=new IntPtr(long.Parse(fields[0]));
             if(!Owned(h))continue;
-            var name=Decode(fields[1]);keep.Add(h);
+            var name=Decode(fields[1]);
+            bool publish=embedded && !receiveOnly && name==local;
+            if(session && !publish && name==local)continue;
+            keep.Add(h);
             if(panels.ContainsKey(h)){
                 if((string)panels[h].Tag==name)continue;
                 Remove(h);
@@ -194,12 +207,14 @@ class Engine : Form {
             panel.Visible=false;
             Controls.Add(panel);
             if(SetParent(panel.Handle,h)==IntPtr.Zero){
-                panel.Dispose();status.Text="Cannot attach video. Check host DPI awareness.";continue;
+                panel.Dispose();
+                if(embedded)throw new InvalidOperationException("Cannot attach video. Check host DPI awareness.");
+                status.Text="Cannot attach video. Check host DPI awareness.";continue;
             }
             panel.Location=Point.Empty;panel.Visible=true;
             panels.Add(h,panel);
             var view=new WebView2{Dock=DockStyle.Fill};
-            panel.Controls.Add(view);LoadView(view,name,false);
+            panel.Controls.Add(view);LoadView(view,name,publish);
         }
         foreach(var h in panels.Keys.Where(h=>!keep.Contains(h)).ToArray())Remove(h);
     }
@@ -214,6 +229,19 @@ class Engine : Form {
                 e.SavesInProfile=false;
                 if(!publish||e.PermissionKind!=CoreWebView2PermissionKind.Camera||!e.Uri.StartsWith("https://vdo.ninja/"))
                     e.State=CoreWebView2PermissionState.Deny;
+                else if(embedded) {
+                    // Show permission outside the small preview and outside the WebView callback.
+                    var deferral=e.GetDeferral();
+                    BeginInvoke(new Action(()=>{
+                        using(deferral) {
+                            bool granted=MessageBox.Show("Allow VDO.Ninja to use your camera for this session?",
+                                "JamTaba Video",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                                MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                            e.State=granted ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                            if(!granted)BeginInvoke(new Action(Close));
+                        }
+                    }));
+                }
             };
             core.NavigationStarting+=(s,e)=>{
                 if(!e.Uri.StartsWith("https://vdo.ninja/")&&!e.Uri.StartsWith("https://test.invalid/"))e.Cancel=true;
@@ -226,8 +254,12 @@ class Engine : Form {
                 if(session) id=name;
                 else using(var sha=SHA256.Create())
                     id=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(secret+"\n"+name.Trim().ToLowerInvariant()))).Replace("-","").Substring(0,24);
-                core.Navigate("https://vdo.ninja/?"+(publish?"push=":"view=")+id+"&noaudio&audiodevice=0&width=320&height=240&fps=15"+(publish?"&webcam&autostart":"&cleanoutput=1"));
+                core.Navigate("https://vdo.ninja/?"+(publish?"push=":"view=")+id+"&noaudio&audiodevice=0&width=320&height=240&fps=15"+(publish?"&webcam&autostart"+(embedded?"&cleanoutput=1":""):"&cleanoutput=1"));
             }
-        }catch(Exception ex){if(!view.IsDisposed)status.Text=ex.Message;}
+        }catch(Exception ex){
+            if(view.IsDisposed)return;
+            if(embedded){MessageBox.Show("JamTaba Video: "+ex.Message);Close();}
+            else status.Text=ex.Message;
+        }
     }
 }

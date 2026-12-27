@@ -3,6 +3,10 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QActionGroup>
+#include <QMenu>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
@@ -45,6 +49,10 @@ inline QWidget *surface(QWidget *parent)
 class Session final : public QObject {
     QPointer<QWidget> room;
     QPushButton *button;
+    QString helper;
+    bool receiveOnly;
+    QWidget *preview;
+    QToolButton *options;
     QProcess process;
     QTimer timer;
     QByteArray last;
@@ -60,9 +68,13 @@ class Session final : public QObject {
         stopping = false;
         if (room)
             for (auto *tile : room->findChildren<QWidget*>("externalVideoSurface")) tile->hide();
+        preview->hide();
+        options->setEnabled(true);
         button->setChecked(false);
         button->setEnabled(room && !publisher.isEmpty());
-        button->setToolTip(tr("Share camera with VDO.Ninja (public, live video)"));
+        button->setText(receiveOnly ? tr("Receive") : tr("Camera"));
+        button->setToolTip(receiveOnly ? tr("Receive VDO.Ninja video without opening a camera")
+                                      : tr("Share camera with VDO.Ninja (public, live video)"));
     }
 
     void sendLayout()
@@ -70,6 +82,12 @@ class Session final : public QObject {
         if (!room) { stop(); return; }
         if (process.state() != QProcess::Running || process.bytesToWrite()) return;
         QByteArray line = publisher;
+        if (!receiveOnly) {
+            line += ' ';
+            line += QByteArray::number(qulonglong(preview->winId()));
+            line += ':';
+            line += publisher;
+        }
         int count = 0;
         for (auto *tile : room->findChildren<QWidget*>("externalVideoSurface")) {
             const auto peer = stream(server, port, tile->property("peer").toString());
@@ -93,7 +111,7 @@ class Session final : public QObject {
     {
         if (!room || publisher.isEmpty() || stopping) { reset(); return; }
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "ExternalVideo");
-        if (!settings.value("publicWarningAccepted", false).toBool()) {
+        if (!receiveOnly && !settings.value("publicWarningAccepted", false).toBool()) {
             const auto before = room;
             const auto answer = QMessageBox::question(button, tr("Public camera stream"),
                 tr("Share live camera video via VDO.Ninja? Anyone who knows the server and musician identity "
@@ -102,14 +120,46 @@ class Session final : public QObject {
             if (answer != QMessageBox::Yes || !room || room != before) { reset(); return; }
             settings.setValue("publicWarningAccepted", true);
         }
+        options->setEnabled(false);
+        button->setText(tr("Stop"));
+        preview->setVisible(!receiveOnly);
         button->setToolTip(tr("Stop live video"));
         timer.start();
-        process.start(executable(), QStringList() << "--session" << QString::number(QCoreApplication::applicationPid()));
+        process.start(helper, QStringList() << (receiveOnly ? "--receive" : "--embedded")
+                      << QString::number(QCoreApplication::applicationPid()));
     }
 
 public:
-    explicit Session(QPushButton *control) : QObject(control), button(control)
+    explicit Session(QPushButton *control, const QString &exe = executable(), bool listen = false)
+        : QObject(control), button(control), helper(exe), receiveOnly(listen)
     {
+        auto *panel = control->parentWidget();
+        preview = new QWidget(panel ? panel : control);
+        preview->setObjectName("localVideoPreview");
+        preview->setFixedHeight(92);
+        preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        options = new QToolButton(panel ? panel : control);
+        options->setText(tr("Video settings"));
+        options->setToolTip(tr("Stop video to change mode"));
+        options->setPopupMode(QToolButton::InstantPopup);
+        auto *menu = new QMenu(options);
+        options->setMenu(menu);
+        auto *modes = new QActionGroup(menu);
+        for (bool only : {true, false}) {
+            auto *action = menu->addAction(only ? tr("Receive only") : tr("Camera + receive"));
+            modes->addAction(action);
+            action->setCheckable(true);
+            action->setChecked(receiveOnly == only);
+            connect(action, &QAction::triggered, this, [this, only] {
+                if (process.state() != QProcess::NotRunning) return;
+                receiveOnly = only;
+                reset();
+            });
+        }
+        if (panel && panel->layout()) {
+            panel->layout()->addWidget(preview);
+            panel->layout()->addWidget(options);
+        }
         timer.setInterval(250);
         button->setCheckable(true);
         reset();
@@ -142,6 +192,11 @@ public:
         port = number;
         publisher = stream(server, port, name);
         if (!stopping) reset();
+    }
+
+    void leaveIfCurrent(QWidget *page)
+    {
+        if (room == page) leave();
     }
 
     void leave()

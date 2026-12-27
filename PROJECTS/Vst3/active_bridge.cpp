@@ -66,6 +66,7 @@
 #include "host_view.h"
 #ifdef _WIN32
 #include <mmsystem.h>
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 #else
 #include <QMacNativeWidget>
 #include <QScreen>
@@ -307,6 +308,16 @@ public:
         settings.load();
         controller.reset(createPluginMainController(settings, this));
         controller->setProperty("vst3ExternalMaster", true);
+#ifdef _WIN32
+        // applicationDirPath() is the DAW, so resolve resources from this DLL.
+        wchar_t modulePath[32768];
+        const DWORD length=GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),modulePath,32768);
+        if (length && length<32768) {
+            const QDir binaryDir=QFileInfo(QString::fromWCharArray(modulePath,int(length))).absoluteDir();
+            controller->setProperty("externalVideoExe",QDir::cleanPath(binaryDir.absoluteFilePath(
+                "../Resources/JamTabaVideo/JamTabaVideo.exe")));
+        }
+#endif
         controller->setSampleRate(getSampleRate());
         trace32("controller start");
         controller->start();

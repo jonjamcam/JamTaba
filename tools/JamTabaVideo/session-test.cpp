@@ -11,7 +11,7 @@ static void check(bool ok) { if (!ok) std::abort(); }
 
 int main(int argc, char **argv)
 {
-    if (argc == 3 && QByteArray(argv[1]) == "--session") {
+    if (argc == 3 && QByteArray(argv[1]) == qgetenv("JT_MODE")) {
         QFile log(qEnvironmentVariable("JT_TEST_LOG"));
         check(log.open(QIODevice::WriteOnly));
         char line[4096];
@@ -34,8 +34,15 @@ int main(int argc, char **argv)
     check(QFile::copy(QCoreApplication::applicationFilePath(), exe));
 
     QWidget room;
-    QPushButton button;
-    auto *session = new externalVideo::Session(&button);
+    QWidget panel;
+    QVBoxLayout layout(&panel);
+    QPushButton button(&panel);
+    layout.addWidget(&button);
+    const bool receive = argc == 2 && QByteArray(argv[1]) == "--listen";
+    qputenv("JT_MODE", receive ? "--receive" : "--embedded");
+    auto *session = new externalVideo::Session(&button,exe,receive);
+    auto *preview = panel.findChild<QWidget*>("localVideoPreview");
+    check(preview && preview->isHidden());
     check(!button.isEnabled());
     session->join(&room, "ninbot.com", 2053, "me@localhost");
     auto *tile = externalVideo::surface(&room);
@@ -43,6 +50,7 @@ int main(int argc, char **argv)
     tile->setProperty("peer", "other@localhost");
     room.show();
     button.click();
+    check(preview->isHidden() == receive);
     QTimer::singleShot(800, tile, [=] { tile->setProperty("vertical", false); });
     QTimer::singleShot(1400, tile, [=] { tile->setProperty("vertical", true); });
     QTimer::singleShot(2000, tile, [=] { delete tile; });
@@ -56,7 +64,10 @@ int main(int argc, char **argv)
     const auto mine = externalVideo::stream("NINBOT.COM", 2053, "me@localhost");
     const auto other = externalVideo::stream("ninbot.com", 2053, "other@localhost");
     check(mine != other && mine != externalVideo::stream("ninbot.com", 2054, "me@localhost"));
-    check(lines.size() == 5 && lines[0].startsWith(mine + " ") && lines[0].endsWith(":" + other));
-    check(lines[1] == mine && lines[2] == lines[0] && lines[3] == mine && lines[4] == "STOP");
+    auto expected = mine;
+    if (!receive) expected += " " + QByteArray::number(qulonglong(preview->winId())) + ":" + mine;
+    check(preview->isHidden());
+    check(lines.size() == 5 && lines[0].startsWith(expected + " ") && lines[0].endsWith(":" + other));
+    check(lines[1] == expected && lines[2] == lines[0] && lines[3] == expected && lines[4] == "STOP");
     check(QFile::remove(exe));
 }

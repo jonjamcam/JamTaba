@@ -57,7 +57,7 @@
 #include <QCameraInfo>
 #include <QSignalBlocker>
 #include "video/CameraPreference.h"
-#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+#ifdef Q_OS_WIN
 #include "ExternalVideo.h"
 #endif
 #include <QToolTip>
@@ -147,13 +147,16 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     initializeTranslator();
     initializeThemeMenu();
     initializeMeteringOptions();
-#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
-    if (externalVideo::selected()) {
+#ifdef Q_OS_WIN
+    const bool pluginVideo = mainController->property("vst3ExternalMaster").toBool();
+    const QString helper = pluginVideo ? mainController->property("externalVideoExe").toString()
+                                       : externalVideo::executable();
+    if (pluginVideo ? QFileInfo::exists(helper) : externalVideo::selected()) {
         auto *control = new QPushButton(IconFactory::createWebcamIcon(tintColor), QString(), ui.leftPanel);
         control->setAccessibleName(tr("VDO.Ninja camera"));
         control->setObjectName("externalCamera");
         ui.leftPanel->layout()->addWidget(control);
-        externalSession = new externalVideo::Session(control);
+        externalSession = new externalVideo::Session(control, helper, pluginVideo);
         mainController->getNinjamService()->setExternalVideo(true);
     } else
 #endif
@@ -377,6 +380,9 @@ void MainWindow::releaseCameraPreview()
 
 void MainWindow::setVstCameraPreviewEnabled(bool enabled)
 {
+#ifdef Q_OS_WIN
+    if (!enabled && externalSession) externalSession->stop();
+#endif
     if (!cameraView || !mainController || !mainController->property("vst3ExternalMaster").toBool())
         return;
 
@@ -1458,7 +1464,11 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     }
     stopCurrentRoomStream();
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
-        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
+        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password
+#ifdef Q_OS_WIN
+        , externalSession
+#endif
+        );
     page->setProperty("vst3Remember",property("vst3Remember"));
     connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
     connect(this, &MainWindow::hostCameraFrame, page, &vst3room::RoomPage::submitCameraFrame);

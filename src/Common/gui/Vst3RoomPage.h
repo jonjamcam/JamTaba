@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include "gui/IconFactory.h"
+#include "ExternalVideo.h"
 #include "MetronomeButtons.h"
 #include "gui/widgets/InstrumentsMenu.h"
 #include <QToolButton>
@@ -367,6 +368,7 @@ class RoomPage final : public QWidget {
         if(!text.isEmpty() && text.at(text.size()-1).isHighSurrogate()) text.chop(1);
         return text.isEmpty()?(i?QStringLiteral("Channel 2"):QStringLiteral("REAPER")):text;
     }
+    QPointer<externalVideo::Session> externalSession;
     VideoPanel* video=nullptr;
     bool cameraRequested=false;
     static constexpr int videoWire=1; // NINJAM channels are zero-based.
@@ -855,6 +857,12 @@ class RoomPage final : public QWidget {
         auto* strips=new QHBoxLayout;
         strips->setSpacing(1);
         outer->addLayout(strips,1);
+        if (externalSession) {
+            auto *tile = externalVideo::surface(frame);
+            tile->setProperty("peer", identityKey);
+            tile->setProperty("vertical", true);
+            outer->addWidget(tile);
+        }
         // The camera belongs below the musician's controls, inside the same frame.
         if(hasVideo){
             auto* display=new RemoteVideoView;
@@ -1184,8 +1192,9 @@ public:
             ++musicianCount;
             const auto& channels=it.value();
             if(channels.isEmpty()) continue;
-            const bool hasVideo=video && channels.contains(videoWire) && client->videoUsers.contains(it.key());
-            auto* strips=group(user.getName(),it.key(),channels.size()-(hasVideo?1:0),hasVideo);
+            const bool hasVideo=channels.contains(videoWire) && client->videoUsers.contains(it.key());
+            if (hasVideo && !video && channels.size()==1) continue;
+            auto* strips=group(user.getName(),it.key(),channels.size()-(hasVideo?1:0),hasVideo && video);
             for(auto ch=channels.cbegin(); ch!=channels.cend(); ++ch) {
                 if(hasVideo && ch.key()==videoWire)continue;
                 const QString label=ch.value().trimmed().isEmpty()
@@ -1200,6 +1209,7 @@ private:
     void stop(const QString& reason) {
         if (ended) return;
         ended = true;
+        if(externalSession)externalSession->leaveIfCurrent(this);
         if(video)video->shutdown();
         videoUpload.clear();
         if (directoryPause) directoryPause(false);
@@ -1362,13 +1372,15 @@ public:
     }
     std::function<void(bool)> directoryPause;
     ~RoomPage() override {
+        if(externalSession)externalSession->leaveIfCurrent(this);
         if(video){delete video;video=nullptr;}
         if(directoryPause)directoryPause(false);
         disableClock();
         if(!ended && receive){ended=true;endTx(false);receive->reset();}
     }
-    RoomPage(QTabWidget* tabs, const QString& host, int port, const QString& name, Receive* bus=nullptr,QVariantMap settings={},QString password={})
+    RoomPage(QTabWidget* tabs, const QString& host, int port, const QString& name, Receive* bus=nullptr,QVariantMap settings={},QString password={},externalVideo::Session *external=nullptr)
         : QWidget(tabs), receive(bus) {
+        externalSession=external;
         prefs=settings;
         roomKey=host.toLower()+":"+QString::number(port);
         setObjectName("vst3RoomPage");
@@ -1469,7 +1481,7 @@ public:
         licence->setToolTip(tr("Read the server licence"));
         licence->setAccessibleName(licence->toolTip());
         licence->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::MinimumExpanding);
-        if(receive){
+        if(receive && !externalSession){
             video=new VideoPanel(this,*receive);
             video->onFailure=[this]{
                 finishVideo();
@@ -2535,6 +2547,7 @@ private:
         client = new RoomClient;
         client->bus = receive;
         client->video=video;
+        client->setExternalVideo(!externalSession.isNull());
         client->setParent(this);
         ended = false;
         pendingMask=lobbyMask&(dual?3u:1u);
@@ -2543,7 +2556,7 @@ private:
         leave->setText(tr("Cancel"));
         licence->setEnabled(false);
         status->setText(tr("Connecting to %1...").arg(host));
-        connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
+        connect(client, &Service::connectedInServer, this, [this,host,port](const ServerInfo&) {
             if (ended) return;
             joined = true;
             entryMask=pendingMask;
@@ -2555,6 +2568,7 @@ private:
             syncTransmit();
             watchdog.stop();
             nickname = client->getConnectedUserName();
+            if(externalSession)externalSession->join(this,host,quint16(port),nickname);
             showActivity((receive ? tr("Joined as %1. Receiving room audio. Transmission off.") : tr("Joined as %1. Chat only.")).arg(nickname));
             if(video && video->sharing)showActivity(tr("Joined as %1. Sharing video on channel 2. Audio transmission off.").arg(nickname));
             if(entryMask)showActivity(tr("Preparing transmission…"));
@@ -2614,7 +2628,7 @@ private:
             auto& channels = musicians[user.getFullName()];
             for (const auto& ch : user.getChannels()) {
                 if(ch.getIndex()==videoWire){
-                    if(ch.isActive() && ch.getName().trimmed().compare("Video",Qt::CaseInsensitive)==0)
+                    if(ch.isActive() && !ch.isVoiceChatChannel() && ch.getName().trimmed().compare("Video",Qt::CaseInsensitive)==0)
                         client->reserveVideo(user.getFullName());
                     else if(client->videoUsers.remove(user.getFullName()) && video)
                         video->removePlayer(user.getFullName());

@@ -15,6 +15,12 @@ Set both benches to 1 track. Tick Second PC (B) only on computer B. Start video 
 
 Live mode contacts VDO.Ninja and uses WebRTC. A stream ID derived from the phrase and nickname controls discovery. Anyone with the ID may view. This is not authenticated access. VDO.Ninja audio is disabled and microphone permission is denied. If you see a black tile, record which side, whether the publisher preview works and the WebView2 version. The offline clip is bundled locally.
 
+## Test 03 • Windows VST3 and one-PC testing
+
+Copy the entire JamTabaRevival.vst3 folder with its Contents/Resources/JamTabaVideo folder intact. Leave the helper in the bundle. Use two distinct nicknames on the same server hostname and port. Publish from Windows Test 02 standalone, then click Receive under the VST3 inputs. The VST3 defaults to receive only to avoid camera contention. Look under the remote musician's fader in REAPER.
+
+To test the local VST3 preview, stop video on standalone first. Stop VST3 video and choose Video settings > Camera + receive. Click Camera and grant permission. The local preview stays below the inputs. Closing the plug-in editor stops video. The helper in this bundle requires the WebView2 runtime. Video is public and live with no musical delay. Changing camera modes requires stopping video. The old Test 02 standalone keeps its floating preview.
+
 ## Standalone integration
 
 The helper requires a matching Windows standalone built from experiment/external-video-02. Test 01 and the released JamTaba clients cannot launch this session protocol. Place the entire JamTabaVideo folder alongside Jamtaba2.exe. The experimental packaging script does this automatically.

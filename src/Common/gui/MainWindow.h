@@ -210,7 +210,7 @@ protected:
     QCamera *camera;
     CameraFrameGrabber *videoFrameGrabber;
     VideoWidget *cameraView;
-#if defined(Q_OS_WIN) && defined(JAMTABA_STANDALONE)
+#ifdef Q_OS_WIN
     externalVideo::Session *externalSession = nullptr;
 #endif
     QComboBox *cameraCombo;
