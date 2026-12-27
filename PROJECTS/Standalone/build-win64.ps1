@@ -1,16 +1,20 @@
+param([switch]$EditorOnly)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $env:PATH = "C:\jt\qt\bin;$env:PATH"
-Copy-Item C:/jt/audio/portaudio.lib "$root/libs/static/win64-msvc"
-New-Item -Type Directory -Force "$root/build/MixTest" | Out-Null
-Push-Location "$root/build/MixTest"
-try {
-    qmake "$root/tests/auto/audio/StandaloneMix/StandaloneMix.pro" -spec win32-msvc "CONFIG+=release" "CONFIG-=debug"
-    nmake /NOLOGO
-    .\release\StandaloneMix.exe | Tee-Object "$root/routing.log"
-} finally { Pop-Location }
-foreach ($project in 'VstScanner','Standalone','ThemeEditor') {
+if (!$EditorOnly) {
+    Copy-Item C:/jt/audio/portaudio.lib "$root/libs/static/win64-msvc"
+    New-Item -Type Directory -Force "$root/build/MixTest" | Out-Null
+    Push-Location "$root/build/MixTest"
+    try {
+        qmake "$root/tests/auto/audio/StandaloneMix/StandaloneMix.pro" -spec win32-msvc "CONFIG+=release" "CONFIG-=debug"
+        nmake /NOLOGO
+        .\release\StandaloneMix.exe | Tee-Object "$root/routing.log"
+    } finally { Pop-Location }
+}
+$projects = if ($EditorOnly) { 'ThemeEditor' } else { 'VstScanner','Standalone','ThemeEditor' }
+foreach ($project in $projects) {
     New-Item -Type Directory -Force "$root/build/$project" | Out-Null
     Push-Location "$root/build/$project"
     try {
@@ -19,7 +23,8 @@ foreach ($project in 'VstScanner','Standalone','ThemeEditor') {
     } finally { Pop-Location }
 }
 New-Item -Type Directory -Force package | Out-Null
-foreach ($exe in 'Jamtaba2.exe','VstScanner.exe','Jamtaba2-ThemeEditor.exe') {
+$executables = if ($EditorOnly) { 'Jamtaba2-ThemeEditor.exe' } else { 'Jamtaba2.exe','VstScanner.exe','Jamtaba2-ThemeEditor.exe' }
+foreach ($exe in $executables) {
     $target = if ($exe -eq 'Jamtaba2-ThemeEditor.exe') { 'ThemeEditor' } else { 'Standalone' }
     Copy-Item "build/$target/release/$exe" package
     if (!((dumpbin /headers "package/$exe") -match '8664 machine')) { throw "Expected x64 $exe" }
@@ -27,29 +32,31 @@ foreach ($exe in 'Jamtaba2.exe','VstScanner.exe','Jamtaba2-ThemeEditor.exe') {
     if ($imports -match '^\s*(lib)?(Qt5|portaudio|avcodec|avutil|avformat|swscale|swresample|x264|ogg|vorbis|miniupnpc|stackwalker|minimp3).*\.dll') { throw 'Unexpected DLL' }
     Get-FileHash "package/$exe" | Format-List | Out-File imports.log -Append
 }
-Copy-Item C:/jt/audio/*.txt libs/notices
-Copy-Item C:/jt/qt/notices/* libs/notices -Recurse
-Copy-Item libs/notices,libs/versions.txt,imports.log,routing.log,PROJECTS/Standalone/BUILD65.md package -Recurse
-# The hosted image may have no sound card. Report any startup dialog.
-$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'jt[\\/]qt' }) -join ';'
-$process = Start-Process -FilePath "$pwd/package/Jamtaba2.exe" -WorkingDirectory "$pwd/package" -PassThru
-try {
-    Start-Sleep -Seconds 15
-    $process.Refresh()
-    if ($process.HasExited) { throw "Standalone exited on startup ($($process.ExitCode))" }
-    "Startup after 15s - title [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log
-    if ($process.MainWindowTitle -eq 'Fatal error!') {
-        # main.cpp displays this modal when the hosted machine has no audio device.
-        if (!$process.CloseMainWindow()) { throw 'Could not close audio warning' }
-        Start-Sleep -Seconds 10
+if (!$EditorOnly) {
+    Copy-Item C:/jt/audio/*.txt libs/notices
+    Copy-Item C:/jt/qt/notices/* libs/notices -Recurse
+    Copy-Item libs/notices,libs/versions.txt,imports.log,routing.log,PROJECTS/Standalone/BUILD65.md package -Recurse
+    # The hosted image may have no sound card. Report any startup dialog.
+    $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'jt[\\/]qt' }) -join ';'
+    $process = Start-Process -FilePath "$pwd/package/Jamtaba2.exe" -WorkingDirectory "$pwd/package" -PassThru
+    try {
+        Start-Sleep -Seconds 15
         $process.Refresh()
+        if ($process.HasExited) { throw "Standalone exited on startup ($($process.ExitCode))" }
+        "Startup after 15s - title [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log
+        if ($process.MainWindowTitle -eq 'Fatal error!') {
+            # main.cpp displays this modal when the hosted machine has no audio device.
+            if (!$process.CloseMainWindow()) { throw 'Could not close audio warning' }
+            Start-Sleep -Seconds 10
+            $process.Refresh()
+        }
+        if ($process.HasExited -or !$process.Responding -or $process.MainWindowTitle -notlike 'JamTaba*') {
+            throw "Expected responsive JamTaba window, got [$($process.MainWindowTitle)] exit [$($process.ExitCode)]"
+        }
+        "Main window [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log -Append
+    } finally {
+        if (!$process.HasExited) { $process.Kill() }
     }
-    if ($process.HasExited -or !$process.Responding -or $process.MainWindowTitle -notlike 'JamTaba*') {
-        throw "Expected responsive JamTaba window, got [$($process.MainWindowTitle)] exit [$($process.ExitCode)]"
-    }
-    "Main window [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log -Append
-} finally {
-    if (!$process.HasExited) { $process.Kill() }
 }
 # Launch the packaged editor without a client or an audio device.
 $editor = Start-Process -FilePath "$pwd/package/Jamtaba2-ThemeEditor.exe" -ArgumentList @(('"{0}"' -f "$root/src/resources/css/themes"), 'Navy_nm') -PassThru

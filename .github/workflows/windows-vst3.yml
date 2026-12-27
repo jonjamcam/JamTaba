@@ -5,7 +5,7 @@ on:
       platform:
         description: Test platform
         type: choice
-        options: [windows, macos, linux]
+        options: [windows, macos, linux, windows-editor]
         default: windows
       standalone:
         type: boolean
@@ -129,6 +129,53 @@ jobs:
           openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
       - uses: actions/upload-artifact@v4
         if: success() && inputs.test_certificate != ''
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+
+  editor:
+    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - name: Compile and launch only the Theme Editor
+        run: ./PROJECTS/Standalone/build-win64.ps1 -EditorOnly
+      - name: Encrypt editor test copy
+        env:
+          CERT: ${{ inputs.test_certificate }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der",[Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          Compress-Archive -Path package/* -DestinationPath test.zip
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
         with:
           name: private-test-${{ github.run_id }}
           path: test.cms
