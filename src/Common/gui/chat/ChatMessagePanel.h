@@ -10,6 +10,7 @@ namespace Ui {
 class ChatMessagePanel;
 }
 
+class QMenu;
 class Emojifier;
 
 class ChatMessagePanel : public QFrame
@@ -38,6 +39,7 @@ public:
 signals:
     void startingTranslation();
     void translationFinished();
+    void userMenuRequested(QMenu &menu, const QString &userFullName);
     void blockingUser(const QString &userFullName);
 
 protected:

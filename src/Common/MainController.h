@@ -2,6 +2,7 @@
 #define MAIN_CONTROLLER_H
 
 #include <atomic>
+#include "recorder/ClipSession.h"
 #include <QScopedPointer>
 #include <QImage>
 
@@ -37,10 +38,6 @@ class SamplesBuffer;
 class AbstractMp3Streamer;
 }
 
-namespace recorder {
-class JamRecorder;
-}
-
 namespace controller {
 
 class NinjamController;
@@ -62,7 +59,6 @@ using audio::AbstractMp3Streamer;
 using audio::AudioMixer;
 using login::RoomInfo;
 using login::LoginService;
-using recorder::JamRecorder;
 
 class MainController : public QObject
 {
@@ -223,6 +219,8 @@ public:
 
     void storeMultiTrackRecordingStatus(bool savingMultiTracks);
     bool isMultiTrackRecordingActivated() const;
+    bool recordingActive() const { return clips.active(); }
+    bool recordingError() const { return clips.error(); }
     void storeMultiTrackRecordingPath(const QString &newPath);
     void storeDirNameDateFormat(const QString &newDateFormat);
 
@@ -248,7 +246,7 @@ public:
     QString getMetronomeOffBeatFile() const;
     QString getMetronomeAccentBeatFile() const;
 
-    void saveEncodedAudio(const QString &userName, quint8 channelIndex,
+    void saveEncodedAudio(const QString &userName, quint8 channelIndex, const QString &channelName,
                           const QByteArray &encodedAudio);
 
     AbstractMp3Streamer *getRoomStreamer() const;
@@ -411,9 +409,7 @@ private:
     void tryConnectInNinjamServer(const RoomInfo &ninjamRoom, const QList<ChannelMetadata> &channels,
                                   const QString &password = "");
 
-    QList<JamRecorder *> jamRecorders;
-
-    QList<JamRecorder *> getActiveRecorders() const;
+    recorder::ClipSession clips;
 
     // master
     float masterGain;
@@ -445,7 +441,7 @@ protected slots:
     virtual void disconnectFromNinjamServer(const ServerInfo &server);
     virtual void quitFromNinjamServer(const QString &error);
 
-    void enqueueAudioDataToUpload(const QByteArray &encodedData, quint8 channelIndex, bool isFirstPart);
+    void enqueueAudioDataToUpload(const QByteArray &encodedData, quint8 channelIndex, bool isFirstPart, bool isLastPart);
     void enqueueVideoDataToUpload(const QByteArray &encodedData, bool isFirstPart);
 
     virtual void updateBpi(int newBpi);

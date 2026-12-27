@@ -89,6 +89,7 @@ HEADERS += file/WaveFileWriter.h
 HEADERS += file/OggFileReader.h
 HEADERS += file/Mp3FileReader.h
 HEADERS += file/FileUtils.h
+HEADERS += recorder/ClipSession.h
 HEADERS += recorder/JamRecorder.h
 HEADERS += recorder/ReaperProjectGenerator.h
 HEADERS += recorder/ClipSortLogGenerator.h

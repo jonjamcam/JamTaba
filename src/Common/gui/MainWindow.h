@@ -357,6 +357,7 @@ private:
     QPushButton *buttonCollapseChat;
     QPushButton *buttonCollapseBottomArea;
 
+    QLabel *recordingIndicator = nullptr;
     QLabel *performanceMonitorLabel;
 
     InactivityDetector *xmitInactivityDetector;

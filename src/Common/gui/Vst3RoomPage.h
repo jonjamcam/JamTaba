@@ -18,6 +18,8 @@
 #include <QUrl>
 #include <QRegularExpression>
 #include "chat/NinjamChatMessageParser.h"
+#include "recorder/ClipSession.h"
+#include <QFileDialog>
 #include "gui/widgets/Slider.h"
 #include <QComboBox>
 #include <QSpinBox>
@@ -96,6 +98,7 @@ class RoomClient final : public Service {
     QSet<QString> voiceKeys;
     QTcpSocket* connection = nullptr;
 public:
+    std::function<void(const QString&,qint64,const QByteArray&)> completedClip;
     qint64 receivedBytes=0, sentBytes=0;
     quint64 channelBytes[64]{};
     Receive* bus = nullptr;
@@ -217,7 +220,10 @@ protected:
         it->data.append(msg.getEncodedData());
         if (msg.downloadIsComplete()) {
             const int id=bus->lookup(it->key);
-            if(id>=0 && bus->generation()==it->generation && bus->strips[id].version.load()==it->version) bus->submit(it->data,it->playAt,id);
+            if(id>=0 && bus->generation()==it->generation && bus->strips[id].version.load()==it->version) {
+                if (completedClip) completedClip(it->key,it->playAt,it->data);
+                bus->submit(it->data,it->playAt,id);
+            }
             packets.erase(it);
         }
     }
@@ -478,7 +484,37 @@ class RoomPage final : public QWidget {
         txLevel->show();
         showActivity((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
+    QSet<QString> blockedNames;
+    QHash<QString,QPointer<QAction>> blockActions;
+    void setChatBlocked(const QString& name,bool on) {
+        if (on) blockedNames.insert(name);
+        else blockedNames.remove(name);
+        if (auto* action=blockActions.value(name).data()) {
+            QSignalBlocker guard(action);
+            action->setChecked(on);
+        }
+    }
+    recorder::ClipSession clips;
+    qint64 recordedBoundary = -1;
+    unsigned recordedGeneration = 0;
+    QString clipFolder() const {
+        return prefs.value("clipFolder",QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                           + "/JamTaba/Jams").toString();
+    }
+    void updateRecording() {
+        if (!joined || ended || !receive || !prefs.value("recordClips",false).toBool() || clips.error()) return;
+        Receive::LoopGrid grid;
+        if (!receive->loopGrid(grid)) return;
+        if (!clips.active() && !clips.start(clipFolder())) return;
+        if (grid.first!=recordedBoundary || grid.generation!=recordedGeneration) {
+            recordedBoundary=grid.first;
+            recordedGeneration=grid.generation;
+            clips.interval(grid.bpm,grid.bpi);
+        }
+        clips.playRemote(grid.last-1);
+    }
     void drainTx() {
+        updateRecording();
         if(pendingMask && joined && !ended && receive && receive->follow.load()!=Receive::Waiting){
             auto* server=client->getCurrentServer();
             if(!server || !server->getBpm() || !server->getBpi())return;
@@ -507,6 +543,8 @@ class RoomPage final : public QWidget {
         localLevel[iChannel]->setValue(level);meter=qMax(meter,level);
         for(const auto& part:tx.take()) {
             if(!announced || ended) break;
+            if (!(voiceMask() & (1u<<iChannel)))
+                clips.local(iChannel,part.bytes,part.first,part.last);
             if(part.first) {
                 if(entryMask&(1u<<iChannel)){
                     entryMask&=~(1u<<iChannel);
@@ -796,6 +834,15 @@ class RoomPage final : public QWidget {
         auto* directChat=new QAction(tr("Private chat"),userLabel);userLabel->addAction(directChat);
         connect(directChat,&QAction::triggered,userLabel,[this,identityKey]{
             if(joined && musicians.contains(identityKey)) conversation(identityKey,true);
+        });
+        auto* block = new QAction(tr("Block chat for this session"), userLabel);
+        block->setCheckable(true);
+        const auto chatName = User(identityKey).getName();
+        block->setChecked(blockedNames.contains(chatName));
+        blockActions.insert(chatName,block);
+        userLabel->addAction(block);
+        connect(block,&QAction::toggled,this,[this,chatName](bool on){
+            setChatBlocked(chatName,on);
         });
         auto mixerAction=[this,userLabel,identityKey](QString title,int mode){
             auto* action=new QAction(title,userLabel);userLabel->addAction(action);
@@ -1200,6 +1247,9 @@ private:
     void stop(const QString& reason) {
         if (ended) return;
         ended = true;
+        blockedNames.clear();
+        clips.stop();
+        recordedBoundary=-1;
         if(video)video->shutdown();
         videoUpload.clear();
         if (directoryPause) directoryPause(false);
@@ -1395,7 +1445,8 @@ public:
         connect(stats,&QTimer::timeout,this,[this,traffic,elapsed]() mutable {
             const auto ms=qMax<qint64>(1,elapsed.restart());
             if(!joined){traffic->clear();return;}
-            traffic->setText(tr("TX %1  RX %2 kb/s").arg(8*client->sentBytes/ms).arg(8*client->receivedBytes/ms));
+            const QString rec=clips.error()?tr("REC failed  "):clips.active()?tr("REC  "):QString();
+            traffic->setText(rec+tr("TX %1  RX %2 kb/s").arg(8*client->sentBytes/ms).arg(8*client->receivedBytes/ms));
             client->sentBytes=client->receivedBytes=0;
         });
         stats->start(1000);
@@ -2286,6 +2337,18 @@ public:
         connect(history,&QWidget::customContextMenuRequested,this,[this](const QPoint& pos){
             auto* popup=history->createStandardContextMenu();
             popup->setAttribute(Qt::WA_DeleteOnClose);
+            const QUrl link(history->anchorAt(pos));
+            if (link.scheme()=="musician") {
+                for (const auto& key:musicians.keys()) {
+                    if (QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).toHex())!=link.path()) continue;
+                    const auto name=User(key).getName();
+                    const bool blocked=blockedNames.contains(name);
+                    auto* action=popup->addAction(blocked ? tr("Unblock %1 in chat").arg(name)
+                                                          : tr("Block %1 for this session").arg(name));
+                    connect(action,&QAction::triggered,this,[this,name,blocked]{setChatBlocked(name,!blocked);});
+                    break;
+                }
+            }
             auto cursor=history->cursorForPosition(pos);
             if(auto* table=cursor.currentTable()){
                 auto cell=table->cellAt(cursor);
@@ -2335,7 +2398,7 @@ public:
         chatTimes=prefs.value("chatTimes",false).toBool();
         auto* menuButton=new QPushButton(QString(QChar(0x22ef)));
         menuButton->setFixedWidth(30);
-        menuButton->setToolTip(tr("Room chat options"));
+        menuButton->setToolTip(tr("Room chat and recording options"));
         auto* menu=new QMenu(menuButton);
         menuButton->setMenu(menu);
         chatZoom=qBound(-3,prefs.value("chatZoom",0).toInt(),12);
@@ -2359,6 +2422,23 @@ public:
         connect(times,&QAction::toggled,this,[this](bool on){
             chatTimes=on;remember("chatTimes",on);renderChat();
         });
+        auto* record=menu->addAction(tr("Record music channels (clipsort.log)"));
+        record->setCheckable(true);
+        record->setChecked(prefs.value("recordClips",false).toBool());
+        connect(record,&QAction::toggled,this,[this](bool on){
+            remember("recordClips",on);
+            if (!on) { clips.stop(); recordedBoundary=-1; }
+            else if (joined) clips.start(clipFolder());
+        });
+        auto* folder=menu->addAction(tr("Choose recording folder…"));
+        connect(folder,&QAction::triggered,this,[this]{
+            const auto dir=QFileDialog::getExistingDirectory(this,tr("Recording folder"),clipFolder());
+            if (dir.isEmpty()) return;
+            remember("clipFolder",dir);
+            if (joined && prefs.value("recordClips",false).toBool()) clips.start(dir);
+            recordedBoundary=-1;
+        });
+        menu->addSeparator();
         autoSaveChat=menu->addAction(tr("Automatically save room chat"));
         autoSaveChat->setCheckable(true);
         autoSaveChat->setChecked(prefs.value("saveRoomChat",true).toBool());
@@ -2533,6 +2613,11 @@ private:
     void start(const QString& host, int port, const QString& name,const QString& password) {
         if (client) delete client;
         client = new RoomClient;
+        client->completedClip=[this](const QString& key,qint64 at,const QByteArray& ogg){
+            const auto user=key.section(QChar(0x1f),0,-2);
+            const int ch=key.section(QChar(0x1f),-1).toInt();
+            clips.queueRemote(user,ch,musicians.value(user).value(ch),ogg,at);
+        };
         client->bus = receive;
         client->video=video;
         client->setParent(this);
@@ -2546,6 +2631,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
+            if (prefs.value("recordClips",false).toBool()) clips.start(clipFolder());
             entryMask=pendingMask;
             if(video){video->start();setCameraEnabled(cameraRequested);}
             if(!video || !video->sharing)announce();
@@ -2597,6 +2683,7 @@ private:
         connect(client, &Service::serverBpmChanged, this, updateTempo);
         connect(client, &Service::serverBpiChanged, this, updateTempo);
         connect(client,&Service::privateChatMessageReceived,this,[this](const User& sender,const QString& text){
+            if (blockedNames.contains(sender.getName())) return;
             if(joined) if(auto* transcript=conversation(sender.getFullName(),false))
                 transcript->appendPlainText(sender.getName()+": "+text.left(2000));
         });
@@ -2645,6 +2732,7 @@ private:
             redraw();
         });
         connect(client, &Service::publicChatMessageReceived, this, [this](const User& u, const QString& text) {
+            if (blockedNames.contains(u.getName())) return;
             if(joined && (u.getFullName().isEmpty() || u.getFullName()=="server@server")){
                 auto msg=gui::chat::parseSystemVotingMessage(text);
                 if(msg.isValidVotingMessage()){

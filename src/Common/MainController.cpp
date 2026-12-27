@@ -14,9 +14,7 @@
 #include "audio/RoomStreamerNode.h"
 #include "ninjam/client/Service.h"
 #include "ninjam/client/ServerInfo.h"
-#include "recorder/JamRecorder.h"
-#include "recorder/ReaperProjectGenerator.h"
-#include "recorder/ClipSortLogGenerator.h"
+
 #include "gui/MainWindow.h"
 #include "gui/ThemeLoader.h"
 #include "log/Logging.h"
@@ -58,10 +56,6 @@ MainController::MainController(const Settings &settings) :
     emojiManager(":/emoji/emoji.json", ":/emoji/icons")
 {
     QDir cacheDir = Configurator::getInstance()->getCacheDir();
-
-    // Register known JamRecorders here:
-    jamRecorders.append(new recorder::JamRecorder(new recorder::ReaperProjectGenerator()));
-    jamRecorders.append(new recorder::JamRecorder(new recorder::ClipSortLogGenerator()));
 
     connect(&videoEncoder, &FFMpegMuxer::dataEncoded, this, &MainController::enqueueVideoDataToUpload);
 
@@ -128,21 +122,22 @@ QSize MainController::getVideoResolution() const
 
 void MainController::blockUserInChat(const QString &userNameToBlock)
 {
-    if (!chatBlockedUsers.contains(userNameToBlock)) {
-        chatBlockedUsers.insert(userNameToBlock);
+    const auto name = ninjam::client::extractUserName(userNameToBlock);
+    if (!name.isEmpty() && !chatBlockedUsers.contains(name)) {
+        chatBlockedUsers.insert(name);
         emit userBlockedInChat(userNameToBlock);
     }
 }
 
 void MainController::unblockUserInChat(const QString &userNameToUnblock)
 {
-    if (chatBlockedUsers.remove(userNameToUnblock))
+    if (chatBlockedUsers.remove(ninjam::client::extractUserName(userNameToUnblock)))
         emit userUnblockedInChat(userNameToUnblock);
 }
 
 bool MainController::userIsBlockedInChat(const QString &userFullName) const
 {
-    return chatBlockedUsers.contains(userFullName);
+    return chatBlockedUsers.contains(ninjam::client::extractUserName(userFullName));
 }
 
 void MainController::setSampleRate(int newSampleRate)
@@ -153,11 +148,6 @@ void MainController::setSampleRate(int newSampleRate)
     }
 
     audioMixer.setSampleRate(newSampleRate);
-
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->setSampleRate(newSampleRate);
-    }
 
     if (isPlayingInNinjamRoom()) {
         ninjamController->setSampleRate(newSampleRate);
@@ -208,10 +198,6 @@ void MainController::disconnectFromNinjamServer(const ServerInfo &server)
     if (mainWindow)
         mainWindow->exitFromRoom(true);
 
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->stopRecording();
-    }
 }
 
 void MainController::setupNinjamControllerSignals()
@@ -247,18 +233,10 @@ void MainController::connectInNinjamServer(const ServerInfo &server)
 
     qCDebug(jtCore) << "starting ninjamController...";
 
+    if (settings.isSaveMultiTrackActivated())
+        clips.start(settings.getRecordingPath(), settings.getMultiTrackRecordingSettings().getDirNameDateFormat());
     newNinjamController->start(server);
 
-    if (settings.isSaveMultiTrackActivated()) {
-        QString userName = getUserName();
-        QDir recordBasePath = QDir(settings.getRecordingPath());
-        quint16 bpm = server.getBpm();
-        quint16 bpi = server.getBpi();
-        float sampleRate = getSampleRate();
-
-        for (auto jamRecorder : getActiveRecorders())
-            jamRecorder->startRecording(userName, recordBasePath, bpm, bpi, sampleRate);
-    }
 }
 
 QMap<int, bool> MainController::getXmitChannelsFlags() const
@@ -273,10 +251,9 @@ QMap<int, bool> MainController::getXmitChannelsFlags() const
 
 void MainController::handleNewNinjamInterval()
 {
-    // TODO move the jamRecorder to NinjamController?
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->newInterval();
+    if (clips.active() && isPlayingInNinjamRoom()) {
+        clips.interval(ninjamController->getCurrentBpm(), ninjamController->getCurrentBpi());
+        clips.playRemote();
     }
 
     if (mainWindow->cameraIsActivated())
@@ -312,18 +289,12 @@ uint MainController::getFramesPerInterval() const
 
 void MainController::updateBpi(int newBpi)
 {
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->setBpi(newBpi);
-    }
+    Q_UNUSED(newBpi);
 }
 
 void MainController::updateBpm(int newBpm)
 {
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->setBpm(newBpm);
-    }
+    Q_UNUSED(newBpm);
 
     if (isPlayingInNinjamRoom()) {
         for (auto inputTrack: inputTracks.values())
@@ -340,7 +311,7 @@ void MainController::finishAudioUpload(quint8 channelIndex)
         ninjamService->sendIntervalPart(interval.getGUID(), interval.getData(), true);
 }
 
-void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, quint8 channelIndex, bool isFirstPart)
+void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, quint8 channelIndex, bool isFirstPart, bool isLastPart)
 {
     // Queued encoder output may outlive a removed input. Its slot can now carry JTBv.
     if (mainWindow && channelIndex >= mainWindow->getChannelGroupsCount())
@@ -371,10 +342,8 @@ void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, qui
         }
     }
 
-    if (settings.isSaveMultiTrackActivated() && isPlayingInNinjamRoom()) {
-        for (auto jamRecorder : getActiveRecorders())
-            jamRecorder->appendLocalUserAudio(encodedData, channelIndex, isFirstPart);
-    }
+    if (clips.active() && !isVoiceChatActivated(channelIndex))
+        clips.local(channelIndex, encodedData, isFirstPart, isLastPart);
 }
 
 void MainController::finishVideoUpload()
@@ -412,12 +381,6 @@ void MainController::enqueueVideoDataToUpload(const QByteArray &encodedData, boo
         videoIntervalToUpload->clear();
     }
 
-    // disabling the video recording
-// if (settings.isSaveMultiTrackActivated() && isPlayingInNinjamRoom()) {
-// for (auto jamRecorder : getActiveRecorders()) {
-// jamRecorder->appendLocalUserVideo(encodedData, isFirstPart);
-// }
-// }
 }
 
 int MainController::getMaxAudioChannelsForEncoding(uint trackGroupIndex) const
@@ -445,7 +408,6 @@ QStringList MainController::getBotNames()
 {
     return Service::getBotNamesList();
 }
-
 
 QString getFirstIpPart(const QString &ip){
     auto index = ip.indexOf(".");
@@ -478,12 +440,10 @@ void MainController::mixGroupedInputs(int groupIndex, audio::SamplesBuffer &out)
 }
 
 // this is called when a new ninjam interval is received and the 'record multi track' option is enabled
-void MainController::saveEncodedAudio(const QString &userName, quint8 channelIndex, const QByteArray &encodedAudio)
+void MainController::saveEncodedAudio(const QString &userName, quint8 channelIndex, const QString &channelName, const QByteArray &encodedAudio)
 {
-    if (settings.isSaveMultiTrackActivated()) { // just in case
-        for (auto jamRecorder : getActiveRecorders())
-            jamRecorder->addRemoteUserAudio(userName, encodedAudio, channelIndex);
-    }
+    if (clips.active())
+        clips.queueRemote(userName, channelIndex, channelName, encodedAudio);
 }
 
 void MainController::removeAllInputTracks()
@@ -562,42 +522,19 @@ void MainController::storeChatFontSizeOffset(qint8 fontSizeOffset)
 
 void MainController::storeMultiTrackRecordingStatus(bool savingMultiTracks)
 {
-    if (settings.isSaveMultiTrackActivated() && !savingMultiTracks) { // user is disabling recording multi tracks?
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->stopRecording();
-    }
-
+    if (!savingMultiTracks) clips.stop();
+    else if (!clips.active() && isPlayingInNinjamRoom())
+        clips.start(settings.getRecordingPath(), settings.getMultiTrackRecordingSettings().getDirNameDateFormat());
     settings.setSaveMultiTrack(savingMultiTracks);
 }
 
 QMap<QString, QString> MainController::getJamRecoders() const
 {
-    QMap<QString, QString> jamRecoderMap;
-    for (auto jamRecorder : jamRecorders)
-        jamRecoderMap.insert(jamRecorder->getWriterId(), jamRecorder->getWriterName());
-
-    return jamRecoderMap;
+    return {}; // The recording tab has a single master switch for clipsort.log.
 }
 
 void MainController::storeJamRecorderStatus(const QString &writerId, bool status)
 {
-    if (settings.isSaveMultiTrackActivated()) { // recording is active and changing the jamRecorder status
-        for (auto jamRecorder : jamRecorders) {
-            if (jamRecorder->getWriterId() == writerId) {
-                if (status) {
-                    if (isPlayingInNinjamRoom()) {
-                        QDir recordingPath = QDir(settings.getRecordingPath());
-                        auto ninjamController = getNinjamController();
-                        int bpi = ninjamController->getCurrentBpi();
-                        int bpm = ninjamController->getCurrentBpm();
-                        jamRecorder->startRecording(getUserName(), recordingPath, bpm, bpi, getSampleRate());
-                    }
-                } else {
-                    jamRecorder->stopRecording();
-                }
-            }
-        }
-    }
 
     settings.setJamRecorderActivated(writerId, status);
 }
@@ -605,20 +542,11 @@ void MainController::storeJamRecorderStatus(const QString &writerId, bool status
 void MainController::storeMultiTrackRecordingPath(const QString &newPath)
 {
     settings.setMultiTrackRecordingPath(newPath);
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->setRecordPath(newPath);
-    }
 }
 
 void MainController::storeDirNameDateFormat(const QString &newDateFormat)
 {
     settings.setDirNameDateFormat(newDateFormat);
-    Qt::DateFormat dateFormat = settings.getMultiTrackRecordingSettings().getDirNameDateFormat();
-    if (settings.isSaveMultiTrackActivated()) {
-        for (auto jamRecorder : jamRecorders)
-            jamRecorder->setDirNameDateFormat(dateFormat);
-    }
 }
 
 void MainController::storePrivateServerSettings(const QString &server, int serverPort, const QString &password)
@@ -931,14 +859,7 @@ MainController::~MainController()
 
     qCDebug(jtCore()) << "cleaning tracksNodes done!";
 
-    qCDebug(jtCore()) << "cleaning jamRecorders...";
-
-    for (auto jamRecorder : jamRecorders)
-        delete jamRecorder;
-
     audioIntervalsToUpload.clear();
-
-    qCDebug(jtCore()) << "cleaning jamRecorders done!";
 
     qCDebug(jtCore) << "MainController destructor finished!";
 
@@ -1139,6 +1060,8 @@ bool MainController::isPlayingInNinjamRoom() const
 
 void MainController::stopNinjamController()
 {
+    chatBlockedUsers.clear();
+    clips.stop();
     QMutexLocker locker(&mutex);
 
     if (ninjamController && ninjamController->isRunning())
@@ -1204,18 +1127,6 @@ bool MainController::canGrabNewFrameFromCamera() const
     const quint64 now = QDateTime::currentMSecsSinceEpoch();
 
     return (now - lastFrameTimeStamp) >= timeBetweenFrames;
-}
-
-QList<recorder::JamRecorder *> MainController::getActiveRecorders() const
-{
-    QList<recorder::JamRecorder *> activeRecorders;
-
-    for (auto jamRecorder : jamRecorders) {
-        if (settings.isJamRecorderActivated(jamRecorder->getWriterId()))
-            activeRecorders.append(jamRecorder);
-    }
-
-    return activeRecorders;
 }
 
 QString MainController::getVersionFromLogContent()

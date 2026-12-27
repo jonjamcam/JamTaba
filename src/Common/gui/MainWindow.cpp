@@ -219,6 +219,9 @@ void MainWindow::setupMainTabCornerWidgets()
 
     auto* directoryLabel=new QLabel(frame);
     directoryLabel->setObjectName("roomDirectoryStamp");
+    recordingIndicator = new QLabel(frame);
+    recordingIndicator->hide();
+    frameLayout->addWidget(recordingIndicator);
     frameLayout->addWidget(directoryLabel);
     frameLayout->addSpacing(6);
     frameLayout->addLayout(transferRateLayout);
@@ -3033,6 +3036,8 @@ void MainWindow::createNinjamServerChat(const QString &serverName)
     connect(ninjamChatPanel, &ChatPanel::userSendingNewMessage, this, &MainWindow::sendChatMessageToNinjamServer);
     connect(ninjamChatPanel, &ChatPanel::userConfirmingVoteToBpiChange, this, &MainWindow::voteToChangeBpi);
     connect(ninjamChatPanel, &ChatPanel::userConfirmingVoteToBpmChange, this, &MainWindow::voteToChangeBpm);
+    connect(ninjamChatPanel, &ChatPanel::connectedUserContextMenuActivated, this,
+            [this](QMenu &menu, const QString &user) { fillUserContextMenu(menu, user, false); });
     connect(ninjamChatPanel, &ChatPanel::userBlockingChatMessagesFrom, mainController, &MainController::blockUserInChat);
     connect(ninjamChatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
 
@@ -3077,6 +3082,8 @@ void MainWindow::createPrivateChat(const QString &remoteUserName, const QString 
         tryEnterInRoom(login::RoomInfo(serverIP, serverPort, 8));
     });
 
+    connect(chatPanel, &ChatPanel::connectedUserContextMenuActivated, this,
+            [this](QMenu &menu, const QString &user) { fillUserContextMenu(menu, user, false); });
     connect(chatPanel, &ChatPanel::userBlockingChatMessagesFrom, mainController, &MainController::blockUserInChat);
 
     connect(chatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
@@ -3300,6 +3307,14 @@ void MainWindow::timerEvent(QTimerEvent *)
 {
     if (!mainController)
         return;
+
+    if (recordingIndicator) {
+        const bool error = mainController->recordingError();
+        recordingIndicator->setText(error ? tr("REC failed") : tr("REC"));
+        recordingIndicator->setToolTip(error ? tr("Check the recording folder and disk space")
+                                            : tr("Recording music channels to clipsort.log"));
+        recordingIndicator->setVisible(error || mainController->recordingActive());
+    }
 
     // update local input track peaks
     for (TrackGroupView *channel : localGroupChannels)

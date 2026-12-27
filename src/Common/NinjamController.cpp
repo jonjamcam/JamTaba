@@ -884,9 +884,9 @@ void NinjamController::handleIntervalCompleted(const User &user, quint8 channelI
 {
     if (mainController->isMultiTrackRecordingActivated())
     {
-        auto geoLocation = mainController->getGeoLocation(user.getIp());
-        QString userName = user.getName() + " from " + geoLocation.countryName;
-        mainController->saveEncodedAudio(userName, channelIndex, encodedData);
+        const auto channel = user.getChannel(channelIndex);
+        if (!channel.isVoiceChatChannel())
+            mainController->saveEncodedAudio(user.getFullName(), channelIndex, channel.getName(), encodedData);
     }
 
     auto channel = user.getChannel(channelIndex);

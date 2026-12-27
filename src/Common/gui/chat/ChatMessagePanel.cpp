@@ -1,3 +1,4 @@
+#include <QMenu>
 #include "ChatMessagePanel.h"
 #include "ui_ChatMessagePanel.h"
 #include "log/Logging.h"
@@ -227,6 +228,16 @@ void ChatMessagePanel::initialize(const QString &userFullName, const QString &ms
     ui->translateButton->setVisible(showTranslationButton);
 
     ui->blockButton->setVisible(showBlockButton);
+    if (showBlockButton) {
+        ui->labelUserName->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(ui->labelUserName, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+            auto *menu = new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            emit userMenuRequested(*menu, this->userFullName);
+            if (menu->isEmpty()) menu->deleteLater();
+            else menu->popup(ui->labelUserName->mapToGlobal(pos));
+        });
+    }
 
     setMessageLabelText(emojifiedText);
 

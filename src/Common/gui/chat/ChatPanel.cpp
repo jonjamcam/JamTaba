@@ -558,6 +558,7 @@ void ChatPanel::addMessage(const QString &localUserName, const QString &msgAutho
     connect(msgPanel, &ChatMessagePanel::startingTranslation, this, &ChatPanel::showTranslationProgressFeedback);
     connect(msgPanel, &ChatMessagePanel::translationFinished, this, &ChatPanel::hideTranslationProgressFeedback);
 
+    connect(msgPanel, &ChatMessagePanel::userMenuRequested, this, &ChatPanel::connectedUserContextMenuActivated);
     connect(msgPanel, &ChatMessagePanel::blockingUser, this, &ChatPanel::userBlockingChatMessagesFrom);
 
     msgPanel->setPrefferedTranslationLanguage(autoTranslationLanguage);

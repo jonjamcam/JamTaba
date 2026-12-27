@@ -639,7 +639,7 @@
           <string>Save multitrack audio</string>
          </property>
          <property name="text">
-          <string>Save multi tracks </string>
+          <string>Record music channels as Ogg clips and clipsort.log</string>
          </property>
         </widget>
        </item>
