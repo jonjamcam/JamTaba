@@ -422,15 +422,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     auto* stack = new QVBoxLayout(strip);
     stack->setContentsMargins(0, 0, 0, 0);
     stack->setSpacing(2);
-    auto* roomHeader = new QHBoxLayout;
-    roomHeader->addStretch();
-    roomHeader->addWidget(new QLabel(tr("room"), strip));
-    auto* roomOutput = new QComboBox(strip);
-    roomOutput->setAccessibleName(tr("Room output"));
-    roomOutput->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
-    roomHeader->addWidget(roomOutput);
-    roomHeader->addStretch();
-    stack->addLayout(roomHeader);
+    stack->addWidget(new QLabel(tr("room"), strip), 0, Qt::AlignHCenter);
     auto* roomRow = new QHBoxLayout;
     roomRow->setSpacing(3);
     stack->addLayout(roomRow);
@@ -450,6 +442,13 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     // Balance the mute button so the room fader stays centered under Master.
     roomRow->insertSpacing(0, mute->width() + roomRow->spacing());
     roomRow->addWidget(mute);
+    auto* roomOutputRow = new QHBoxLayout;
+    roomOutputRow->addWidget(new QLabel(tr("Output"), strip));
+    auto* roomOutput = new QComboBox(strip);
+    roomOutput->setAccessibleName(tr("Room output"));
+    roomOutput->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
+    roomOutputRow->addWidget(roomOutput, 1);
+    stack->addLayout(roomOutputRow);
     auto* metronome = room->getMetronomePanel();
     auto* outputRow = new QHBoxLayout;
     static_cast<QVBoxLayout*>(metronome->layout())->addLayout(outputRow);

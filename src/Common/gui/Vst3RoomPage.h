@@ -2194,12 +2194,13 @@ public:
 #endif
             auto* roomMix=new QVBoxLayout;
             roomMix->setSpacing(2);
-            auto* roomHeader=new QHBoxLayout;
-            roomHeader->addStretch();
-            roomHeader->addWidget(new QLabel(tr("room")));
+            roomMix->addWidget(new QLabel(tr("room")),0,Qt::AlignHCenter);
+            roomMix->addLayout(mix);
+            auto* roomOutputRow=new QHBoxLayout;
+            roomOutputRow->addWidget(new QLabel(tr("Output")));
             auto* roomOutput=new QComboBox;
             roomOutput->setAccessibleName(tr("Room output"));
-            roomOutput->addItems({"1/2","3/4","5/6","7/8"});
+            roomOutput->addItems({tr("Stereo 1/2"),tr("Stereo 3/4"),tr("Stereo 5/6"),tr("Stereo 7/8")});
             roomOutput->setToolTip(tr("1/2 follows Master. Enable auxiliary pairs in the host to bypass Master."));
             roomOutput->setCurrentIndex(qBound(0,prefs.value("roomAux",0).toInt(),3));
             receive->roomPair=roomOutput->currentIndex();
@@ -2207,11 +2208,8 @@ public:
                 receive->roomPair=index;
                 remember("roomAux",index);
             });
-            roomHeader->addWidget(roomOutput);
-            roomHeader->addStretch();
-            roomMix->addLayout(roomHeader);
-            roomMix->addLayout(mix);
-
+            roomOutputRow->addWidget(roomOutput,1);
+            roomMix->addLayout(roomOutputRow);
             rightGroup->addLayout(roomMix);
             auto* syncDaw=new QPushButton(syncLabel()); hostButton=syncDaw;
             syncDaw->setCheckable(true);
