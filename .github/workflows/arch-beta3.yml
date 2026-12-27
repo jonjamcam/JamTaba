@@ -18,7 +18,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pacman -Syu --needed --noconfirm base-devel jack2
+          pacman -Syu --needed --noconfirm base-devel jack2 git patchelf perl qt5-base
           useradd -m builder
           install -o builder -g builder -m644 installers/linux/arch/PKGBUILD /home/builder/
           cd /home/builder
