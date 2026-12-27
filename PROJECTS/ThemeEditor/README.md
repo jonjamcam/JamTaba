@@ -9,7 +9,11 @@ the location. On Windows it is `%LOCALAPPDATA%\JamTaba Revival\Themes`.
 
 1. Choose a theme. **Duplicate** creates a new theme from the current preview.
    Keep the suffix _nm for night maps.
-2. Expand a category or search by name, selector or property. Double-click a
+2. With **Click preview to select** enabled, click a background, control,
+   meter, chat message or waveform to jump to its settings. Click a tab to
+   switch pages and select its style. **Show all** restores the full list.
+   Turn off picking to try the controls normally. Selecting never edits colors.
+   You can also expand a category or search by name, selector or property. Double-click a
    quick setting to choose a font or color. The CSS categories list shared
    and theme-specific declarations. Use **Edit…** for a single Qt stylesheet
    value or **Color…** for a color with optional transparency. CSS overrides

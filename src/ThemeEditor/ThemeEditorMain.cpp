@@ -27,6 +27,9 @@ const Rule colors[] = {
     {"RMS", "AudioSlider", "qproperty-rmsColor"},
     {"Peak hold", "AudioSlider", "qproperty-maxPeakColor"},
     {"Fader groove", "AudioSlider::groove:vertical, AudioSlider::groove:horizontal", "background"},
+    {"Pan handle", "QSlider::handle:horizontal", "background"},
+    {"Pan groove", "QSlider::groove:horizontal", "background"},
+    {"Selector background", "QComboBox", "background"},
     {"Button hover", "QPushButton:hover, QToolButton:hover", "background"},
     {"Button pressed", "QPushButton:pressed, QToolButton:pressed", "background"},
     {"Button checked", "QPushButton:checked, QToolButton:checked", "background"},
@@ -36,6 +39,7 @@ const Rule colors[] = {
     {"Tooltip text", "QToolTip", "color"},
     {"Tooltip background", "QToolTip", "background"},
     {"Instrument name", "#instrumentNameEditor, #stripName", "color"},
+    {"Local strip", "LocalTrackViewStandalone, #localTrack", "background"},
     {"Input selector", "LocalTrackViewStandalone QComboBox, #stripRoute", "background"},
     {"Transmit on", "#xmitButton:checked", "background"},
     {"Transmit off", "#xmitButton:!checked", "background"},
@@ -189,7 +193,87 @@ class Editor : public QMainWindow {
         return item ? item->data(0,Qt::UserRole).toString() : QString();
     }
 
+    QCheckBox* picking = new QCheckBox("Click preview to select");
+    QPushButton* showAll = new QPushButton("Show all");
+    QSet<QString> related;
+
+    void selectPreview(QWidget* hit) {
+        static const QMap<QString,QStringList> named={
+            {"bottomPanel",{"Bottom panel"}},{"roomStrip",{"Remote strip"}},
+            {"localTrack",{"Local strip"}},{"instrumentNameEditor",{"Instrument name"}},
+            {"stripRoute",{"Input selector"}},{"groupNameField",{"Musician name"}},
+            {"countryLabel",{"Country"}},{"muteButton",{"Mute active"}},
+            {"soloButton",{"Solo active"}},{"boostSpinBox",{"Gain pressed"}},
+            {"labelName",{"Server name"}},{"labelRoomStatus",{"Room status"}},
+            {"content",{"Room listing"}},{"buttonListen",{"Listen active"}},
+            {"buttonEnter",{"Enter button"}},{"labelUserName",{"Chat author"}},
+            {"labelMessage",{"Message text"}},{"chatTimestamp",{"Timestamp"}},
+            {"privateTranscript",{"Private background","Private messages"}},
+            {"chatText",{"Chat input"}},{"layersWidget",{"Layer background"}},
+            {"buttonRec",{"Record button"}}
+        };
+        QStringList keys;
+        // Include the enclosing surface so a label inside a bubble or track
+        // can also be used to reach its background.
+        for (auto* w=hit;w && w!=sample;w=w->parentWidget()) {
+            const auto id=w->objectName();
+            keys += named.value(id);
+            if (qobject_cast<QTabBar*>(w)) keys << "Selected tab";
+            if (auto* button=qobject_cast<QAbstractButton*>(w)) {
+                if (id=="xmitButton") {
+                    keys << (button->isChecked()?"Transmit on":"Transmit off")
+                         << (button->isChecked()?"Transmit off":"Transmit on");
+                }
+                if (w->parentWidget()->objectName()=="boostSpinBox") keys << "Gain pressed";
+                if (!w->isEnabled()) keys << "Disabled text";
+                keys << "Button face" << "Button text" << "Button hover" << "Button pressed" << "Button checked";
+            } else if (qobject_cast<AudioSlider*>(w))
+                keys << "Fader handle" << "Fader scale" << "Meter low" << "Meter high" << "RMS" << "Peak hold" << "Fader groove";
+            else if (qobject_cast<QSlider*>(w)) keys << "Pan handle" << "Pan groove";
+            else if (qobject_cast<QComboBox*>(w)) keys << "Selector background";
+            else if (qobject_cast<IntervalProgressDisplay*>(w))
+                keys << "Current beat" << "Accent" << "Current accent" << "Other beats" << "Disabled beat" << "Beat line";
+            else if (qobject_cast<LooperWavePanel*>(w)) keys << "Waveform" << "Playback cursor" << "Recording overlay";
+            else if (qobject_cast<ChatMessagePanel*>(w)) {
+                if (w->property("systemMessage").toBool()) keys << "System bubble";
+                keys << "Chat bubble";
+            } else if (qobject_cast<FxPanelItem*>(w)) keys << "Effect slot";
+            else if (qobject_cast<QLabel*>(w)) keys << "Label text";
+        }
+        keys << "Room background" << fontKey;
+        search->clear();
+        related.clear();
+        for (const auto& key:keys) related.insert(key);
+        // Include detailed rules for the clicked control, including pseudo-states.
+        const QString type=hit->metaObject()->className();
+        const QString id=hit->objectName();
+        for (const auto& rule:rules) {
+            const auto target=rule.selector.section(' ',-1).section(':',0,0).section('[',0,0);
+            if (target==type || (!id.isEmpty() && (target=="#"+id || target==type+"#"+id)))
+                related.insert(rule.key());
+        }
+        filter();
+        auto* item=rows.value(keys.first());
+        tree->setCurrentItem(item);
+        tree->scrollToItem(item,QAbstractItemView::PositionAtTop);
+        tree->setFocus();
+    }
+
+    bool eventFilter(QObject* obj,QEvent* event) override {
+        if ((event->type()==QEvent::MouseButtonPress ||
+                event->type()==QEvent::MouseButtonRelease || event->type()==QEvent::MouseButtonDblClick)
+                && picking->isChecked() && obj->isWidgetType() && sample->isAncestorOf(static_cast<QWidget*>(obj))) {
+            auto* mouse=static_cast<QMouseEvent*>(event);
+            if (mouse->button()==Qt::LeftButton) {
+                if (event->type()==QEvent::MouseButtonPress) selectPreview(static_cast<QWidget*>(obj));
+                return true;
+            }
+        }
+        return QMainWindow::eventFilter(obj,event);
+    }
+
     void filter() {
+        showAll->setEnabled(!related.isEmpty() || !search->text().isEmpty());
         const auto query=search->text().trimmed();
         for (int i=0; i<tree->topLevelItemCount(); ++i) {
             auto* group=tree->topLevelItem(i);
@@ -197,16 +281,18 @@ class Editor : public QMainWindow {
             for (int j=0; j<group->childCount(); ++j) {
                 auto* row=group->child(j);
                 const auto text=group->text(0)+" "+row->text(0)+" "+row->toolTip(0)+" "+row->text(1);
-                const bool match=text.contains(query,Qt::CaseInsensitive);
+                const bool match=(related.isEmpty() || related.contains(row->data(0,Qt::UserRole).toString())) && text.contains(query,Qt::CaseInsensitive);
                 row->setHidden(!match);
                 count+=match;
             }
             group->setHidden(!count);
-            if (!query.isEmpty()) group->setExpanded(count>0);
+            if (!related.isEmpty() || !query.isEmpty()) group->setExpanded(count>0);
         }
     }
 
     void buildIndex() {
+        related.clear();
+        showAll->setEnabled(false);
         tree->clear();
         rows.clear();
         rules=themeRules::inventory(QDir(root.filePath(current)));
@@ -536,6 +622,9 @@ class Editor : public QMainWindow {
         layout->addWidget(new QLabel("Connected as Alex    •    120 BPM    16 BPI"));
         auto* tabs = new QTabWidget;
         tabs->setObjectName("contentTabWidget");
+        connect(tabs,&QTabWidget::tabBarClicked,this,[this,tabs](int index){
+            if (index>=0 && picking->isChecked()) selectPreview(tabs->tabBar());
+        });
         auto* room = new QWidget;
         auto* row = new QHBoxLayout(room);
         for (const auto& name : {"Guitar", "Keys", "Drums"}) {
@@ -676,7 +765,20 @@ public:
         auto* toolbox=new QVBoxLayout;
         search->setPlaceholderText("Find a control, selector or property");
         search->setClearButtonEnabled(true);
+        auto* pickerRow=new QHBoxLayout;
+        picking->setChecked(true);
+        picking->setToolTip("Turn off to operate the preview controls normally.");
+        pickerRow->addWidget(picking);
+        pickerRow->addWidget(showAll);
+        toolbox->addLayout(pickerRow);
         toolbox->addWidget(search);
+        connect(showAll,&QPushButton::clicked,this,[this]{
+            related.clear();
+            search->clear();
+            filter();
+            tree->collapseAll();
+            if (auto* row=tree->currentItem()) tree->scrollToItem(row);
+        });
         tree->setHeaderLabels({"Control or CSS rule","Value"});
         tree->setColumnWidth(0,235);
         tree->setMinimumWidth(335);
@@ -688,7 +790,7 @@ public:
         auto* reset=new QPushButton("Reset entry");
         for (auto* b:{edit,pick,reset}) tools->addWidget(b);
         toolbox->addLayout(tools);
-        connect(search,&QLineEdit::textChanged,this,[this]{filter();});
+        connect(search,&QLineEdit::textChanged,this,[this]{related.clear(); filter();});
         connect(tree,&QTreeWidget::itemActivated,this,[this]{editRule(selected());});
         connect(edit,&QPushButton::clicked,this,[this]{editRule(selected());});
         connect(pick,&QPushButton::clicked,this,[this]{editRule(selected(),true);});
@@ -697,6 +799,9 @@ public:
         buildSample();
         body->addWidget(sample,5);
         for (auto* w:sample->findChildren<QWidget*>()) {
+            // Leave tabs available for switching pages.
+            if (!qobject_cast<QTabBar*>(w) && !qobject_cast<QTabBar*>(w->parentWidget()))
+                w->installEventFilter(this);
             const auto* meta=w->metaObject();
             for (int i=QWidget::staticMetaObject.propertyCount();i<meta->propertyCount();++i) {
                 const auto prop=meta->property(i);

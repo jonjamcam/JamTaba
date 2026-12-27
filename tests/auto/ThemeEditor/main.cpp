@@ -42,6 +42,31 @@ int main(int argc, char** argv)
     app.processEvents();
     const auto meters = editor.findChildren<AudioSlider*>();
     CHECK(meters.size()==4);
+    auto* tree=editor.findChild<QTreeWidget*>();
+    auto* pages=editor.findChild<QTabWidget*>("contentTabWidget");
+    auto click=[&](QWidget* w,const QString& key) {
+        CHECK(w);
+        QMouseEvent down(QEvent::MouseButtonPress,QPointF(3,3),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(w,&down);
+        CHECK(tree->currentItem() && tree->currentItem()->text(0)==key);
+        CHECK(!tree->currentItem()->isHidden() && tree->currentItem()->parent()->isExpanded());
+    };
+    auto* mute=pages->findChild<QPushButton*>("muteButton");
+    const auto state=mute->isChecked();
+    click(mute,"Mute active");
+    CHECK(mute->isChecked()==state);
+    click(meters.first(),"Fader handle");
+    click(editor.findChild<QFrame*>("bottomPanel"),"Bottom panel");
+    pages->setCurrentIndex(1);
+    click(pages->findChild<QPushButton*>("buttonEnter"),"Enter button");
+    pages->setCurrentIndex(2);
+    click(pages->findChild<QLabel*>("labelMessage"),"Message text");
+    pages->setCurrentIndex(3);
+    click(pages->findChild<LooperWavePanel*>(),"Waveform");
+    for (auto* button:editor.findChildren<QPushButton*>())
+        if (button->text()=="Show all") button->click();
+    CHECK(!editor.isWindowModified());
+    pages->setCurrentIndex(0);
     for (auto* meter : meters) CHECK(meter->property("rmsColor").value<QColor>() == QColor("#abc123"));
     CHECK(meters.first()->property("peakStartColor").value<QColor>() == QColor("#567890"));
     CHECK(editor.findChild<IntervalProgressDisplay*>()->property("currentBeatColor").value<QColor>() == QColor("#123456"));
