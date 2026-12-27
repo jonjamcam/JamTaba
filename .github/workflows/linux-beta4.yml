@@ -1,0 +1,108 @@
+name: Linux Beta4
+on:
+  push:
+    branches: [codex/linux-beta4]
+permissions:
+  contents: read
+jobs:
+  deb:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qtbase5-dev qttools5-dev-tools libqt5websockets5-dev qtmultimedia5-dev portaudio19-dev libasound2-dev libogg-dev libvorbis-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev
+          mkdir -p out/{Standalone,VstScanner}
+          for target in VstScanner Standalone; do
+            (cd out/$target && qmake ../../PROJECTS/$target/$target.pro CONFIG+=release CONFIG+=jt_system_deps && make -j3 -s)
+          done
+          # Preserve the tested launcher, icons and Debian metadata only.
+          curl -fsSL 'https://github.com/jonjamcam/JamTaba/releases/download/Beta3/jamtaba2-beta-55b88107-amd64.deb' -o /tmp/template.deb
+          echo 'c16b84f9bca8e35606aad8a6987732de73f362f4e1b342a3091b4718e2adaaa4  /tmp/template.deb' | sha256sum -c -
+          dpkg-deb -R /tmp/template.deb stage
+          cat stage/DEBIAN/control
+          old=$(dpkg-deb -f /tmp/template.deb Version)
+          sed -i "s/^Version:.*/Version: ${old}+beta4/; /^Installed-Size:/d" stage/DEBIAN/control
+          rm -f stage/DEBIAN/md5sums
+          for bin in Jamtaba2 VstScanner; do
+            install -s -m755 out/Standalone/$bin stage/opt/jamtaba2-beta/$bin
+          done
+          dpkg-deb --root-owner-group -b stage jamtaba2-beta4-amd64.deb
+          sudo apt-get install -y ./jamtaba2-beta4-amd64.deb
+          for bin in Jamtaba2 VstScanner; do
+            ldd /opt/jamtaba2-beta/$bin > links
+            if grep 'not found' links; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: jamtaba2-beta4-amd64.deb
+  arch:
+    needs: deb
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+      - name: Build as an unprivileged user and check installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --needed --noconfirm base-devel jack2 git patchelf perl qt5-base
+          useradd -m builder
+          install -o builder -g builder -m644 installers/linux/arch/PKGBUILD /home/builder/
+          install -o builder -g builder -m644 jamtaba2-beta4-amd64.deb /home/builder/
+          cd /home/builder
+          sed -i "s/DEB_SHA256/$(sha256sum *.deb | cut -d' ' -f1)/" PKGBUILD
+          runuser -u builder -- makepkg --nodeps --cleanbuild
+          pkg=(jamtaba2-beta-bin-*.pkg.tar.zst)
+          pacman -Qip "${pkg[0]}"
+          pacman -U --noconfirm "${pkg[0]}"
+          pacman -Q gcc-libs
+          checked=0
+          while IFS= read -r file; do
+            [[ -f "$file" && -x "$file" ]] || continue
+            readelf -h "$file" >/dev/null 2>&1 || continue
+            echo "Checking $file"
+            links=$(runuser -u builder -- ldd "$file")
+            echo "$links"
+            if grep -q 'not found' <<<"$links"; then exit 1; fi
+            checked=$((checked + 1))
+          done < <(pacman -Qlq jamtaba2-beta-bin)
+          (( checked >= 2 ))
+          cp "${pkg[0]}" "$GITHUB_WORKSPACE/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: '*.pkg.tar.zst'
+          if-no-files-found: error
+
+  publish:
+    needs: arch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum *.deb *.pkg.tar.zst > SHA256SUMS
+          gh release create Beta4 --target "$GITHUB_SHA" --prerelease --title "JamTaba Beta4 • Linux x86_64" --notes-file /dev/stdin *.deb *.pkg.tar.zst SHA256SUMS <<'NOTES'
+          Linux packaging test. The standalone app and VST scanner were rebuilt from Beta3 source (55b88107). No audio engine changes.
+
+          **Arch Linux** — Download the .pkg.tar.zst file and run `sudo pacman -U ./jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst`. No debtap needed. Cancel if asked to remove gcc-libs. Private Qt WebSockets and MiniUPnPc libraries are built from the revisions in installers/linux/arch/PKGBUILD.
+
+          **Ubuntu 22.04 amd64** — Download the .deb and run `sudo apt install ./jamtaba2-beta4-amd64.deb`. Requires compatible FFmpeg 4 libraries.
+
+          Please report your distribution, installation results, audio device and any problems with startup, room audio, MIDI or video. Hardware testing is pending.
+          NOTES
