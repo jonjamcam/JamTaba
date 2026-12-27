@@ -10,7 +10,7 @@ try {
     nmake /NOLOGO
     .\release\StandaloneMix.exe | Tee-Object "$root/routing.log"
 } finally { Pop-Location }
-foreach ($project in 'VstScanner','Standalone') {
+foreach ($project in 'VstScanner','Standalone','ThemeEditor') {
     New-Item -Type Directory -Force "$root/build/$project" | Out-Null
     Push-Location "$root/build/$project"
     try {
@@ -19,8 +19,9 @@ foreach ($project in 'VstScanner','Standalone') {
     } finally { Pop-Location }
 }
 New-Item -Type Directory -Force package | Out-Null
-foreach ($exe in 'Jamtaba2.exe','VstScanner.exe') {
-    Copy-Item "build/Standalone/release/$exe" package
+foreach ($exe in 'Jamtaba2.exe','VstScanner.exe','Jamtaba2-ThemeEditor.exe') {
+    $target = if ($exe -eq 'Jamtaba2-ThemeEditor.exe') { 'ThemeEditor' } else { 'Standalone' }
+    Copy-Item "build/$target/release/$exe" package
     if (!((dumpbin /headers "package/$exe") -match '8664 machine')) { throw "Expected x64 $exe" }
     $imports = dumpbin /dependents "package/$exe" | Tee-Object imports.log -Append
     if ($imports -match '^\s*(lib)?(Qt5|portaudio|avcodec|avutil|avformat|swscale|swresample|x264|ogg|vorbis|miniupnpc|stackwalker|minimp3).*\.dll') { throw 'Unexpected DLL' }
@@ -49,4 +50,16 @@ try {
     "Main window [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log -Append
 } finally {
     if (!$process.HasExited) { $process.Kill() }
+}
+# Launch the packaged editor without a client or an audio device.
+$editor = Start-Process -FilePath "$pwd/package/Jamtaba2-ThemeEditor.exe" -ArgumentList @(('"{0}"' -f "$root/src/resources/css/themes"), 'Navy_nm') -PassThru
+try {
+    Start-Sleep -Seconds 5
+    $editor.Refresh()
+    if ($editor.HasExited -or !$editor.Responding -or $editor.MainWindowTitle -notlike 'JamTaba Theme Editor*') {
+        throw "Expected responsive theme editor, got [$($editor.MainWindowTitle)]"
+    }
+    "Theme editor [$($editor.MainWindowTitle)] responding [$($editor.Responding)]" | Tee-Object package/startup.log -Append
+} finally {
+    if (!$editor.HasExited) { $editor.Kill() }
 }

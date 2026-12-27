@@ -51,6 +51,7 @@
 
 #include <QDesktopWidget>
 #include <QDesktopServices>
+#include <QProcess>
 #include <QRect>
 #include <QDateTime>
 #include <QImage>
@@ -692,6 +693,23 @@ void MainWindow::initializeThemeMenu()
         action->setData(themeName);
     }
     ui.menuTheme->addSeparator();
+    QString editor = QCoreApplication::applicationDirPath() + "/Jamtaba2-ThemeEditor";
+#ifdef Q_OS_WIN
+    editor += ".exe";
+    if (!QFileInfo::exists(editor))
+        editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba2 beta/Standalone/Jamtaba2-ThemeEditor.exe";
+#endif
+    if (QFileInfo(editor).isExecutable()) {
+        auto* edit = ui.menuTheme->addAction(tr("Theme editor…"));
+        edit->setObjectName("openThemeEditor");
+        connect(edit, &QAction::triggered, this, [this, editor, themesDir] {
+            QString selected = mainController->getTheme();
+            for (auto* item : ui.menuTheme->actions())
+                if (item->isChecked() && item->data().isValid()) selected = item->data().toString();
+            if (!QProcess::startDetached(editor, QStringList{themesDir, selected}))
+                QMessageBox::warning(this, tr("Themes"), tr("Could not start the theme editor."));
+        });
+    }
     auto *openFolder = ui.menuTheme->addAction(tr("Open themes folder"));
     connect(openFolder, &QAction::triggered, this, [this, themesDir] {
         if (!QDir().mkpath(themesDir) || !QDesktopServices::openUrl(QUrl::fromLocalFile(themesDir)))
@@ -704,7 +722,7 @@ void MainWindow::translateThemeMenu()
     for (QAction *action : ui.menuTheme->actions()) {
         if (action->isSeparator()) continue;
         if (!action->data().isValid()) {
-            action->setText(tr("Open themes folder"));
+            action->setText(action->objectName() == "openThemeEditor" ? tr("Theme editor…") : tr("Open themes folder"));
             continue;
         }
         QString themeName = getStripedThemeName(action->data().toString()); // use themeName as default text

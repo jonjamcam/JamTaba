@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/css/common">
+        <file alias="General.css">css/common/General.css</file>
+        <file alias="Dialogs.css">css/common/Dialogs.css</file>
+        <file alias="BaseTrack.css">css/common/BaseTrack.css</file>
+        <file alias="LocalTrack.css">css/common/LocalTrack.css</file>
+        <file alias="Chat.css">css/common/Chat.css</file>
+        <file alias="NinjamWindow.css">css/common/NinjamWindow.css</file>
+        <file alias="MainWindow.css">css/common/MainWindow.css</file>
+        <file alias="Chords.css">css/common/Chords.css</file>
+        <file alias="PublicRooms.css">css/common/PublicRooms.css</file>
+    </qresource>
+</RCC>

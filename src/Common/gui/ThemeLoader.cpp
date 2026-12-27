@@ -47,7 +47,7 @@ bool Loader::canLoad(const QString &themesDir, const QString &themeName)
            hasStyles(bundledRoot(themeName), themeName, sections);
 }
 
-QString Loader::loadCSS(QString themeDir, QString themeName)
+QString Loader::loadCSS(QString themeDir, QString themeName, bool includeEdits)
 {
     // first load the common CSS shared by all themes
     QString commonCSSDir(":/css/");
@@ -69,7 +69,17 @@ QString Loader::loadCSS(QString themeDir, QString themeName)
 
     loadFonts(themeDir, themeName);
 
+    if (includeEdits)
+        themeCss += loadEdits(themeDir, themeName);
     return commonCss + themeCss;
+}
+
+QString Loader::loadEdits(const QString& themeDir, const QString& themeName)
+{
+    if (!canLoad(themeDir, themeName)) return {};
+    QFile edits(QDir(themeDir).filePath(themeName + "/Editor.css"));
+    if (!edits.open(QIODevice::ReadOnly)) return {};
+    return "\n" + QString::fromUtf8(edits.readAll());
 }
 
 void Loader::loadFonts(QString themesDir, const QString &themeName)

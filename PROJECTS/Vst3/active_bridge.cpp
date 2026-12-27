@@ -1842,7 +1842,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     auto applyTheme = [window, group, root](const QString& name) {
                         for (auto* item : group->actions()) {
                             if (item->data().toString() != name) continue;
-                            const auto css = theme::Loader::loadCSS(root, name);
+                            const auto css = theme::Loader::loadCSS(root, name, false);
                             if (css.isEmpty()) return false;
                             // Map the standalone dialog type to the embedded Preferences form.
                             QString scoped = css;
@@ -1913,7 +1913,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 "#roomFooter QProgressBar::chunk, #vst3RoomPage QProgressBar::chunk { background: #24bc8e; }")
                                 .arg(c.panel,c.field,c.ink,c.edge,c.accent);
                             MapWidget::setNightMode(name.endsWith("_nm"));
-                            window->setStyleSheet(scoped);
+                            window->setStyleSheet(scoped + theme::Loader::loadEdits(root, name));
                             // The preview strip is outside localGroupChannels, so the
                             // normal updateLocalInputChannelsGeometry() exits early.
                             auto* panel = window->findChild<QWidget*>("leftPanel");
