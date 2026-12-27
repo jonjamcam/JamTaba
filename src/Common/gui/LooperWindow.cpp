@@ -258,7 +258,7 @@ QComboBox *LooperWindow::addOutputSelector()
     auto *output = new QComboBox(this);
     output->setObjectName("looperOutput");
     output->setAccessibleName(tr("Looper output"));
-    output->setToolTip(tr("Select the local monitor pair. The second pair bypasses Master and can share the metronome output. Room transmission is unchanged."));
+    output->setToolTip(tr("Select the local monitor pair. Auxiliary pairs bypass Master and can share other outputs. Room transmission is unchanged."));
     ui->horizontalLayout->insertWidget(2, new QLabel(tr("Output"), this));
     ui->horizontalLayout->insertWidget(3, output);
     return output;

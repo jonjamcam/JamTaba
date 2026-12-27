@@ -101,7 +101,7 @@ public:
 
     void startNewLoopCycle(uint intervalLenght);
 #ifdef JAMTABA_STANDALONE
-    std::atomic<bool> separateLoop{false};
+    std::atomic<int> loopPair{0};
 #endif
     void stopLooper();
 

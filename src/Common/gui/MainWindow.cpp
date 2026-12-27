@@ -1460,6 +1460,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
         static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
     page->setProperty("vst3Remember",property("vst3Remember"));
+    connect(this, &MainWindow::hostRecordingChanged, page, &vst3room::RoomPage::setRecording);
     connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
     connect(this, &MainWindow::hostCameraFrame, page, &vst3room::RoomPage::submitCameraFrame);
     page->savePrefs=[this](const QVariantMap& prefs){
@@ -1808,10 +1809,12 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     field->setFixedWidth(98);
     auto* route=new QComboBox;
     route->setObjectName("stripRoute");
-    route->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4")});
-    route->setCurrentIndex(qBound(0,initial.value(sourceKey,second?4:0).toInt(),7));
+    route->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4"),
+                    tr("Stereo 5/6"),tr("Mono 5 (L)"),tr("Mono 6 (R)"),tr("Mono 5+6"),
+                    tr("Stereo 7/8"),tr("Mono 7 (L)"),tr("Mono 8 (R)"),tr("Mono 7+8")});
+    route->setCurrentIndex(qBound(0,initial.value(sourceKey,second?4:0).toInt(),15));
     route->setFixedWidth(98);
-    route->setToolTip(tr("REAPER input pins. Map track channels 3 and 4 to the second stereo bus in the pin connector."));
+    route->setToolTip(tr("REAPER input pins. Map track channels 1–8 to the four stereo buses in the pin connector."));
     if(auto* bus=static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>())){
         const int index=second?1:0;
         bus->local[index].source=route->currentIndex();

@@ -136,6 +136,7 @@ public:
     ChordsPanel* getChordsPanel() const;
 
 signals:
+    void hostRecordingChanged(bool enabled, const QString& folder);
     void hostCameraChanged(bool enabled);
     void hostCameraFrame(const QImage &frame);
 

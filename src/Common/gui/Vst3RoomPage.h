@@ -19,7 +19,6 @@
 #include <QRegularExpression>
 #include "chat/NinjamChatMessageParser.h"
 #include "recorder/ClipSession.h"
-#include <QFileDialog>
 #include "gui/widgets/Slider.h"
 #include <QComboBox>
 #include <QSpinBox>
@@ -1219,6 +1218,14 @@ class RoomPage final : public QWidget {
         return l;
     }
 public:
+    void setRecording(bool enabled,const QString& folder) {
+        prefs.insert("clipFolder",folder);
+        remember("recordClips",enabled);
+        recordedBoundary=-1;
+        if(enabled && joined && !ended) clips.start(folder);
+        else clips.stop();
+    }
+
     std::function<void(const QVariantMap&)> savePrefs;
     std::function<QString(const QString&)> country,flagCode;
     std::function<QImage(const QString&)> picture;
@@ -1663,7 +1670,7 @@ public:
             localDialog->setObjectName("roomSettingsDialog");
             localDialog->setWindowTitle(tr("Local channels"));
             auto* body=new QVBoxLayout(localDialog);
-            body->addWidget(new QLabel(tr("REAPER inputs 1/2 and 3/4   |   Use each input strip to start transmitting.")));
+            body->addWidget(new QLabel(tr("REAPER inputs 1–8   |   Use each input strip to start transmitting.")));
             auto* rows=new QGridLayout;
             body->addLayout(rows);
             int col=0;
@@ -1712,8 +1719,10 @@ public:
                     });
                 }
                 auto* source=new QComboBox;
-                source->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4")});
-                source->setCurrentIndex(qBound(0,prefs.value(prefix+"source",i?4:0).toInt(),7));
+                source->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4"),
+                    tr("Stereo 5/6"),tr("Mono 5 (L)"),tr("Mono 6 (R)"),tr("Mono 5+6"),
+                    tr("Stereo 7/8"),tr("Mono 7 (L)"),tr("Mono 8 (R)"),tr("Mono 7+8")});
+                source->setCurrentIndex(qBound(0,prefs.value(prefix+"source",i?4:0).toInt(),15));
                 ch.source=source->currentIndex();
                 connect(source,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this,i,prefix](int n){
                     receive->local[i].source=n;remember(prefix+"source",n);
@@ -1945,12 +1954,12 @@ public:
             auto* clickOutput=new QComboBox;
             clickOutput->setObjectName("metronomeOutput");
             clickOutput->setAccessibleName(tr("Metronome output"));
-            clickOutput->addItems({tr("Stereo 1/2"),tr("Stereo 3/4")});
-            clickOutput->setToolTip(tr("1/2 follows Master. 3/4 bypasses Master and room mute and can share the looper output. Enable outputs 3 and 4 in the host."));
-            clickOutput->setCurrentIndex(prefs.value("clickOutput",0).toInt()==1?1:0);
-            receive->separateClick=clickOutput->currentIndex()==1;
+            clickOutput->addItems({tr("Stereo 1/2"),tr("Stereo 3/4"),tr("Stereo 5/6"),tr("Stereo 7/8")});
+            clickOutput->setToolTip(tr("1/2 follows Master. Enable auxiliary pairs in the host to bypass Master and room mute."));
+            clickOutput->setCurrentIndex(qBound(0,prefs.value("clickOutput",0).toInt(),3));
+            receive->clickPair=clickOutput->currentIndex();
             connect(clickOutput,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int index){
-                receive->separateClick=index==1;
+                receive->clickPair=index;
                 remember("clickOutput",index);
             });
             outputRow->addWidget(new QLabel(tr("Output")));
@@ -2185,7 +2194,22 @@ public:
 #endif
             auto* roomMix=new QVBoxLayout;
             roomMix->setSpacing(2);
-            roomMix->addWidget(new QLabel(tr("room")),0,Qt::AlignHCenter);
+            auto* roomHeader=new QHBoxLayout;
+            roomHeader->addStretch();
+            roomHeader->addWidget(new QLabel(tr("room")));
+            auto* roomOutput=new QComboBox;
+            roomOutput->setAccessibleName(tr("Room output"));
+            roomOutput->addItems({"1/2","3/4","5/6","7/8"});
+            roomOutput->setToolTip(tr("1/2 follows Master. Enable auxiliary pairs in the host to bypass Master."));
+            roomOutput->setCurrentIndex(qBound(0,prefs.value("roomAux",0).toInt(),3));
+            receive->roomPair=roomOutput->currentIndex();
+            connect(roomOutput,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int index){
+                receive->roomPair=index;
+                remember("roomAux",index);
+            });
+            roomHeader->addWidget(roomOutput);
+            roomHeader->addStretch();
+            roomMix->addLayout(roomHeader);
             roomMix->addLayout(mix);
 
             rightGroup->addLayout(roomMix);
@@ -2398,7 +2422,7 @@ public:
         chatTimes=prefs.value("chatTimes",false).toBool();
         auto* menuButton=new QPushButton(QString(QChar(0x22ef)));
         menuButton->setFixedWidth(30);
-        menuButton->setToolTip(tr("Room chat and recording options"));
+        menuButton->setToolTip(tr("Room chat options"));
         auto* menu=new QMenu(menuButton);
         menuButton->setMenu(menu);
         chatZoom=qBound(-3,prefs.value("chatZoom",0).toInt(),12);
@@ -2421,22 +2445,6 @@ public:
         times->setChecked(chatTimes);
         connect(times,&QAction::toggled,this,[this](bool on){
             chatTimes=on;remember("chatTimes",on);renderChat();
-        });
-        auto* record=menu->addAction(tr("Record music channels (clipsort.log)"));
-        record->setCheckable(true);
-        record->setChecked(prefs.value("recordClips",false).toBool());
-        connect(record,&QAction::toggled,this,[this](bool on){
-            remember("recordClips",on);
-            if (!on) { clips.stop(); recordedBoundary=-1; }
-            else if (joined) clips.start(clipFolder());
-        });
-        auto* folder=menu->addAction(tr("Choose recording folder…"));
-        connect(folder,&QAction::triggered,this,[this]{
-            const auto dir=QFileDialog::getExistingDirectory(this,tr("Recording folder"),clipFolder());
-            if (dir.isEmpty()) return;
-            remember("clipFolder",dir);
-            if (joined && prefs.value("recordClips",false).toBool()) clips.start(dir);
-            recordedBoundary=-1;
         });
         menu->addSeparator();
         autoSaveChat=menu->addAction(tr("Automatically save room chat"));

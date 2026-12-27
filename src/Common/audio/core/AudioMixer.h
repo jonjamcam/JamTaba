@@ -33,9 +33,16 @@ public:
     void process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, const std::vector<midi::MidiMessage> &midiBuffer, bool attenuateAfterSumming = false);
 #ifdef JAMTABA_STANDALONE
     struct RoomMix {
-        SamplesBuffer main{2}, remote{2}, click{2}, loops{2}, loopBlock{2};
-        bool hasAux = false, soloLoops = false;
-        std::atomic<bool> separateClick{false}, muted{false};
+        SamplesBuffer main{2}, remote{2}, click{2}, loopBlock{2};
+        SamplesBuffer aux1{2}, aux2{2}, aux3{2};
+        SamplesBuffer* aux[3]{&aux1, &aux2, &aux3};
+        int outputPairs = 1;
+        bool soloLoops = false;
+        std::atomic<int> clickPair{0}, roomPair{0};
+        std::atomic<bool> muted{false};
+        SamplesBuffer& destination(int pair) {
+            return pair > 0 && pair < outputPairs ? *aux[pair-1] : main;
+        }
         std::atomic<float> gain{1.f}, left{0.f}, right{0.f};
         void prepare(unsigned frames);
         void finish(SamplesBuffer& output, float master);

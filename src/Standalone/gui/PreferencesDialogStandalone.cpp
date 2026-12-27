@@ -378,11 +378,9 @@ void PreferencesDialogStandalone::populateLastInputCombo()
     for (int i = currentFirstInput; items < MAX_ITEMS; i++, items++)
         ui->comboLastInput->addItem(audioDriver->getInputChannelName(i), i);
 
-    int lastInputIndex = audioDriver->getFirstSelectedInput() + MAX_ITEMS - 1;
-    if (lastInputIndex < ui->comboLastInput->count())
-        ui->comboLastInput->setCurrentIndex(lastInputIndex);
-    else
-        ui->comboLastInput->setCurrentIndex(ui->comboLastInput->count()-1);
+    const int last = audioDriver->getFirstSelectedInput() + audioDriver->getInputsCount() - 1;
+    const int saved = ui->comboLastInput->findData(last);
+    ui->comboLastInput->setCurrentIndex(saved >= 0 ? saved : ui->comboLastInput->count() - 1);
 
 }
 
@@ -403,12 +401,12 @@ void PreferencesDialogStandalone::populateLastOutputCombo()
     const int stereoEnd = qMin(currentFirstOut + 1, maxOuts - 1);
     if (stereoEnd >= 0)
         ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(stereoEnd), stereoEnd);
-    if (currentFirstOut + 3 < maxOuts)
-        ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(currentFirstOut + 3), currentFirstOut + 3);
+    for (int end = currentFirstOut + 3; end < maxOuts && end < currentFirstOut + 8; end += 2)
+        ui->comboLastOutput->addItem(audioDriver->getOutputChannelName(end), end);
     const int last = audioDriver->getFirstSelectedOutput() + audioDriver->getOutputsCount() - 1;
     ui->comboLastOutput->setCurrentIndex(qMax(0, ui->comboLastOutput->findData(last)));
     ui->comboLastOutput->setEnabled(ui->comboLastOutput->count() > 1);
-    ui->comboLastOutput->setToolTip(tr("Select four outputs to use the second pair for the metronome."));
+    ui->comboLastOutput->setToolTip(tr("Select up to eight outputs for Master, room, metronome and loopers."));
 
     ui->groupBoxOutputs->setEnabled(audioDriver->getMaxOutputs() > 2);
 }

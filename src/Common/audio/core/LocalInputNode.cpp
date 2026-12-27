@@ -369,8 +369,8 @@ void LocalInputNode::mixMonitor(SamplesBuffer &destination)
 
     // Solo isolation sends excluded tracks to discard, never to Aux.
     auto &mix = mainController->roomMix;
-    const bool aux = mix.hasAux && separateLoop.load();
-    if (&destination != &mix.main || (!aux && !mix.soloLoops) || looper->isStopped()) {
+    auto& target = mix.destination(loopPair.load());
+    if (&destination != &mix.main || (&target == &mix.main && !mix.soloLoops) || looper->isStopped()) {
         AudioNode::mixMonitor(destination);
         return;
     }
@@ -378,7 +378,7 @@ void LocalInputNode::mixMonitor(SamplesBuffer &destination)
     // Recording and count-in already monitor the input through the looper.
     mix.loopBlock.zero();
     const bool replaces = looper->mixToBuffer(mix.loopBlock);
-    (aux ? mix.loops : destination).add(mix.loopBlock);
+    target.add(mix.loopBlock);
     if (replaces)
         internalOutputBuffer.zero();
     else if (!mix.soloLoops)

@@ -67,7 +67,7 @@ public:
     Strip strips[64];
     std::atomic<int> clickPan{0};
     Meter clickMeter, roomMeter;
-    std::atomic<bool> separateClick{false};
+    std::atomic<int> clickPair{0}, roomPair{0};
     std::atomic<bool> clickSolo{false}, clickMuted{false};
     std::atomic<int> firstLevel{100},midiOffset{0};
     struct Frame { float l=0, r=0; };
@@ -482,7 +482,7 @@ public:
         if(frames>0)pool.start(new Task(*this,bytes,when,frames,id,strips[id].version.load()));
         else --queued;
     }
-    void mix(float* left,float* right,int frames,float* cueLeft,float* cueRight,int law,bool localSolo,bool hasCue) {
+    void mix(float* const* outputs,int frames,int law,bool localSolo) {
         const bool emitClock=sendPulses.load() && !offline;
         const auto callbackTime=emitClock?micros():0;
         const auto start=clock.fetch_add(frames);
@@ -526,7 +526,10 @@ public:
         const auto clickBalance=audio::panGains(clickPan.load()*.01f,law);
         const float alpha=1.f-std::exp(-502.654825f/rate); // 80 Hz
         MeterBlock clickBlock, roomBlock;
-        const bool cue=hasCue && separateClick.load();
+        auto* clickOut=outputs + 2*clickPair.load();
+        auto* roomOut=outputs + 2*roomPair.load();
+        const bool shared=clickOut[0]==roomOut[0];
+        const bool cue=clickOut[0]!=outputs[0];
         const float clickGain=(!cue && muted.load())?0.f:clickVolume.load()*.005f;
         for(int offset=0;offset<frames;offset+=256) {
             Frame sum[256]{};
@@ -603,15 +606,17 @@ public:
                 const float tickL=pulse.l*clickGain*clickBalance.left;
                 const float tickR=pulse.r*clickGain*clickBalance.right;
                 clickBlock.add(tickL,tickR);
-                if(cue && !localSolo){
-                    cueLeft[offset+i]=qBound(-1.f,tickL,1.f);
-                    cueRight[offset+i]=qBound(-1.f,tickR,1.f);
+                const float roomL=sum[i].l*gain, roomR=sum[i].r*gain;
+                roomBlock.add(roomL,roomR);
+                if(!localSolo){
+                    const int frame=offset+i;
+                    roomOut[0][frame]+=qBound(-1.f,roomL+(shared?tickL:0.f),1.f);
+                    roomOut[1][frame]+=qBound(-1.f,roomR+(shared?tickR:0.f),1.f);
+                    if(!shared){
+                        clickOut[0][frame]+=qBound(-1.f,tickL,1.f);
+                        clickOut[1][frame]+=qBound(-1.f,tickR,1.f);
+                    }
                 }
-                const float a=qBound(-1.f,sum[i].l*gain+(cue?0.f:tickL),1.f);
-                const float b=qBound(-1.f,sum[i].r*gain+(cue?0.f:tickR),1.f);
-                if(!localSolo){left[offset+i]+=a;right[offset+i]+=b;}
-                // Meter the room fader independently of the metronome and final clamp.
-                roomBlock.add(sum[i].l*gain,sum[i].r*gain);
             }
         }
         if(split>=0 && playback+frames>=edge){beats=newBpi;roomTempo=newBpm;}

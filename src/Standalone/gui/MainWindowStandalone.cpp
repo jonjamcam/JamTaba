@@ -373,6 +373,22 @@ LocalInputTrackSettings MainWindowStandalone::getInputsSettings() const
     return settings;
 }
 
+// Legacy settings stored false/true for the first two pairs.
+static int populateOutputPairs(QComboBox* box, int first, int channels, const QString& key)
+{
+    const QSignalBlocker block(box);
+    box->clear();
+    const int count = qBound(1, channels / 2, 4);
+    for (int pair = 0; pair < count; ++pair) {
+        const int left = first + 2 * pair;
+        box->addItem(QStringLiteral("%1/%2").arg(left).arg(left + 1));
+    }
+    const auto saved = standalone::DirectorySettings().value(key, 0);
+    const int pair = saved.toString() == "true" ? 1 : saved.toInt();
+    box->setCurrentIndex(pair >= 0 && pair < count ? pair : 0);
+    return box->currentIndex();
+}
+
 void MainWindowStandalone::configureLooperOutput(LooperWindow *window, uint trackID)
 {
     auto *output = window->addOutputSelector();
@@ -380,21 +396,16 @@ void MainWindowStandalone::configureLooperOutput(LooperWindow *window, uint trac
     auto sync = [this, output, key, trackID] {
         auto *device = controller->getAudioDriver();
         const int first = device->getFirstSelectedOutput() + 1;
-        const bool four = device->getOutputsCount() >= 4;
-        output->clear();
-        output->addItem(tr("%1/%2 (Master)").arg(first).arg(first + 1));
-        if (four) output->addItem(tr("%1/%2").arg(first + 2).arg(first + 3));
-        const bool aux = four && standalone::DirectorySettings().value(key, false).toBool();
-        output->setCurrentIndex(aux ? 1 : 0);
+        const int pair = populateOutputPairs(output, first, device->getOutputsCount(), key);
         if (auto *track = controller->getInputTrack(trackID))
-            track->separateLoop.store(aux);
+            track->loopPair.store(pair);
     };
     sync();
     connect(this, &MainWindowStandalone::audioOutputsChanged, output, sync);
     connect(output, QOverload<int>::of(&QComboBox::activated), output, [this, key, trackID](int index) {
         if (auto *track = controller->getInputTrack(trackID))
-            track->separateLoop.store(index == 1);
-        standalone::DirectorySettings().setValue(key, index == 1);
+            track->loopPair.store(index);
+        standalone::DirectorySettings().setValue(key, index);
     });
 }
 
@@ -411,7 +422,15 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     auto* stack = new QVBoxLayout(strip);
     stack->setContentsMargins(0, 0, 0, 0);
     stack->setSpacing(2);
-    stack->addWidget(new QLabel(tr("room"), strip), 0, Qt::AlignCenter);
+    auto* roomHeader = new QHBoxLayout;
+    roomHeader->addStretch();
+    roomHeader->addWidget(new QLabel(tr("room"), strip));
+    auto* roomOutput = new QComboBox(strip);
+    roomOutput->setAccessibleName(tr("Room output"));
+    roomOutput->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
+    roomHeader->addWidget(roomOutput);
+    roomHeader->addStretch();
+    stack->addLayout(roomHeader);
     auto* roomRow = new QHBoxLayout;
     roomRow->setSpacing(3);
     stack->addLayout(roomRow);
@@ -436,7 +455,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     static_cast<QVBoxLayout*>(metronome->layout())->addLayout(outputRow);
     auto* click = new QComboBox(metronome);
     click->setAccessibleName(tr("Metronome output"));
-    click->setToolTip(tr("3/4 bypasses Master. Select four consecutive outputs in Audio preferences."));
+    click->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
     outputRow->addWidget(new QLabel(tr("Output"), metronome));
     outputRow->addWidget(click, 1);
 
@@ -458,21 +477,20 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
         mix->muted.store(state);
         standalone::DirectorySettings().setValue("roomMute", state);
     });
-    auto syncOutputs = [this, click, mix] {
+    auto syncOutputs = [this, click, roomOutput, mix] {
         auto* device = controller->getAudioDriver();
         const int first = device->getFirstSelectedOutput() + 1;
-        const bool four = device->getOutputsCount() >= 4;
-        const QSignalBlocker block(click);
-        click->clear();
-        click->addItem(tr("%1/%2 (Master)").arg(first).arg(first + 1));
-        if (four) click->addItem(tr("%1/%2 (Aux)").arg(first + 2).arg(first + 3));
-        click->setCurrentIndex(four && standalone::DirectorySettings().value("clickAux", false).toBool() ? 1 : 0);
-        mix->separateClick.store(click->currentIndex() == 1);
+        mix->roomPair.store(populateOutputPairs(roomOutput, first, device->getOutputsCount(), "roomAux"));
+        mix->clickPair.store(populateOutputPairs(click, first, device->getOutputsCount(), "clickAux"));
     };
     syncOutputs();
+    connect(roomOutput, QOverload<int>::of(&QComboBox::activated), room, [mix](int index) {
+        mix->roomPair.store(index);
+        standalone::DirectorySettings().setValue("roomAux", index);
+    });
     connect(click, QOverload<int>::of(&QComboBox::activated), room, [mix](int index) {
-        mix->separateClick.store(index == 1);
-        standalone::DirectorySettings().setValue("clickAux", index == 1);
+        mix->clickPair.store(index);
+        standalone::DirectorySettings().setValue("clickAux", index);
     });
     connect(this, &MainWindowStandalone::audioOutputsChanged, room, syncOutputs);
     auto* meter = new QTimer(room);

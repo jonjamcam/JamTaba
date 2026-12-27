@@ -704,7 +704,7 @@ struct RoomLoop {
     // Per-cycle diagnostics before monitor routing. Publish only at the boundary.
     int renderedFrames=0, trailingZeros=0;
     std::atomic<int> lastSpan{0}, lastRendered{0}, lastZeros{0};
-    std::atomic<bool> separateLoop{false};
+    std::atomic<int> loopPair{0};
     std::array<unsigned char,65536> replacesInput{};
     int source=0;
 
@@ -913,9 +913,10 @@ extern "C" void closeDiagnosticSession(void* p) {
     activeSession = nullptr;
     delete static_cast<DiagnosticSession*>(p);
 }
-extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* aux, audio::SamplesBuffer* in, audio::SamplesBuffer* out, audio::SamplesBuffer* cue, bool hasCue, int rate, double bpm, double ppq, double barBeat, bool musical, bool playing, bool offline) {
+extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* aux, audio::SamplesBuffer* in, audio::SamplesBuffer* out, audio::SamplesBuffer** cues, unsigned available, int rate, double bpm, double ppq, double barBeat, bool musical, bool playing, bool offline) {
     std::unique_lock<std::mutex> guard(sessionMutex, std::try_to_lock);
     if (!guard.owns_lock() || !activeSession || activeSession != owner || rate != activeSession->plugin->getSampleRate()) return false;
+    auto* cue=cues[0]; // Temporary solo monitor until the output mix.
     auto& bus=activeSession->receive;
     bus.hostTempo=bpm;
     bus.hostMusic=musical;
@@ -946,11 +947,12 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
             f.muted=first.muted.load();f.soloed=first.soloed.load();
         }
         f.panMode=panLaw;
-        const int route=bus.local[i].source.load();
+        const int route=qBound(0,bus.local[i].source.load(),15);
         const int source=route%4;
         const auto* pair=route>=4?aux:in;
-        const auto* l=pair->getSamplesArray(0);
-        const auto* r=pair->getSamplesArray(1);
+        const int base=route>=4 ? (route/4-1)*2 : 0;
+        const auto* l=pair->getSamplesArray(base);
+        const auto* r=pair->getSamplesArray(base+1);
         auto* left=out->getSamplesArray(0);
         auto* right=out->getSamplesArray(1);
         const int n=in->getFrameLenght();
@@ -997,19 +999,25 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     // As in 6d8371f1, sum main loops before receive and cue loops after
     // the click. Snapshot each destination once so a route switch cannot
     // duplicate or drop the block. Solo only gates monitoring, never capture.
-    RoomLoop* cueLoops[2]={};
+    audio::SamplesBuffer* outputs[4]={out,cues[0],cues[1],cues[2]};
+    float* channels[8];
+    for(int pair=0;pair<4;++pair){
+        if(!(available & (1u<<pair))) outputs[pair]=out;
+        for(int c=0;c<2;++c) channels[2*pair+c]=outputs[pair]->getSamplesArray(c);
+    }
+    audio::SamplesBuffer* loopTargets[2]={};
     for(int i=0;i<(dual?2:1);++i){
         auto& loop=activeSession->loops[i];
         if(loopSolo ? !loop.soloMonitor : (isolated && !inputSolo[i]))continue;
-        if(hasCue && loop.separateLoop.load())cueLoops[i]=&loop;
+        auto* target=outputs[loop.loopPair.load()];
+        if(target!=out) loopTargets[i]=target;
         else loop.sum(*out);
     }
     // Keep the receive clock and decoding active even while monitoring a solo.
     if (out->getChannels() == 2)
-        activeSession->receive.mix(out->getSamplesArray(0), out->getSamplesArray(1), out->getFrameLenght(),
-                                   cue->getSamplesArray(0), cue->getSamplesArray(1),panLaw,localSolo,hasCue);
-    for(auto* loop:cueLoops)
-        if(loop)loop->sum(*cue);
+        activeSession->receive.mix(channels,out->getFrameLenght(),panLaw,localSolo);
+    for(int i=0;i<2;++i)
+        if(loopTargets[i])activeSession->loops[i].sum(*loopTargets[i]);
     activeSession->editor->master.apply(*out, rate);
     activeSession->outputMeter.capture(*out);
     return true;
@@ -1213,15 +1221,17 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     const auto key = QStringLiteral("vst3LooperAux%1").arg(i);
                     QJsonObject saved;
                     session.prefs.readRoot(saved);
-                    const bool aux = session.prefs.pendingLayout.value(key).toBool(saved.value(key).toBool());
-                    slot.separateLoop.store(aux);
+                    const auto value=session.prefs.pendingLayout.contains(key) ? session.prefs.pendingLayout.value(key) : saved.value(key);
+                    const int pair=value.isBool() ? int(value.toBool()) : qBound(0,value.toInt(),3);
+                    slot.loopPair.store(pair);
                     auto *output = editor->addOutputSelector();
-                    output->addItems({QObject::tr("Stereo 1/2"), QObject::tr("Stereo 3/4")});
-                    output->setCurrentIndex(aux ? 1 : 0);
+                    output->addItems({QObject::tr("Stereo 1/2"), QObject::tr("Stereo 3/4"),
+                                      QObject::tr("Stereo 5/6"), QObject::tr("Stereo 7/8")});
+                    output->setCurrentIndex(pair);
                     QObject::connect(output, QOverload<int>::of(&QComboBox::activated), editor,
                         [&session, i, key, layoutTimer](int index) {
-                            session.loops[i].separateLoop.store(index == 1);
-                            session.prefs.pendingLayout.insert(key, index == 1);
+                            session.loops[i].loopPair.store(index);
+                            session.prefs.pendingLayout.insert(key, index);
                             layoutTimer->start(350);
                         });
                     editor->setTintColor(strip->palette().color(QPalette::WindowText));
@@ -1329,6 +1339,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     dialog->setWindowTitle("JamTaba Preferences");
                     dialog->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
                     // The DAW owns device settings. Expose only restored plugin controls.
+                    form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabRecording));
                     form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabLooper));
                     form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabRemember));
                     while (form.prefsTab->count()) {
@@ -1499,6 +1510,8 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     auto* metroAction=prefsMenu->addAction(QCoreApplication::translate("MainFrameClass","Metronome..."));
                     auto* loopAction=prefsMenu->addAction(QCoreApplication::translate("MainFrameClass","Looper..."));
                     auto* metroPage=new QWidget;
+                    metroPage->setObjectName("tabVst3Metronome");
+                    metroPage->setAttribute(Qt::WA_StyledBackground);
                     auto* metroForm=new QFormLayout(metroPage);
                     auto* sound=new QComboBox;
                     sound->addItem("Revival",QString());
@@ -1509,6 +1522,18 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     metroForm->addRow(QObject::tr("First beat"),firstLevel);
                     form.prefsTab->addTab(metroPage,QObject::tr("Metronome"));
                     form.prefsTab->addTab(form.tabLooper,QObject::tr("Looper"));
+                    auto* recordingAction=prefsMenu->addAction(QObject::tr("Recording..."));
+                    auto* recordingPage=form.tabRecording;
+                    auto* recordClips=form.recordingCheckBox;
+                    auto* recordPath=form.recordPathLineEdit;
+                    recordingPage->setAttribute(Qt::WA_StyledBackground);
+                    form.lblJamDirectoryName->hide(); // ClipSession uses timestamped folders.
+                    recordClips->setText(QObject::tr("Record music channels as Ogg clips and clipsort.log"));
+                    form.prefsTab->addTab(recordingPage,QObject::tr("Recording"));
+                    QObject::connect(form.browseRecPathButton,&QPushButton::clicked,dialog,[dialog,recordPath]{
+                        const auto dir=QFileDialog::getExistingDirectory(dialog,QObject::tr("Recording folder"),recordPath->text());
+                        if(!dir.isEmpty()) recordPath->setText(dir);
+                    });
                     form.prefsTab->addTab(form.tabRemember,QObject::tr("Remember"));
                     auto* rememberAction=prefsMenu->addAction(QObject::tr("Remember..."));
                     const QMap<QString,QCheckBox*> choices{
@@ -1539,6 +1564,11 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         bits->setEnabled(wav->isChecked());
                         bits->setCurrentIndex(loopController->getLooperBitDepth()==32?1:0);
                         const auto prefs=window->property("roomPrefs").toMap();
+                        recordClips->setChecked(prefs.value("recordClips",false).toBool());
+                        recordClips->setProperty("opened",recordClips->isChecked());
+                        recordPath->setText(prefs.value("clipFolder",QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                                                       + "/JamTaba/Jams").toString());
+                        recordPath->setProperty("opened",recordPath->text());
                         sound->setCurrentIndex(qMax(0,sound->findData(prefs.value("clickKit").toString())));
                         firstLevel->setValue(prefs.value("firstLevel",100).toInt());
                         sound->setProperty("opened",sound->currentIndex());
@@ -1577,7 +1607,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     }
                     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
                     QObject::connect(form.okButton, &QPushButton::clicked, dialog,
-                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, postFaderBox, loopController, sound, firstLevel] {
+                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, postFaderBox, loopController, sound, firstLevel, recordingPage, recordClips, recordPath] {
                         QVariantMap urls;
                         for (int i = 0; i < servers->count(); ++i) {
                             const auto text = servers->itemData(i, Qt::UserRole + 1).toString().trimmed();
@@ -1605,6 +1635,14 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                             QMessageBox::warning(dialog,QObject::tr("Looper"),QObject::tr("Choose a writable loops folder."));
                             return;
                         }
+                        const QString dir=recordPath->text().trimmed();
+                        const bool enabled=recordClips->isChecked();
+                        const bool moved=dir!=recordPath->property("opened").toString();
+                        if((moved || (enabled && !recordClips->property("opened").toBool())) && (!QDir::isAbsolutePath(dir) || !QDir().mkpath(dir) || !QFileInfo(dir).isWritable())){
+                            tabs->setCurrentWidget(recordingPage);
+                            QMessageBox::warning(dialog,QObject::tr("Recording"),QObject::tr("Choose a writable recording folder."));
+                            return;
+                        }
                         loopController->storeLooperFolder(path);
                         loopController->storeLooperPostFader(postFaderBox->isChecked());
                         loopController->storeLooperAudioEncodingFlag(ogg->isChecked());
@@ -1621,6 +1659,11 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                             auto* level=room?room->findChild<QSpinBox*>("roomFirstLevel"):nullptr;
                             if(level)level->setValue(firstLevel->value());
                             else prefs["firstLevel"]=firstLevel->value();
+                        }
+                        if(moved || enabled!=prefs.value("recordClips",false).toBool()){
+                            prefs["recordClips"]=enabled;
+                            prefs["clipFolder"]=dir;
+                            if(room) window->hostRecordingChanged(enabled,dir);
                         }
                         if(!room){window->setProperty("roomPrefs",prefs);session.prefs.pendingLayout.insert("roomPrefs",QJsonObject::fromVariantMap(prefs));}
                         layoutTimer->start(350);
@@ -1662,7 +1705,8 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         dialog->activateWindow();
                     };
                     QObject::connect(metroAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(3);});
-                    QObject::connect(rememberAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(5);});
+                    QObject::connect(recordingAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(5);});
+                    QObject::connect(rememberAction,&QAction::triggered,dialog,[openPrefs]{openPrefs(6);});
                     QObject::connect(dialog,&QDialog::accepted,dialog,[choices,window=preview.get(),&session,layoutTimer]{
                         QVariantMap memory;
                         for(auto it=choices.cbegin();it!=choices.cend();++it)memory.insert(it.key(),it.value()->isChecked());
@@ -1828,17 +1872,29 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 .arg(c.panel, c.field, c.ink, c.edge, c.accent);
                             scoped += QStringLiteral(
                                 "\nQDialog#vst3Preferences QWidget#tabInterface,"
+                                "QDialog#vst3Preferences QWidget#tabRecording,"
+                                "QDialog#vst3Preferences QWidget#tabVst3Metronome,"
                                 "QDialog#vst3Preferences QWidget#tabListen { background: %1; border-image: none; }"
+                                "QDialog#vst3Preferences #tabRecording QCheckBox,"
                                 "QDialog#vst3Preferences #tabInterface QCheckBox,"
                                 "QDialog#vst3Preferences #tabInterface QLabel,"
+                                "QDialog#vst3Preferences #tabRecording QLabel,"
+                                "QDialog#vst3Preferences #tabVst3Metronome QLabel,"
                                 "QDialog#vst3Preferences #tabListen QLabel { background: transparent; color: %3; }"
+                                "QDialog#vst3Preferences #tabVst3Metronome QComboBox,"
+                                "QDialog#vst3Preferences #tabVst3Metronome QComboBox QAbstractItemView,"
+                                "QDialog#vst3Preferences #tabVst3Metronome QSpinBox,"
+                                "QDialog#vst3Preferences #tabRecording QLineEdit,"
                                 "QDialog#vst3Preferences #tabListen QLineEdit,"
                                 "QDialog#vst3Preferences #tabListen QComboBox,"
                                 "QDialog#vst3Preferences #tabListen QComboBox QAbstractItemView,"
+                                "QDialog#vst3Preferences #tabRecording QPushButton,"
                                 "QDialog#vst3Preferences #tabInterface QPushButton,"
                                 "QDialog#vst3Preferences #tabListen QPushButton {"
                                 " background: %2; border-image: none; color: %3; border: 1px solid %4;"
                                 " selection-background-color: %5; selection-color: white; padding: 3px; }"
+                                "QDialog#vst3Preferences #tabVst3Metronome QSpinBox QLineEdit { background: %2; color: %3; border: none; padding: 0; }"
+                                "QDialog#vst3Preferences #tabVst3Metronome QSpinBox:focus,"
                                 "QDialog#vst3Preferences #tabListen QLineEdit:focus { border-color: %3; }"
                                 "QDialog#vst3Preferences #tabListen QPushButton:hover,"
                                 "QDialog#vst3Preferences #tabListen QPushButton:pressed { background: %5; color: white; }")

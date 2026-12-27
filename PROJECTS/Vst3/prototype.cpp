@@ -33,7 +33,7 @@ static std::atomic<int> observedRate{44100}, observedBlock{0}, observedCapacity{
 static std::atomic<unsigned> originalBlocks{0}, fallbackBlocks{0};
 extern "C" void closeDiagnosticSession(void*);
 extern "C" void noteSessionResume(void*);
-extern "C" bool processDiagnosticAudio(void*, const audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, bool, int, double, double, double, bool, bool, bool);
+extern "C" bool processDiagnosticAudio(void*, const audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer*, audio::SamplesBuffer**, unsigned, int, double, double, double, bool, bool, bool);
 extern "C" void* createQtEditorProbe(HostView, const wchar_t*);
 extern "C" void destroyQtEditorProbe(void*);
 extern "C" void* createOriginalWindowPreview(HostView, int, int);
@@ -172,7 +172,7 @@ class Prototype final : public AudioEffect {
     std::unique_ptr<HostInputNode> hostInput;
     std::unique_ptr<audio::AudioMixer> mixer;
     int rate = 44100;
-    std::unique_ptr<audio::SamplesBuffer> inputBuffer, auxBuffer, outputBuffer, cueBuffer;
+    std::unique_ptr<audio::SamplesBuffer> inputBuffer, auxBuffer, outputBuffer, cueBuffers[3];
     int32 capacity = 0;
 public:
     uint32 PLUGIN_API getProcessContextRequirements() override {
@@ -245,13 +245,18 @@ public:
         if (result != kResultOk) return result;
         addAudioInput(STR16("Stereo In"), SpeakerArr::kStereo);
         addAudioInput(STR16("Inputs 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioInput(STR16("Inputs 5/6"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioInput(STR16("Inputs 7/8"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
         addAudioOutput(STR16("Stereo Out"), SpeakerArr::kStereo);
-        addAudioOutput(STR16("Metronome / Looper 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioOutput(STR16("Room / Metronome / Looper 3/4"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioOutput(STR16("Room / Metronome / Looper 5/6"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
+        addAudioOutput(STR16("Room / Metronome / Looper 7/8"), SpeakerArr::kStereo, BusTypes::kAux, BusInfo::kDefaultActive);
         return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in, int32 ni, SpeakerArrangement* out, int32 no) override {
-        if (!in || !out || ni!=2 || no!=2 || in[0]!=SpeakerArr::kStereo ||
-            in[1]!=SpeakerArr::kStereo || out[0]!=SpeakerArr::kStereo || out[1]!=SpeakerArr::kStereo) return kResultFalse;
+        if (!in || !out || ni!=4 || no!=4) return kResultFalse;
+        for (int i=0; i<4; ++i)
+            if (in[i]!=SpeakerArr::kStereo || out[i]!=SpeakerArr::kStereo) return kResultFalse;
         return AudioEffect::setBusArrangements(in, ni, out, no);
     }
     tresult PLUGIN_API canProcessSampleSize(int32 size) override {
@@ -266,15 +271,15 @@ public:
             return kResultFalse;
         auto result = AudioEffect::setupProcessing(setup);
         if (result != kResultOk) return result;
-        if (!changed && inputBuffer && auxBuffer && outputBuffer && cueBuffer) return kResultOk;
+        if (!changed && inputBuffer && auxBuffer && outputBuffer && cueBuffers[2]) return kResultOk;
         if (owner == this) releaseMixer();
         capacity = setup.maxSamplesPerBlock;
         rate = static_cast<int>(setup.sampleRate);
         observedRate.store(rate); observedCapacity.store(capacity);
         inputBuffer.reset(new audio::SamplesBuffer(2, capacity));
-        auxBuffer.reset(new audio::SamplesBuffer(2, capacity));
+        auxBuffer.reset(new audio::SamplesBuffer(6, capacity));
         outputBuffer.reset(new audio::SamplesBuffer(2, capacity));
-        cueBuffer.reset(new audio::SamplesBuffer(2, capacity));
+        for (auto& cue : cueBuffers) cue.reset(new audio::SamplesBuffer(2, capacity));
         return kResultOk;
     }
     // The shared fader is no longer serialized into new projects.
@@ -293,25 +298,31 @@ public:
     tresult PLUGIN_API process(ProcessData& data) override {
         if (data.numSamples <= 0 || data.numOutputs == 0) return kResultOk;
         if (data.symbolicSampleSize != kSample32) return kResultFalse;
-        if (!data.outputs || !cueBuffer || !auxBuffer || !inputBuffer || !outputBuffer || data.numSamples > capacity) return kResultFalse;
+        if (!data.outputs || !cueBuffers[2] || !auxBuffer || !inputBuffer || !outputBuffer || data.numSamples > capacity) return kResultFalse;
         auto& out = data.outputs[0];
         if (out.numChannels > 2 || (out.numChannels > 0 && !out.channelBuffers32)) return kResultFalse;
         inputBuffer->setFrameLenght(data.numSamples);
         auxBuffer->setFrameLenght(data.numSamples);
         outputBuffer->setFrameLenght(data.numSamples);
-        cueBuffer->setFrameLenght(data.numSamples);
-        cueBuffer->zero();
+        audio::SamplesBuffer* cues[3];
+        for (int i=0; i<3; ++i) {
+            cues[i]=cueBuffers[i].get();
+            cues[i]->setFrameLenght(data.numSamples);
+            cues[i]->zero();
+        }
+        auxBuffer->zero();
+        inputBuffer->zero();
         // A disconnected or silent auxiliary bus must never reuse samples from
         // the preceding block or leak the main stereo pair into the second send.
-        for(int32 index=0;index<2;++index){
+        for(int32 index=0;index<4;++index){
             auto* buffer=index?auxBuffer.get():inputBuffer.get();
-            buffer->zero();
+            const int base=index ? 2*(index-1) : 0;
             if (!data.inputs || index>=data.numInputs) continue;
             const auto& bus=data.inputs[index];
             if(!bus.channelBuffers32)continue;
             for(int32 c=0;c<2 && c<bus.numChannels;++c){
                 if((bus.silenceFlags & (uint64(1)<<c)) || !bus.channelBuffers32[c])continue;
-                std::memcpy(buffer->getSamplesArray(c),bus.channelBuffers32[c],data.numSamples*sizeof(float));
+                std::memcpy(buffer->getSamplesArray(base+c),bus.channelBuffers32[c],data.numSamples*sizeof(float));
             }
         }
         outputBuffer->zero();
@@ -334,11 +345,23 @@ public:
             return channel && (out.numChannels < 1 || channel != out.channelBuffers32[0]) &&
                    (out.numChannels < 2 || channel != out.channelBuffers32[1]);
         };
-        auto** pair = data.numOutputs > 1 && data.outputs[1].numChannels >= 2
-            ? data.outputs[1].channelBuffers32 : nullptr;
-        const bool hasCue = pair && pair[0] != pair[1] &&
-            usableCueChannel(pair[0]) && usableCueChannel(pair[1]);
-        if (!session || !processDiagnosticAudio(session, auxBuffer.get(), inputBuffer.get(), outputBuffer.get(), cueBuffer.get(), hasCue, rate,
+        unsigned available=1;
+        for (int i=1; i<4 && i<data.numOutputs; ++i) {
+            auto& bus=data.outputs[i];
+            auto** pair=bus.channelBuffers32;
+            bus.silenceFlags=3;
+            if (bus.numChannels!=2 || !pair || pair[0]==pair[1] ||
+                !usableCueChannel(pair[0]) || !usableCueChannel(pair[1])) continue;
+            bool shared=false;
+            for (int j=1; j<i; ++j) {
+                if (!(available & (1u<<j))) continue;
+                auto** prior=data.outputs[j].channelBuffers32;
+                for (int c=0; c<2; ++c)
+                    shared |= pair[c]==prior[0] || pair[c]==prior[1];
+            }
+            if (!shared) available |= 1u<<i;
+        }
+        if (!session || !processDiagnosticAudio(session, auxBuffer.get(), inputBuffer.get(), outputBuffer.get(), cues, available, rate,
                                                 bpm,ppq,barBeat,hasMusic,running,data.processMode==kOffline)) {
             fallbackBlocks.fetch_add(1, std::memory_order_relaxed);
             applyLocalFader(originalBridge, inputBuffer.get(), rate);
@@ -352,13 +375,14 @@ public:
             // Remote channels may play while the input bus is silent.
         }
         // Copy only after reading both inputs, including in-place host buffers.
-        if (data.numOutputs > 1) {
-            auto& cue = data.outputs[1];
+        for (int i=1; i<4 && i<data.numOutputs; ++i) {
+            if (!(available & (1u<<i))) continue;
+            auto& cue = data.outputs[i];
             cue.silenceFlags = 3;
             for (int32 c=0; cue.channelBuffers32 && c<cue.numChannels && c<2; ++c) {
                 auto* dst = cue.channelBuffers32[c];
                 if (!usableCueChannel(dst)) continue;
-                const auto* src = cueBuffer->getSamplesArray(c);
+                const auto* src = cues[i-1]->getSamplesArray(c);
                 std::memcpy(dst, src, data.numSamples * sizeof(float));
                 for (int32 i=0; i<data.numSamples; ++i) {
                     if (src[i]!=0.f) {
