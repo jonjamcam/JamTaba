@@ -1,10 +1,23 @@
 #pragma once
 #include <QBuffer>
+#include <QRegularExpression>
+#include <QUrl>
 #include <QImageReader>
 #include <QVector>
 #include <QtEndian>
 
 namespace login {
+inline QString avatarRequestPath(const QString& path)
+{
+    // The directory uses HTTP. Only accept relative image paths on Ninbot.
+    static const QRegularExpression allowed(QStringLiteral(
+        R"rx(\Afiles/(?:pictures/|users/[A-Za-z0-9_ .-]+/uploads/)[A-Za-z0-9_ .()~\[\]-]+\.(?:png|jpe?g|gif)\z)rx"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (path.size() <= 300 && !path.contains("..") && allowed.match(path).hasMatch())
+        return QString::fromLatin1(QUrl::toPercentEncoding(path, "/"));
+    return {};
+}
+
 struct ProfileAvatar {
     QImage first;
     QVector<QImage> extra;

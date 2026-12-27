@@ -647,13 +647,7 @@ RoomInfo LoginService::buildRoomInfoFromJson(const QJsonObject &jsonObject)
         auto countryName = userObject.contains("country") ? userObject["country"].toString() : QString("");
         auto countryCode = userObject.contains("co") ? userObject["co"].toString() : QString("");
         users.append(login::UserInfo(userName, userIp, countryName, countryCode, latitude, longitude));
-        const auto path = userObject["avatar"].toString();
-        // The directory uses HTTP. Only accept relative image paths on Ninbot.
-        static const QRegularExpression allowed(QStringLiteral(
-            R"rx(\Afiles/(?:pictures/|users/[A-Za-z0-9_ .-]+/uploads/)[A-Za-z0-9_ .()~-]+\.(?:png|jpe?g|gif)\z)rx"),
-            QRegularExpression::CaseInsensitiveOption);
-        if (path.size() <= 300 && !path.contains("..") && allowed.match(path).hasMatch())
-            users.last().avatarPath = path;
+        users.last().avatarPath = login::avatarRequestPath(userObject["avatar"].toString());
     }
     // Ninbot omits the resident bot from these rosters but includes it in
     // user_max. Cockos lists the bot explicitly and has its own parser.

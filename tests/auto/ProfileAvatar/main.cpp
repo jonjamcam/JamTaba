@@ -7,6 +7,12 @@
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+    CHECK(login::avatarRequestPath("files/users/player/uploads/bass-gif-2[1].gif")
+          == "files/users/player/uploads/bass-gif-2%5B1%5D.gif");
+    CHECK(login::avatarRequestPath("files/pictures/photo 2.JPG") == "files/pictures/photo%202.JPG");
+    CHECK(login::avatarRequestPath("files/pictures/../photo.gif").isEmpty());
+    CHECK(login::avatarRequestPath("files/pictures/a%2Fb.gif").isEmpty());
+    CHECK(login::avatarRequestPath("https://example.org/a.gif").isEmpty());
     // A four-pixel square alternating red and blue forever.
     const auto gif = QByteArray::fromBase64(
         "R0lGODlhBAAEAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAABAAEAAAC"
