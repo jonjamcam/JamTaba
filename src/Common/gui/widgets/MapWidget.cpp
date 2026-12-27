@@ -63,6 +63,18 @@ MapWidget::MapWidget(QWidget *parent) :
     setAttribute(Qt::WA_Hover);
     installEventFilter(this);
     initializeCountryFont();
+    frameTimer.setSingleShot(true);
+    connect(&frameTimer, &QTimer::timeout, this, [this] {
+        if (!isVisible() || hoveredProfile.extra.isEmpty()) return;
+        if (frameIndex == hoveredProfile.extra.size()) {
+            if (!loopsLeft) return;
+            if (loopsLeft > 0) --loopsLeft;
+            frameIndex = 0;
+        } else {
+            ++frameIndex;
+        }
+        update(photoRect);
+    });
 }
 
 void MapWidget::setMarkerTextBackgroundColor(const QColor &color)
@@ -358,8 +370,14 @@ void MapWidget::paintEvent(QPaintEvent *event)
 
     drawMapTiles(p, event->rect());
 
-    hoveredProfile = QImage();
+    const auto previous = hoveredProfile.first.cacheKey();
+    hoveredProfile = {};
     drawPlayersMarkers(p);
+    if (previous != hoveredProfile.first.cacheKey()) {
+        frameTimer.stop();
+        frameIndex = 0;
+        loopsLeft = hoveredProfile.repeats;
+    }
 
     if (blurActivated) {
         p.fillRect(rect(), QColor(0, 0, 0, 140)); // draw a transparent black layer and create more contrast to show the sound wave
@@ -375,7 +393,11 @@ void MapWidget::paintEvent(QPaintEvent *event)
         if (y + side + 4 > height()) y = qMax(4, int(hoveredLabel.top()) - side - 5);
         const QRect photo(x, y, side, side);
         p.fillRect(photo.adjusted(-2,-2,2,2), markerTextBackgroundColor);
-        p.drawImage(photo, hoveredProfile);
+        photoRect = photo;
+        p.drawImage(photo, hoveredProfile.frame(frameIndex));
+        if (!frameTimer.isActive() && !hoveredProfile.extra.isEmpty() &&
+            (frameIndex < hoveredProfile.extra.size() || loopsLeft))
+            frameTimer.start(hoveredProfile.delays.at(frameIndex));
     } else if (legendHover.isValid() ? legendHover.toBool() :
                underMouse() && (!countries.isValid() || countries.toBool())) {
         drawCountriesLegend(p);

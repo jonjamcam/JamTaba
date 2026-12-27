@@ -2,7 +2,7 @@
 #define LOGIN_SERVICE_H
 
 #include <QObject>
-#include <QImage>
+#include "ProfileAvatar.h"
 #include <QDateTime>
 #ifdef Q_OS_WIN
 #include <QThreadPool>
@@ -193,7 +193,8 @@ public:
     bool canRetryPictures() const;
     void retryPictures();
     bool profilePicturesEnabled() const { return picturesEnabled; }
-    QImage avatar(const QString &path) const { return thumbnails.value(path); }
+    QImage avatar(const QString &path) const { return thumbnails.value(path).first; }
+    ProfileAvatar mapAvatar(const QString &path) const { return thumbnails.value(path); }
     bool takeFallbackNotice() {
         if (!noticePending) return false;
         noticePending = false;
@@ -242,7 +243,8 @@ private:
     bool usingFallback = false;
     bool noticePending = false;
     bool retryAfterManual = false;
-    QHash<QString, QImage> thumbnails;
+    QHash<QString, ProfileAvatar> thumbnails;
+    void cacheAvatar(const QString& path, ProfileAvatar image);
     QString lastAvatarError;
     bool picturesEnabled = false;
     unsigned avatarGeneration = 0;

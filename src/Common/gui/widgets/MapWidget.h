@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QMap>
+#include <QTimer>
 #include "MapMarker.h"
 #include <QMouseEvent>
 
@@ -60,7 +61,11 @@ private:
     QRect tileRect(const QPoint &tp) const;
 
     void drawMapTiles(QPainter &p, const QRect &rect);
-    QImage hoveredProfile;
+    login::ProfileAvatar hoveredProfile;
+    QTimer frameTimer;
+    int frameIndex = 0;
+    int loopsLeft = 0;
+    QRect photoRect;
     QRectF hoveredLabel;
     void drawPlayersMarkers(QPainter &p);
     void drawMarker(const MapMarker &marker, QPainter &p, const QPointF &markerPosition, const QPointF &rectPosition, bool drawMarker);

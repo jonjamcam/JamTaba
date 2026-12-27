@@ -41,6 +41,9 @@ target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5:
 if(WIN32 AND TARGET Qt5::DSServicePlugin)
     qt5_import_plugins(JamTabaRevival INCLUDE Qt5::DSServicePlugin)
 endif()
+if(WIN32 AND TARGET Qt5::QGifPlugin)
+    qt5_import_plugins(JamTabaRevival INCLUDE Qt5::QGifPlugin)
+endif()
 target_link_options(JamTabaRevival PRIVATE "/NODEFAULTLIB:libcmt")
 
 # Preserve release settings and emit symbols outside the installable bundle.

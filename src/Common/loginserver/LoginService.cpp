@@ -7,8 +7,6 @@
 #include <QUrlQuery>
 #include <QNetworkAccessManager>
 #include <QTimer>
-#include <QBuffer>
-#include <QImageReader>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QRegularExpression>
@@ -348,23 +346,18 @@ QList<RoomInfo> LoginService::parseRooms(Directory source, const QByteArray &dat
     return rooms;
 }
 
-static QImage decodeAvatar(QByteArray bytes)
+void LoginService::cacheAvatar(const QString& path, ProfileAvatar image)
 {
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
-    const auto format = reader.format();
-    if (format != "png" && format != "jpeg") return {};
-    const auto size = reader.size();
-    if (size.isEmpty() || size.width() > 4096 || size.height() > 4096 ||
-        size.width() * size.height() > 8000000) return {};
-    reader.setAutoTransform(true);
-    reader.setScaledSize(size.scaled(96, 96, Qt::KeepAspectRatio));
-    const auto image = reader.read();
-    if (image.isNull()) return {};
-    const int side = qMin(image.width(), image.height());
-    return image.copy((image.width()-side)/2, (image.height()-side)/2, side, side)
-        .scaled(80, 80, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    // Limit extra frames across the directory to about 25 MiB.
+    if (!image.extra.isEmpty()) {
+        int frames = image.extra.size();
+        for (const auto& cached : qAsConst(thumbnails)) frames += cached.extra.size();
+        if (frames > 1024) {
+            image.extra.clear();
+            image.delays.clear();
+        }
+    }
+    thumbnails.insert(path, image);
 }
 
 bool LoginService::canRetryPictures() const
@@ -414,7 +407,7 @@ LoginService::~LoginService()
 #ifdef Q_OS_WIN
 namespace {
 struct PhotoResult {
-    QImage image;
+    login::ProfileAvatar image;
     QString error;
 };
 struct PhotoHandle {
@@ -431,7 +424,7 @@ PhotoResult downloadPhoto(const QString& path, const std::shared_ptr<std::atomic
 {
     auto failure = [] {
         const DWORD code = GetLastError();
-        return PhotoResult{QImage(), QObject::tr("Windows HTTPS error %1").arg(qulonglong(code))};
+        return PhotoResult{login::ProfileAvatar(), QObject::tr("Windows HTTPS error %1").arg(qulonglong(code))};
     };
     QElapsedTimer elapsed;
     elapsed.start();
@@ -456,20 +449,20 @@ PhotoResult downloadPhoto(const QString& path, const std::shared_ptr<std::atomic
     if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                              WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX))
         return failure();
-    if (status != 200) return {QImage(), QObject::tr("HTTP %1").arg(qulonglong(status))};
+    if (status != 200) return {login::ProfileAvatar(), QObject::tr("HTTP %1").arg(qulonglong(status))};
     QByteArray bytes;
     char block[16384];
     while (!cancelled->load()) {
-        if (elapsed.elapsed() >= 8000) return {QImage(), QObject::tr("Picture download timed out")};
+        if (elapsed.elapsed() >= 8000) return {login::ProfileAvatar(), QObject::tr("Picture download timed out")};
         DWORD received = 0;
         if (!WinHttpReadData(request.handle, block, sizeof(block), &received)) return failure();
         if (!received) break;
         if (bytes.size() + int(received) > 1048576)
-            return {QImage(), QObject::tr("Picture exceeds 1 MiB")};
+            return {login::ProfileAvatar(), QObject::tr("Picture exceeds 1 MiB")};
         bytes.append(block, int(received));
     }
     if (cancelled->load()) return {};
-    const auto image = decodeAvatar(bytes);
+    const auto image = login::decodeAvatar(bytes);
     return {image, image.isNull() ? QObject::tr("Image decoding failed") : QString()};
 }
 }
@@ -483,7 +476,7 @@ void LoginService::fetchWindowsPhoto(const QString& path, unsigned generation)
         if (generation != avatarGeneration) return;
         const auto result = watcher->result();
         pendingAvatars.remove(path);
-        thumbnails.insert(path, result.image);
+        cacheAvatar(path, result.image);
         if (result.image.isNull()) lastAvatarError = result.error;
         else emit avatarReady(path);
         fetchAvatars();
@@ -557,22 +550,22 @@ void LoginService::fetchAvatars()
                     lastAvatarError = tr("%1 (HTTP %2)").arg(reply->errorString().left(90))
                         .arg(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
                     pendingAvatars.remove(path);
-                    thumbnails.insert(path, QImage());
+                    thumbnails.insert(path, login::ProfileAvatar());
                     fetchAvatars();
                     return;
                 }
-                auto* watcher = new QFutureWatcher<QImage>(this);
-                connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, path, generation] {
+                auto* watcher = new QFutureWatcher<login::ProfileAvatar>(this);
+                connect(watcher, &QFutureWatcher<login::ProfileAvatar>::finished, this, [this, watcher, path, generation] {
                     const auto image = watcher->result();
                     watcher->deleteLater();
                     if (generation != avatarGeneration) return;
                     pendingAvatars.remove(path);
-                    thumbnails.insert(path, image);
+                    cacheAvatar(path, image);
                     if (!image.isNull()) emit avatarReady(path);
                     else lastAvatarError = tr("Image decoding failed");
                     fetchAvatars();
                 });
-                watcher->setFuture(QtConcurrent::run(decodeAvatar, data));
+                watcher->setFuture(QtConcurrent::run(login::decodeAvatar, data));
             });
         }
     }
@@ -657,7 +650,7 @@ RoomInfo LoginService::buildRoomInfoFromJson(const QJsonObject &jsonObject)
         const auto path = userObject["avatar"].toString();
         // The directory uses HTTP. Only accept relative image paths on Ninbot.
         static const QRegularExpression allowed(QStringLiteral(
-            R"rx(\Afiles/(?:pictures/|users/[A-Za-z0-9_ .-]+/uploads/)[A-Za-z0-9_ .()~-]+\.(?:png|jpe?g)\z)rx"),
+            R"rx(\Afiles/(?:pictures/|users/[A-Za-z0-9_ .-]+/uploads/)[A-Za-z0-9_ .()~-]+\.(?:png|jpe?g|gif)\z)rx"),
             QRegularExpression::CaseInsensitiveOption);
         if (path.size() <= 300 && !path.contains("..") && allowed.match(path).hasMatch())
             users.last().avatarPath = path;

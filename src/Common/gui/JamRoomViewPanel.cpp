@@ -246,7 +246,7 @@ void JamRoomViewPanel::updateMap()
                 QPixmap flag(":/flags/flags/" + userLocation.countryCode.toLower() + ".png");
                 MapMarker marker(user.getName(), userLocation.countryName, latLong, flag.toImage());
                 if (auto* directory = mainController->getLoginService())
-                    marker.avatar = directory->avatar(user.avatarPath);
+                    marker.avatar = directory->mapAvatar(user.avatarPath);
                 newMarkers.append(marker);
             }
         }

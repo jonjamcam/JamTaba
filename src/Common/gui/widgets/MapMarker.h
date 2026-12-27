@@ -4,7 +4,7 @@
 #include <QString>
 #include <QPainterPath>
 #include <QPointF>
-#include <QImage>
+#include "loginserver/ProfileAvatar.h"
 
 class MapMarker
 {
@@ -23,7 +23,7 @@ private:
     QPointF latLong;
     QImage flag;
 public:
-    QImage avatar;
+    login::ProfileAvatar avatar;
 };
 
 inline QPointF MapMarker::getLatLong() const

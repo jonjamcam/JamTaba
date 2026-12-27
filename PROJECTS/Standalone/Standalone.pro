@@ -3,6 +3,7 @@ DEFINES += JAMTABA_STANDALONE
 TEMPLATE = app
 
 include(../Jamtaba-common.pri)
+win32:static: QTPLUGIN += qgif
 
 VPATH += $$SOURCE_PATH
 VPATH += $$SOURCE_PATH/Standalone

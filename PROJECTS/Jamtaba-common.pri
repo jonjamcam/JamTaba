@@ -94,6 +94,7 @@ HEADERS += recorder/JamRecorder.h
 HEADERS += recorder/ReaperProjectGenerator.h
 HEADERS += recorder/ClipSortLogGenerator.h
 HEADERS += loginserver/LoginService.h
+HEADERS += loginserver/ProfileAvatar.h
 HEADERS += loginserver/Version.h
 HEADERS += loginserver/MainChat.h
 HEADERS += loginserver/natmap.h
