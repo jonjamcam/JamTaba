@@ -4,16 +4,21 @@ Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) serve
 
 ## Current downloads
 
-**Beta4 is a Linux installation test.** It rebuilds the Beta3 standalone app and VST scanner with new packaging. The audio engine is unchanged. Windows and macOS users can stay on Beta3.
+> [!WARNING]
+> **Linux Beta4 has known installation problems.** We recommend waiting for the next Linux build unless you’re helping test the installers.
+>
+> Installation failed on Linux Mint because the required FFmpeg 4 libraries were unavailable. If you see dependency errors, stop the installation. Do not downgrade system libraries or force package installation.
+
+Windows and macOS users can continue using Beta3.
 
 | Platform | Installer | Includes |
 | --- | --- | --- |
-| Arch Linux x86_64 | [Beta4 · .pkg.tar.zst](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst) | Standalone and VST scanner |
-| Ubuntu 22.04 amd64 | [Beta4 · .deb](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta4-amd64.deb) | Standalone and VST scanner |
+| Arch Linux x86_64 | [Beta4 · testing only · .pkg.tar.zst](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst) | Standalone and VST scanner |
+| Ubuntu 22.04 amd64 | [Beta4 · testing only · .deb](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta4-amd64.deb) | Standalone and VST scanner |
 | macOS 26 Tahoe or later, Apple Silicon and Intel | [Beta3 · .pkg](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/JamTaba-Mac-Beta-55b88107.pkg) | Standalone and Audio Unit |
 | Windows 10/11 x64 | [Beta3 · .exe](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/Jamtaba2-beta-55b88107-x64-Setup.exe) | Standalone, VST scanner and VST3 |
 
-## Install Beta4 on Linux
+## Linux Beta4 installation for testers
 
 Download the package for your distribution above. Open a terminal in the folder where you saved it. To verify the download, save [SHA256SUMS](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/SHA256SUMS) in the same folder and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that your installer is listed as `OK` before continuing.
 
