@@ -1784,88 +1784,80 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     // Keep the original menu and translation hook. The legacy
                     // changeTheme handler sets the application-wide stylesheet.
                     QObject::disconnect(themes, SIGNAL(triggered(QAction*)), window, nullptr);
-                    themes->clear();
+                    // Reuse MainWindow's disk-backed menu, including its folder shortcut.
                     auto* group = new QActionGroup(themes);
-                    const QString root = QStringLiteral(":/css/themes");
-                    const QStringList names = theme::Loader::getAvailableThemes(root);
-                    for (const auto& name : names) {
-                        auto* item = themes->addAction(name.endsWith("_nm") ? name.chopped(3) : name);
-                        item->setData(name);
+                    const auto root = Configurator::getInstance()->getThemesDir().absolutePath();
+                    for (auto* item : themes->actions()) {
+                        item->setEnabled(true);
+                        if (!item->data().isValid()) continue;
                         item->setCheckable(true);
                         group->addAction(item);
                     }
-                    themes->setEnabled(!names.isEmpty());
-                    themes->menuAction()->setEnabled(!names.isEmpty());
+                    themes->setEnabled(true);
+                    themes->menuAction()->setEnabled(true);
                     auto applyTheme = [window, group, root](const QString& name) {
                         for (auto* item : group->actions()) {
                             if (item->data().toString() != name) continue;
-                            // jamtaba.qrc keeps the original path below each theme prefix.
-                            // Cache the CSS so Game fonts are registered only once.
-                            static QHash<QString, QString> sheets;
-                            if (!sheets.contains(name)) {
-                                const auto css = theme::Loader::loadCSS(root + "/" + name + "/css/themes", name);
-                                if (css.isEmpty()) return false;
-                                // Map the standalone dialog type to the embedded Preferences form.
-                                QString scoped = css;
-                                // Match the standalone selectors without overriding the theme's button states.
-                                scoped.replace(QStringLiteral("NinjamTrackView"),QStringLiteral("QFrame#roomStrip"));
-                                scoped.replace(QStringLiteral("MetronomePanel"),QStringLiteral("QWidget[objectName=\"roomMetronome\"]"));
-                                scoped.replace(QStringLiteral("PreferencesDialog"), QStringLiteral("QDialog#vst3Preferences"));
-                                if (name == QStringLiteral("Black_nm"))
-                                    scoped += QStringLiteral("\nQDialog#vst3Preferences QLabel { color: rgb(230,230,230); }");
-                                if (name == QStringLiteral("Black_nm") || name == QStringLiteral("Navy_nm"))
-                                    scoped += QStringLiteral("\nQDialog#vst3Preferences QComboBox, QDialog#vst3Preferences QComboBox QAbstractItemView { background-color: #383838; color: #eeeeee; selection-background-color: #42648b; selection-color: white; }");
-                                // Listen has two URL fields that need paired foreground and background colors.
-                                const auto c = listenColors(name);
-                                scoped += QStringLiteral(
-                                    "\nQDialog#PrivateServerWindow { background: %1; color: %3; border-image: none; }"
-                                    "QDialog#PrivateServerWindow QGroupBox { background: %1; color: %3;"
-                                    " border: 1px solid %4; margin-top: 0.8em; padding-top: 0.6em; }"
-                                    "QDialog#PrivateServerWindow QGroupBox::title { subcontrol-origin: margin;"
-                                    " subcontrol-position: top left; left: 6px; padding: 0 3px; background: %1; color: %3; }"
-                                    "QDialog#PrivateServerWindow QLabel { background: transparent; color: %3; }"
-                                    "QDialog#PrivateServerWindow QTextBrowser, QDialog#PrivateServerWindow QListWidget,"
-                                    "QDialog#PrivateServerWindow QPushButton { background: %2; color: %3; border-image: none;"
-                                    " border: 1px solid %4; selection-background-color: %5; selection-color: white; padding: 3px; }"
-                                    "QDialog#PrivateServerWindow QPushButton:enabled:hover,"
-                                    "QDialog#PrivateServerWindow QPushButton:pressed { background: %5; color: white; }"
-                                    "QDialog#PrivateServerWindow QPushButton:disabled { background: %1; color: %4; }")
-                                    .arg(c.panel, c.field, c.ink, c.edge, c.accent);
-                                scoped += QStringLiteral(
-                                    "\nQDialog#vst3Preferences QWidget#tabInterface,"
-                                    "QDialog#vst3Preferences QWidget#tabListen { background: %1; border-image: none; }"
-                                    "QDialog#vst3Preferences #tabInterface QCheckBox,"
-                                    "QDialog#vst3Preferences #tabInterface QLabel,"
-                                    "QDialog#vst3Preferences #tabListen QLabel { background: transparent; color: %3; }"
-                                    "QDialog#vst3Preferences #tabListen QLineEdit,"
-                                    "QDialog#vst3Preferences #tabListen QComboBox,"
-                                    "QDialog#vst3Preferences #tabListen QComboBox QAbstractItemView,"
-                                    "QDialog#vst3Preferences #tabInterface QPushButton,"
-                                    "QDialog#vst3Preferences #tabListen QPushButton {"
-                                    " background: %2; border-image: none; color: %3; border: 1px solid %4;"
-                                    " selection-background-color: %5; selection-color: white; padding: 3px; }"
-                                    "QDialog#vst3Preferences #tabListen QLineEdit:focus { border-color: %3; }"
-                                    "QDialog#vst3Preferences #tabListen QPushButton:hover,"
-                                    "QDialog#vst3Preferences #tabListen QPushButton:pressed { background: %5; color: white; }")
-                                    .arg(c.panel, c.field, c.ink, c.edge, c.accent);
-                                scoped += QStringLiteral(
-                                    "\n#roomSettingsDialog, #roomFooter, #vst3RoomSidebar, #vst3RoomPage, #vst3RoomPage #roomTracks { background: %1; color: %3; }"
-                                    "#roomFooter QLabel, #roomFooter IntervalProgressDisplay, #vst3RoomSidebar QLabel, #vst3RoomPage QLabel, #vst3RoomPage IntervalProgressDisplay { color: %3; background: transparent; }"
-                                    "#roomFooter QComboBox, #roomFooter QSpinBox, #vst3RoomSidebar QTextBrowser, #vst3RoomSidebar QPlainTextEdit, #vst3RoomSidebar QLineEdit, #vst3RoomSidebar QPushButton, #vst3RoomPage QComboBox, #vst3RoomPage QSpinBox, #vst3RoomPage QTextBrowser, #vst3RoomPage QPlainTextEdit, #vst3RoomPage QLineEdit,"
-                                    "#vst3RoomPage > QPushButton { background: %2; color: %3; border: 1px solid %4; padding: 2px; }"
-                                    "#roomStrip #roomBoost QToolButton { padding:0px; margin:0px; border: none; }"
-                                    "#roomMetronome #labelMetronome { border:none; background:transparent; padding:0px; }"
-                                    "#roomMetronome #labelMetronome:checked { color:%3; font-weight:bold; }"
-
-                                    "#vst3RoomPage #roomGroup { background:%2; border:1px solid %4; }"
-                                    "#vst3RoomPage #roomStrip { background:%1; border:none; }"
-                                    "#vst3RoomPage > QPushButton:checked { background: %5; color: white; border: 2px solid %4; }"
-                                    "#roomFooter QProgressBar::chunk, #vst3RoomPage QProgressBar::chunk { background: #24bc8e; }")
-                                    .arg(c.panel,c.field,c.ink,c.edge,c.accent);
-                                sheets.insert(name, scoped);
-                            }
+                            const auto css = theme::Loader::loadCSS(root, name);
+                            if (css.isEmpty()) return false;
+                            // Map the standalone dialog type to the embedded Preferences form.
+                            QString scoped = css;
+                            // Match the standalone selectors without overriding the theme's button states.
+                            scoped.replace(QStringLiteral("NinjamTrackView"),QStringLiteral("QFrame#roomStrip"));
+                            scoped.replace(QStringLiteral("MetronomePanel"),QStringLiteral("QWidget[objectName=\"roomMetronome\"]"));
+                            scoped.replace(QStringLiteral("PreferencesDialog"), QStringLiteral("QDialog#vst3Preferences"));
+                            if (name == QStringLiteral("Black_nm"))
+                                scoped += QStringLiteral("\nQDialog#vst3Preferences QLabel { color: rgb(230,230,230); }");
+                            if (name == QStringLiteral("Black_nm") || name == QStringLiteral("Navy_nm"))
+                                scoped += QStringLiteral("\nQDialog#vst3Preferences QComboBox, QDialog#vst3Preferences QComboBox QAbstractItemView { background-color: #383838; color: #eeeeee; selection-background-color: #42648b; selection-color: white; }");
+                            // Listen has two URL fields that need paired foreground and background colors.
+                            const auto c = listenColors(name);
+                            scoped += QStringLiteral(
+                                "\nQDialog#PrivateServerWindow { background: %1; color: %3; border-image: none; }"
+                                "QDialog#PrivateServerWindow QGroupBox { background: %1; color: %3;"
+                                " border: 1px solid %4; margin-top: 0.8em; padding-top: 0.6em; }"
+                                "QDialog#PrivateServerWindow QGroupBox::title { subcontrol-origin: margin;"
+                                " subcontrol-position: top left; left: 6px; padding: 0 3px; background: %1; color: %3; }"
+                                "QDialog#PrivateServerWindow QLabel { background: transparent; color: %3; }"
+                                "QDialog#PrivateServerWindow QTextBrowser, QDialog#PrivateServerWindow QListWidget,"
+                                "QDialog#PrivateServerWindow QPushButton { background: %2; color: %3; border-image: none;"
+                                " border: 1px solid %4; selection-background-color: %5; selection-color: white; padding: 3px; }"
+                                "QDialog#PrivateServerWindow QPushButton:enabled:hover,"
+                                "QDialog#PrivateServerWindow QPushButton:pressed { background: %5; color: white; }"
+                                "QDialog#PrivateServerWindow QPushButton:disabled { background: %1; color: %4; }")
+                                .arg(c.panel, c.field, c.ink, c.edge, c.accent);
+                            scoped += QStringLiteral(
+                                "\nQDialog#vst3Preferences QWidget#tabInterface,"
+                                "QDialog#vst3Preferences QWidget#tabListen { background: %1; border-image: none; }"
+                                "QDialog#vst3Preferences #tabInterface QCheckBox,"
+                                "QDialog#vst3Preferences #tabInterface QLabel,"
+                                "QDialog#vst3Preferences #tabListen QLabel { background: transparent; color: %3; }"
+                                "QDialog#vst3Preferences #tabListen QLineEdit,"
+                                "QDialog#vst3Preferences #tabListen QComboBox,"
+                                "QDialog#vst3Preferences #tabListen QComboBox QAbstractItemView,"
+                                "QDialog#vst3Preferences #tabInterface QPushButton,"
+                                "QDialog#vst3Preferences #tabListen QPushButton {"
+                                " background: %2; border-image: none; color: %3; border: 1px solid %4;"
+                                " selection-background-color: %5; selection-color: white; padding: 3px; }"
+                                "QDialog#vst3Preferences #tabListen QLineEdit:focus { border-color: %3; }"
+                                "QDialog#vst3Preferences #tabListen QPushButton:hover,"
+                                "QDialog#vst3Preferences #tabListen QPushButton:pressed { background: %5; color: white; }")
+                                .arg(c.panel, c.field, c.ink, c.edge, c.accent);
+                            scoped += QStringLiteral(
+                                "\n#roomSettingsDialog, #roomFooter, #vst3RoomSidebar, #vst3RoomPage, #vst3RoomPage #roomTracks { background: %1; color: %3; }"
+                                "#roomFooter QLabel, #roomFooter IntervalProgressDisplay, #vst3RoomSidebar QLabel, #vst3RoomPage QLabel, #vst3RoomPage IntervalProgressDisplay { color: %3; background: transparent; }"
+                                "#roomFooter QComboBox, #roomFooter QSpinBox, #vst3RoomSidebar QTextBrowser, #vst3RoomSidebar QPlainTextEdit, #vst3RoomSidebar QLineEdit, #vst3RoomSidebar QPushButton, #vst3RoomPage QComboBox, #vst3RoomPage QSpinBox, #vst3RoomPage QTextBrowser, #vst3RoomPage QPlainTextEdit, #vst3RoomPage QLineEdit,"
+                                "#vst3RoomPage > QPushButton { background: %2; color: %3; border: 1px solid %4; padding: 2px; }"
+                                "#roomStrip #roomBoost QToolButton { padding:0px; margin:0px; border: none; }"
+                                "#roomMetronome #labelMetronome { border:none; background:transparent; padding:0px; }"
+                                "#roomMetronome #labelMetronome:checked { color:%3; font-weight:bold; }"
+                                "#vst3RoomPage #roomGroup { background:%2; border:1px solid %4; }"
+                                "#vst3RoomPage #roomStrip { background:%1; border:none; }"
+                                "#vst3RoomPage > QPushButton:checked { background: %5; color: white; border: 2px solid %4; }"
+                                "#roomFooter QProgressBar::chunk, #vst3RoomPage QProgressBar::chunk { background: #24bc8e; }")
+                                .arg(c.panel,c.field,c.ink,c.edge,c.accent);
                             MapWidget::setNightMode(name.endsWith("_nm"));
-                            window->setStyleSheet(sheets.value(name));
+                            window->setStyleSheet(scoped);
                             // The preview strip is outside localGroupChannels, so the
                             // normal updateLocalInputChannelsGeometry() exits early.
                             auto* panel = window->findChild<QWidget*>("leftPanel");

@@ -636,8 +636,8 @@ void MainWindow::setTheme(const QString &themeName)
 
 void MainWindow::changeTheme(QAction *action)
 {
-    QString themeName = action->data().toString();
-    setTheme(themeName);
+    if (action->data().isValid())
+        setTheme(action->data().toString());
 }
 
 bool MainWindow::themeCanUseNightModeWorldMaps(const QString &themeName)
@@ -687,16 +687,26 @@ void MainWindow::initializeThemeMenu()
     // create a menu action for each theme
     QString themesDir = Configurator::getInstance()->getThemesDir().absolutePath();
     auto themes = theme::Loader::getAvailableThemes(themesDir);
-    for (const auto &themeDir : themes) {
-        QString themeName = QFileInfo(themeDir).baseName();
+    for (const auto &themeName : themes) {
         QAction *action = ui.menuTheme->addAction(getStripedThemeName(themeName));
         action->setData(themeName);
     }
+    ui.menuTheme->addSeparator();
+    auto *openFolder = ui.menuTheme->addAction(tr("Open themes folder"));
+    connect(openFolder, &QAction::triggered, this, [this, themesDir] {
+        if (!QDir().mkpath(themesDir) || !QDesktopServices::openUrl(QUrl::fromLocalFile(themesDir)))
+            QMessageBox::warning(this, tr("Themes"), tr("Could not open %1").arg(themesDir));
+    });
 }
 
 void MainWindow::translateThemeMenu()
 {
     for (QAction *action : ui.menuTheme->actions()) {
+        if (action->isSeparator()) continue;
+        if (!action->data().isValid()) {
+            action->setText(tr("Open themes folder"));
+            continue;
+        }
         QString themeName = getStripedThemeName(action->data().toString()); // use themeName as default text
         QString translatedName = getTranslatedThemeName(themeName);
 

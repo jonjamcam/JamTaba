@@ -251,19 +251,8 @@ QDir Configurator::createPresetsDir(const QDir &baseDir)
 
 void Configurator::exportThemeFile(const QString &themeName, const QFileInfo &source, const QFileInfo &destination) const
 {
-    static QDate compilationDate = QLocale("en_US").toDate(QString(
-                                                               __DATE__).simplified(),
-                                                           "MMM d yyyy");
-    static QTime compilationTime = QTime::fromString(QString(__TIME__).simplified(), "hh:mm:ss");
-    static QDateTime jamTabaCompilationDate(compilationDate, compilationTime);
-
-    if (!destination.exists() || jamTabaCompilationDate > destination.lastModified()) {
-        // QFile::copy can't replace existing files, so is necessary delete existing file before call QFile::copy
-        if (destination.exists()) {
-            qDebug() << "Removing " << destination.fileName() << " before copy";
-            QFile(destination.absoluteFilePath()).remove();
-        }
-
+    // Installed themes are user-editable. Only seed missing files, even after upgrades.
+    if (!destination.exists()) {
         if (QFile::copy(source.absoluteFilePath(), destination.absoluteFilePath())) {
             qDebug() << "\tExporting " << themeName << source.fileName() << " to " << destination.absolutePath();
 

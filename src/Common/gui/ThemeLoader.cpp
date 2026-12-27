@@ -1,5 +1,6 @@
 #include "ThemeLoader.h"
 #include <QFile>
+#include <QHash>
 #include <QDir>
 #include <QDebug>
 #include <QFontDatabase>
@@ -7,35 +8,43 @@
 
 using theme::Loader;
 
+// The resource prefix repeats the original path below each theme name.
+static QString bundledRoot(const QString &name)
+{
+    return QStringLiteral(":/css/themes/") + name + "/css/themes";
+}
+
+static bool hasStyles(const QString &root, const QString &name, const QStringList &sections)
+{
+    const QDir dir(QDir(root).filePath(name));
+    for (const auto &section : sections) {
+        const QFileInfo file(dir.filePath(section));
+        if (file.isFile() && file.isReadable() && file.size() > 0)
+            return true;
+    }
+    return false;
+}
+
 QStringList Loader::getAvailableThemes(QString themesDir)
 {
-    QDir baseDir(themesDir);
-    if (!baseDir.exists()) {
-        qCritical() << "themesDir directory not exists! (" << baseDir.absolutePath() << ")";
-        return QStringList();
+    const auto flags = QDir::Dirs | QDir::NoDotAndDotDot;
+    QStringList names = QDir(":/css/themes").entryList(flags);
+    for (const auto &name : QDir(themesDir).entryList(flags)) {
+        if (!names.contains(name) && canLoad(themesDir, name))
+            names.append(name);
     }
-
-    return baseDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    names.sort(Qt::CaseInsensitive);
+    return names;
 }
 
 bool Loader::canLoad(const QString &themesDir, const QString &themeName)
 {
-    QDir baseDir(themesDir);
-    if (!baseDir.exists()) {
-        qCritical() << "Themes base directory not exists! (" << baseDir.absolutePath() << ")";
+    if (themeName.isEmpty() || themeName == "." || themeName == ".." ||
+        themeName.contains('/') || themeName.contains('\\') || themeName.contains(':'))
         return false;
-    }
-
-    QDir themeDir(baseDir.absoluteFilePath(themeName));
-    if (!themeDir.exists()) {
-        qCritical() << "Theme directory not exists! (" << themeDir.absolutePath() << ")";
-        return false;
-    }
-
-    if (themeDir.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty()) // theme directory can't be empty
-        return false;
-
-    return true;
+    const auto sections = getThemeSectionNames();
+    return hasStyles(themesDir, themeName, sections) ||
+           hasStyles(bundledRoot(themeName), themeName, sections);
 }
 
 QString Loader::loadCSS(QString themeDir, QString themeName)
@@ -49,6 +58,8 @@ QString Loader::loadCSS(QString themeDir, QString themeName)
     if (!canLoad(themeDir, themeName))
         return ""; // can't load the theme CSS
 
+    if (!hasStyles(themeDir, themeName, getThemeSectionNames()))
+        themeDir = bundledRoot(themeName);
     QString themeCss = Loader::loadThemeCSSFiles(themeDir, themeName);
     if (themeCss.isEmpty())
         return ""; // can't load the theme CSS
@@ -75,9 +86,16 @@ void Loader::loadFonts(QString themesDir, const QString &themeName)
     }
 
     auto fonts = fontsDir.entryList(QDir::Files | QDir::NoDotAndDotDot);
-    for(auto fontFile : fonts) {
-        int fontID = QFontDatabase::addApplicationFont(fontsDir.absoluteFilePath(fontFile));
-        if (fontID < 0)
+    static QHash<QString, int> registeredFonts;
+    for (const auto &fontFile : fonts) {
+        const QString path = fontsDir.absoluteFilePath(fontFile);
+        if (registeredFonts.contains(path) &&
+            !QFontDatabase::applicationFontFamilies(registeredFonts.value(path)).isEmpty())
+            continue;
+        const int fontID = QFontDatabase::addApplicationFont(path);
+        if (fontID >= 0)
+            registeredFonts.insert(path, fontID);
+        else
             qCritical() << "Can't load the font" << fontFile;
     }
 }
@@ -112,9 +130,6 @@ QString Loader::loadThemeCSSFiles(QString themesBaseDir, const QString &themeNam
                 themeCSS += sectionFile.readAll();
             else
                 qCritical() << "Can't open " << QFileInfo(sectionFile).absoluteFilePath() << sectionFile.errorString();
-        }
-        else {
-            qCritical() << QFileInfo(sectionFile).absoluteFilePath() << " not exists! " << sectionFile.errorString();
         }
     }
 
