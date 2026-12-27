@@ -1,3 +1,4 @@
+#include "RoomAvatarHover.h"
 #include "NinjamTrackGroupView.h"
 #include "MainController.h"
 #include "loginserver/LoginService.h"
@@ -68,44 +69,18 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     topPanelLayout->addSpacing(0); // fixing Skinny user names #914
     auto* identity = new QHBoxLayout;
     identity->setSpacing(3);
-    auto* photo = new QLabel(this);
-    photo->setFixedSize(20, 20);
-    photo->hide();
     identity->addStretch();
-    identity->addWidget(photo);
     identity->addWidget(countryFlag);
     identity->addStretch();
     topPanelLayout->addLayout(identity);
     if (auto* directory = mainController->getLoginService()) {
-        auto syncAvatar = [this, directory, photo] {
-            photo->hide();
-            photo->clear();
-            if (!directory->profilePicturesEnabled()) return;
+        auto* hover = new RoomAvatarHover(this, [this, directory]() -> login::ProfileAvatar {
             auto* service = this->mainController->getNinjamService();
             auto* server = service ? service->getCurrentServer() : nullptr;
-            if (!server) return;
-            const auto name = userNameLabel->text().section('@', 0, 0);
-            for (const auto& room : directory->cachedPublicRooms()) {
-                if (room.getUniqueName().compare(server->getUniqueName(), Qt::CaseInsensitive)) continue;
-                QString path;
-                int matches = 0;
-                for (const auto& user : room.getUsers()) {
-                    if (user.getName() != name) continue;
-                    ++matches;
-                    path = user.avatarPath;
-                }
-                const auto image = directory->avatar(path);
-                if (matches == 1 && !image.isNull()) {
-                    photo->setPixmap(QPixmap::fromImage(image.scaled(20, 20, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
-                    photo->show();
-                }
-                return;
-            }
-        };
-        connect(directory, &login::LoginService::profilePicturesChanged, this, syncAvatar);
-        connect(directory, &login::LoginService::avatarReady, this, syncAvatar);
-        connect(directory, &login::LoginService::roomsListAvailable, this, syncAvatar);
-        syncAvatar();
+            if (!server) return {};
+            return directory->roomAvatar(server->getUniqueName(), userNameLabel->text().section('@', 0, 0));
+        });
+        hover->bind(directory);
     }
     topPanelLayout->addWidget(countryLabel);
     identity->setAlignment(countryFlag, Qt::AlignCenter);

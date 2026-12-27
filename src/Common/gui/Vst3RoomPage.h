@@ -813,17 +813,10 @@ class RoomPage final : public QWidget {
         outer->setContentsMargins(2,2,2,2);outer->setSpacing(2);
         auto* identity=new QHBoxLayout;
         identity->setSpacing(3);
-        auto* photo=new QLabel;
-        photo->setFixedSize(28,28);
-        if(picture) {
-            const auto image=picture(name);
-            if(!image.isNull()) photo->setPixmap(QPixmap::fromImage(image.scaled(28,28,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
-            else photo->hide();
-        } else photo->hide();
-        identity->addWidget(photo);
+        if (attachPicture) attachPicture(frame,name);
         auto* names=new QVBoxLayout;
         names->setSpacing(0);
-        const int width=(stripWidth()-8)*qMax(1,audioCount)-(photo->isHidden()?0:31);
+        const int width=(stripWidth()-8)*qMax(1,audioCount);
         names->setContentsMargins(0,0,0,0);
         auto* userLabel=label(name,width);
         const auto tint=QColor::fromHsv(int(::qHash(name)%360),65,250);
@@ -1237,7 +1230,7 @@ public:
 
     std::function<void(const QVariantMap&)> savePrefs;
     std::function<QString(const QString&)> country,flagCode;
-    std::function<QImage(const QString&)> picture;
+    std::function<void(QWidget*,const QString&)> attachPicture;
     void redraw() {
         clearTracks();
         int musicianCount=0;

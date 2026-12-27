@@ -1,3 +1,4 @@
+#include "RoomAvatarHover.h"
 #include "MainWindow.h"
 #include "Vst3RoomPage.h"
 #include <QTabBar>
@@ -1513,23 +1514,13 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
         };
         page->country=[location](const QString& n){return location(n,false);};
         page->flagCode=[location](const QString& n){return location(n,true);};
-        page->picture = [source,key](const QString& musician) -> QImage {
-            if (!source || !source->profilePicturesEnabled()) return {};
-            for (const auto& info : source->cachedPublicRooms()) {
-                if (info.getUniqueName() != key) continue;
-                QString path;
-                int matches = 0;
-                for (const auto& user : info.getUsers()) {
-                    if (user.getName() != musician) continue;
-                    ++matches;
-                    path = user.avatarPath;
-                }
-                if (matches == 1 && !path.isEmpty()) return source->avatar(path);
-            }
-            return {};
+        page->attachPicture = [source,key](QWidget* group, const QString& musician) {
+            if (!source) return;
+            auto* hover = new RoomAvatarHover(group, [source,key,musician] {
+                return source ? source->roomAvatar(key,musician) : login::ProfileAvatar{};
+            });
+            hover->bind(source);
         };
-        connect(directory, &LoginService::avatarReady, page, &vst3room::RoomPage::redraw);
-        connect(directory, &LoginService::profilePicturesChanged, page, &vst3room::RoomPage::redraw);
         connect(directory, &LoginService::roomsListAvailable, page, &vst3room::RoomPage::redraw);
     }
     // Keep one master, including its existing gain and metering connections.

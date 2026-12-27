@@ -195,6 +195,21 @@ public:
     bool profilePicturesEnabled() const { return picturesEnabled; }
     QImage avatar(const QString &path) const { return thumbnails.value(path).first; }
     ProfileAvatar mapAvatar(const QString &path) const { return thumbnails.value(path); }
+    ProfileAvatar roomAvatar(const QString& roomKey, const QString& name) const {
+        if (!picturesEnabled || name.isEmpty()) return {};
+        for (const auto& room : lastPublicRooms) {
+            if (room.getUniqueName().compare(roomKey, Qt::CaseInsensitive)) continue;
+            QString path;
+            int matches = 0;
+            for (const auto& user : room.getUsers()) {
+                if (user.getName() != name) continue;
+                if (++matches > 1) return {};
+                path = user.avatarPath;
+            }
+            if (!path.isEmpty()) return mapAvatar(path);
+        }
+        return {};
+    }
     bool takeFallbackNotice() {
         if (!noticePending) return false;
         noticePending = false;

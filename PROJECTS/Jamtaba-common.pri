@@ -118,6 +118,7 @@ HEADERS += gui/NinjamRoomWindow.h
 HEADERS += gui/BaseTrackView.h
 HEADERS += gui/NinjamTrackView.h
 HEADERS += gui/NinjamTrackGroupView.h
+HEADERS += gui/RoomAvatarHover.h
 HEADERS += gui/NinjamPanel.h
 HEADERS += gui/MetronomePanel.h
 HEADERS += gui/BusyDialog.h
