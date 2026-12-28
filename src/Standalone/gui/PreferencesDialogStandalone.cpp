@@ -2,6 +2,7 @@
 #include "gui/MainWindow.h"
 #include "DirectoryOptions.h"
 #include <QCheckBox>
+#include <QFrame>
 #include <QVBoxLayout>
 
 #include <QMessageBox>
@@ -40,13 +41,18 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
         auto *page = new QWidget;
         scroll->setWidget(page);
         auto *layout = new QVBoxLayout(page);
+        validateDirectory = standalone::addDirectoryOptions(window, this, scroll, layout);
+        layout->addStretch();
+        layout->addSpacing(8);
+        auto *videoDivider = new QFrame(page);
+        videoDivider->setFrameShape(QFrame::HLine);
+        videoDivider->setFrameShadow(QFrame::Sunken);
+        layout->addWidget(videoDivider);
         auto *video = new QCheckBox(tr("Enable video support"), page);
         video->setToolTip(tr("Disable camera sharing, video reception and video recording. Leave the room to change this setting."));
         video->setChecked(window->videoSupportEnabled());
         video->setEnabled(window->canChangeVideoSupport());
         layout->addWidget(video);
-        validateDirectory = standalone::addDirectoryOptions(window, this, scroll, layout);
-        layout->addStretch();
         tabOrder.insert(1, TabInterface);
         ui->prefsTab->insertTab(1, scroll, tr("Interface"));
         connect(this, &QDialog::accepted, window, [window, video] {
