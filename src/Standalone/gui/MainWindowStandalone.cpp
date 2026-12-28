@@ -42,7 +42,7 @@ MainWindowStandalone::MainWindowStandalone(MainControllerStandalone *mainControl
 void MainWindowStandalone::initialize()
 {
     MainWindow::initialize();
-    setWindowTitle(tr("JamTaba Revival 65 (%1 bits)").arg(QSysInfo::WordSize));
+    setWindowTitle(tr("Jamtaba Classic 65 (%1 bits)").arg(QSysInfo::WordSize));
     ui.masterControlsLayout->removeWidget(ui.masterFader);
     ui.bottomPanelLayout->setAlignment(ui.masterControlsPanel, Qt::AlignCenter);
     ui.masterControlsLayout->setSpacing(2);

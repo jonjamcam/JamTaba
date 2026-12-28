@@ -6,13 +6,13 @@
 	<array>
 		<dict>
 			<key>description</key>
-			<string>JamTaba Audio Unit</string>
+			<string>Jamtaba Classic Audio Unit</string>
 			<key>factoryFunction</key>
 			<string>JamTabaFactory</string>
 			<key>manufacturer</key>
 			<string>JTBA</string>
 			<key>name</key>
-			<string>JTBA: JamTaba</string>
+			<string>JTBA: Jamtaba Classic</string>
 			<key>sandboxSafe</key>
 			<false/>
 			<key>subtype</key>
@@ -34,7 +34,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>JamTaba</string>
+	<string>Jamtaba Classic</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>

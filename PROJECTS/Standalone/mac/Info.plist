@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIdentifier</key><string>com.jamtaba.revival.standalone</string>
-    <key>CFBundleName</key><string>JamTaba Revival</string>
+    <key>CFBundleName</key><string>Jamtaba Classic</string>
     <key>CFBundleExecutable</key><string>Jamtaba2</string>
     <key>CFBundleIconFile</key><string>Jamtaba.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

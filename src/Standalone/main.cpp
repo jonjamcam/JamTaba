@@ -26,6 +26,7 @@ int main(int argc, char *args[])
     QApplication application(argc, args);
 #endif
 
+    application.setApplicationDisplayName(QStringLiteral("Jamtaba Classic"));
     application.setStyle("fusion"); // same visual in all platforms
 
     persistence::Settings settings;

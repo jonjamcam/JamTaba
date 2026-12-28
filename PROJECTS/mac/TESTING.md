@@ -1,4 +1,4 @@
-# JamTaba Revival Mac private test
+# Jamtaba Classic Mac private test
 
 Please report your Mac model, chip, macOS version, DAW and version, and whether
 the DAW is native or running through Rosetta. Back up JamTaba preferences first.

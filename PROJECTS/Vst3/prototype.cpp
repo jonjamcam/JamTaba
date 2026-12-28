@@ -398,9 +398,9 @@ public:
 std::mutex Prototype::lifecycle;
 Prototype* Prototype::owner = nullptr;
 }
-BEGIN_FACTORY_DEF("JamTaba Revival", "https://github.com/jonjamcam/JamTaba/tree/revival-build-64", "")
+BEGIN_FACTORY_DEF("Jamtaba Classic", "https://github.com/jonjamcam/JamTaba/tree/revival-build-64", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-"JamTaba Revival V1.2 Build 64", Vst::kDistributable, "Fx", "1.2.64.0", kVstVersionString, Prototype::create)
+"Jamtaba Classic V1.2 Build 64", Vst::kDistributable, "Fx", "1.2.64.0", kVstVersionString, Prototype::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-"JamTaba Revival Controller", 0, "", "1.2.64.0", kVstVersionString, PrototypeController::create)
+"Jamtaba Classic Controller", 0, "", "1.2.64.0", kVstVersionString, PrototypeController::create)
 END_FACTORY

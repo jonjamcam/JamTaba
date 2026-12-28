@@ -133,7 +133,7 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
 
     ui.setupUi(this);
 
-    setWindowTitle(QString("JamTaba (%1 bits)").arg(QSysInfo::WordSize));
+    setWindowTitle(QString("Jamtaba Classic (%1 bits)").arg(QSysInfo::WordSize));
 
     initializeLoginService();
     initializeMainTabWidget();
@@ -757,6 +757,8 @@ void MainWindow::initializeThemeMenu()
     QString editor = QCoreApplication::applicationDirPath() + "/Jamtaba2-ThemeEditor";
 #ifdef Q_OS_WIN
     editor += ".exe";
+    if (!QFileInfo::exists(editor))
+        editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba Classic/Standalone/Jamtaba2-ThemeEditor.exe";
     if (!QFileInfo::exists(editor))
         editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba2 beta/Standalone/Jamtaba2-ThemeEditor.exe";
 #elif defined(Q_OS_MAC)
@@ -3979,7 +3981,7 @@ bool MainWindow::isTransmiting(int channelID) const
 
 void MainWindow::showJamtabaCurrentVersion()
 {
-    auto title = tr("About Jamtaba");
+    auto title = tr("About %1").arg(QStringLiteral("Jamtaba Classic"));
     const QString pluginVersion = property("vst3BuildLabel").toString();
     auto text = pluginVersion.isEmpty()
         ? tr("Jamtaba version is %1").arg(QApplication::applicationVersion())

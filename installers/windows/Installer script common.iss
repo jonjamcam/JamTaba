@@ -1,4 +1,4 @@
-#define MyAppName "JamTaba 2"
+#define MyAppName "Jamtaba Classic"
 #define MyAppVersion "1"
 #define MyAppPublisher "Jamtaba"
 #define MyAppURL "http://www.jamtaba.com"

@@ -1349,7 +1349,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     ::Ui::PreferencesDialog form;
                     form.setupUi(dialog);
                     dialog->setObjectName("vst3Preferences");
-                    dialog->setWindowTitle("JamTaba Preferences");
+                    dialog->setWindowTitle("Jamtaba Classic Preferences");
                     dialog->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
                     // The DAW owns device settings. Expose only restored plugin controls.
                     form.prefsTab->removeTab(form.prefsTab->indexOf(form.tabRecording));
@@ -1535,7 +1535,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     metroPage->setAttribute(Qt::WA_StyledBackground);
                     auto* metroForm=new QFormLayout(metroPage);
                     auto* sound=new QComboBox;
-                    sound->addItem("Revival",QString());
+                    sound->addItem("Classic",QString());
                     for(QString name:QStringList{"Default","Clave","Ninjam","TicToc","Snap"})sound->addItem(name,name);
                     auto* firstLevel=new QSpinBox;
                     firstLevel->setRange(0,200);firstLevel->setSuffix("%");
@@ -1604,7 +1604,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                           layout, quality, ok = form.okButton, cancel] {
                         prefsMenu->setTitle(original->title());
                         audio->setText(QCoreApplication::translate("MainFrameClass", "Audio ..."));
-                        dialog->setWindowTitle("JamTaba " + original->title());
+                        dialog->setWindowTitle("Jamtaba Classic " + original->title());
                         tabs->setTabText(0, QCoreApplication::translate("PreferencesDialog", "Audio"));
                         if (auto* label = qobject_cast<QLabel*>(layout->labelForField(quality)))
                             label->setText(QCoreApplication::translate("PreferencesDialog", "Encoder quality:"));
@@ -1801,7 +1801,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                 // MainWindow already owns the exclusive actions and applies them
                 // before this connection runs. Leave fullscreen disabled in the host.
                 // The host may cache the FX name across binary replacements.
-                preview->setProperty("vst3BuildLabel", QStringLiteral("JamTaba Revival V1.2 Build 64 (VST3)"));
+                preview->setProperty("vst3BuildLabel", QStringLiteral("Jamtaba Classic V1.2 Build 64 (VST3)"));
                 if (auto* help = bar->findChild<QMenu*>("menuHelp")) {
                     if (auto* version = preview->findChild<QAction*>("actionCurrentVersion")) {
                         help->setEnabled(true);

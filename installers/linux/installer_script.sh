@@ -6,7 +6,7 @@ destDir=$(eval echo ~${SUDO_USER})/Jamtaba2
 install -d -m 0777 $destDir
 
 
-echo "Installing Jamtaba 2 in " $destDir
+echo "Installing Jamtaba Classic in " $destDir
 
 #copy all files preserving attributes
 cp -rp . $destDir

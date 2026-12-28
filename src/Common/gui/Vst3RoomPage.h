@@ -2026,14 +2026,14 @@ public:
             auto* sounds=new QHBoxLayout;
             auto* kitBox=new QComboBox;
             kitBox->setObjectName("roomClickKit");
-            kitBox->addItem(tr("Revival"),QString());
+            kitBox->addItem(tr("Classic"),QString());
             for(QString k:QStringList{"Default","Clave","Ninjam","TicToc","Snap"}) kitBox->addItem(k,k);
             auto applyKit=[this,kitBox](int i){
                 QString k=kitBox->itemData(i).toString();
                 if(!receive->setKit(k)){
                     QSignalBlocker block(kitBox); kitBox->setCurrentIndex(0);
                     receive->setKit(QString()); k.clear();
-                    logLine(tr("Sound unavailable. Using Revival."));
+                    logLine(tr("Sound unavailable. Using Classic."));
                 }
                 remember("clickKit",k);
             };

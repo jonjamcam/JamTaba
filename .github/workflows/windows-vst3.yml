@@ -111,7 +111,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success() && inputs.distribute && !inputs.standalone
         with:
-          name: JamTabaRevival-64-win64-${{ github.sha }}
+          name: JamtabaClassic-64-win64-${{ github.sha }}
           path: |
             build-vst3-win64/VST3/Release/JamTabaRevival.vst3/**
             libs/notices/

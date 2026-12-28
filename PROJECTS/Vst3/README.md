@@ -1,4 +1,4 @@
-# JamTaba Revival 1.2 • Windows VST3 Build 64
+# Jamtaba Classic 1.2 • Windows VST3 Build 64
 
 **Windows x64 compiled and Steinberg validated. REAPER testing pending.** See the [Build 64 report and checklist](BUILD64.md). Based on [JamTaba](https://github.com/elieserdejesus/JamTaba) by Elieser de Jesus and contributors. See the [original README](../../README.md) for credits and licensing. [Build 63 source](https://github.com/jonjamcam/JamTaba/tree/revival-build-63) remains available separately.
 

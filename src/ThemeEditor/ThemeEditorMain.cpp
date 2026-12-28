@@ -733,7 +733,7 @@ class Editor : public QMainWindow {
 public:
     Editor()
     {
-        setWindowTitle("JamTaba Theme Editor[*]");
+        setWindowTitle("Jamtaba Classic Theme Editor[*]");
         resize(1050,680);
         auto* area = new QWidget;
         setCentralWidget(area);

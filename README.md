@@ -1,16 +1,14 @@
+# Jamtaba Classic
 
-**JamTaba 2** is a software to play online music jam sessions. At moment you can use JamTaba to play with musicians around the world using [ninjam ](http://www.cockos.com/ninjam/) servers.
+Formerly JamTaba Revival. Play online with musicians on NINJAM servers using the standalone app or a DAW plug-in.
+
+[User guide](https://github.com/jonjamcam/JamTaba/wiki)
 
 ![JamTaba](http://jamtaba-music-web-site.appspot.com/img/Jamtaba_2_1_0_jamming.png)
 
-JamTaba can be used as a **standalone** software, **VST** *(Windows)* or **AU** *(Mac OSX)* plugin. Using the standalone version you can use your camera, audio and MIDI devices and load VST/AU plugins inside JamTaba (JamTaba standalone is a VST/AU host). Using the VST/AU plugin you can use JamTaba in your preferred DAW and send your audio/video to JamTaba, and Jamtaba will stream these contents to *ninjam servers*. Off course JamTaba will receive and play the other musicians audio/video streams, so you can play with others and have some fun playing online!
-
-## User Manual
-More information and User's manual are here : https://github.com/elieserdejesus/JamTaba/wiki      
-
-
 ## Compatibility
-At moment JamTaba standalone works for Windows (*Windows XP is not supported since v. 2.1.0*), Mac OSX (10.7+) and Linux. The **VST plugin** is available for windows only (32 and 64 bits) and an **Audio Unit (AU) plugin** is available for Mac OSX users. 
+
+Standalone builds target Windows, macOS and Linux. The DAW plug-in formats are VST3 for Windows and macOS and Audio Unit for macOS. Check the package notes for your system.
 
 ## Tools and dependencies
 JamTaba is builded using **Qt framework**. We are using Qt for GUI, threads, sockets, json, http requests, file handling, etc. 

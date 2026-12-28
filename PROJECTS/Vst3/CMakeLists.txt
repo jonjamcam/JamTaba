@@ -26,7 +26,7 @@ if(APPLE)
     pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
         libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
     smtg_target_set_bundle(JamTabaRevival BUNDLE_IDENTIFIER com.jamtaba.revival.vst3
-        COMPANY_NAME "JamTaba Revival")
+        COMPANY_NAME "Jamtaba Classic")
     target_link_libraries(JamTabaRevival PRIVATE "${PLUGIN_CORE_LIB}" sdk
         Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
         Qt5::Multimedia Qt5::MultimediaWidgets PkgConfig::JT_CODECS

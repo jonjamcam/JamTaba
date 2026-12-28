@@ -1,4 +1,4 @@
-# JamTaba Revival 65 | Windows x64 standalone test
+# Jamtaba Classic 65 | Windows x64 standalone test
 
 Extract the package to a new folder. Keep VstScanner.exe beside Jamtaba2.exe.
 Back up your standalone settings before testing. Build 65 uses the original

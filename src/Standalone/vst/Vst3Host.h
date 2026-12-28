@@ -41,7 +41,7 @@ template<class T> Ref<T> query(FUnknown* object, const TUID iid) {
 struct Host : IHostApplication {
     JT_HOST_INTERFACE(IHostApplication)
     tresult PLUGIN_API getName(String128 out) override {
-        const char name[]="JamTaba Revival";
+        const char name[]="Jamtaba Classic";
         std::copy(name,name+sizeof(name),out);
         return kResultOk;
     }

@@ -1,11 +1,11 @@
-# JamTaba Theme Editor
+# Jamtaba Classic Theme Editor
 
 Linux places `Jamtaba2-ThemeEditor` beside the standalone executable. macOS bundles it in `Jamtaba2.app/Contents/MacOS`. Install the Mac app in `/Applications` for discovery from a DAW.
 
 The Windows standalone package includes Jamtaba2-ThemeEditor.exe. Open
 **Theme → Theme editor…** from standalone or VST3. VST3 looks for the editor
 in the default Windows standalone installation if it is not beside the host.
-Running the editor directly opens the shared Revival library when available.
+Running the editor directly opens the shared theme library when available.
 Start either client once to create it. **Theme → Open themes folder** shows
 the location. On Windows it is `%LOCALAPPDATA%\JamTaba Revival\Themes`.
 
