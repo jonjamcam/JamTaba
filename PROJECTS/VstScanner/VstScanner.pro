@@ -94,3 +94,12 @@ macx{
     ICON = ../Jamtaba.icns
     CONFIG += console  #in windows we need the /SUBSYSTEM:CONSOLE,5.01 to work in Win XP
 }
+
+# Opt in with the root containing Steinberg's pluginterfaces directory.
+win32:contains(QT_ARCH, x86_64):!isEmpty(VST3_HOST_SDK) {
+    !exists($$VST3_HOST_SDK/pluginterfaces/vst/ivstaudioprocessor.h):error(Missing VST3 host interfaces)
+    INCLUDEPATH += $$VST3_HOST_SDK
+    DEFINES += JT_VST3_SCAN
+    HEADERS += VstScanner/Vst3Scan.h
+    SOURCES += VstScanner/Vst3Scan.cpp
+}
