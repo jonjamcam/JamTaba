@@ -1,3 +1,4 @@
+#include <QFrame>
 #include "gui/OutputSelector.h"
 #include "gui/ListenColors.h"
 #include "gui/ListenUrlCheck.h"
@@ -1391,9 +1392,6 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     countryList->setObjectName("vst3MapCountryList");
                     countryList->setToolTip("Individual country markers always show their tooltips.");
                     displayLayout->addWidget(countryList);
-                    auto* videoSupport = new QCheckBox("Enable video support", displayPage);
-                    videoSupport->setToolTip("Disable camera sharing and video reception. Leave the room to change this setting.");
-                    displayLayout->addWidget(videoSupport);
                     auto* pictures = new QCheckBox("Show musician profile pictures", displayPage);
                     pictures->setToolTip("Download public profile pictures from Ninbot for maps and room tracks.");
                     displayLayout->addWidget(pictures);
@@ -1432,6 +1430,14 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     QObject::connect(cockosOnly, &QCheckBox::toggled, displayPage, refreshPictureStatus);
                     QObject::connect(pictures, &QCheckBox::toggled, displayPage, refreshPictureStatus);
                     displayLayout->addStretch();
+                    displayLayout->addSpacing(8);
+                    auto* videoDivider = new QFrame(displayPage);
+                    videoDivider->setFrameShape(QFrame::HLine);
+                    videoDivider->setFrameShadow(QFrame::Sunken);
+                    displayLayout->addWidget(videoDivider);
+                    auto* videoSupport = new QCheckBox("Enable video support", displayPage);
+                    videoSupport->setToolTip("Disable camera sharing and video reception. Leave the room to change this setting.");
+                    displayLayout->addWidget(videoSupport);
                     form.prefsTab->addTab(displayPage, "Interface");
                     auto* listenPage = new QWidget;
                     listenPage->setObjectName("tabListen");
