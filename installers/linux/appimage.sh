@@ -4,9 +4,8 @@ qmake -v
 export JAMTABA_LINUX_DEPS=/usr/local
 mkdir -p out/{Standalone,VstScanner}
 (cd out/VstScanner && qmake ../../PROJECTS/VstScanner/VstScanner.pro CONFIG+=release && make -s -j3)
-printf '#include <QPainterPath>\n#include "%s/src/Common/PreCompiledHeaders.h"\n' "$PWD" > out/Standalone/portable.h
 (cd out/Standalone && qmake ../../PROJECTS/Standalone/Standalone.pro CONFIG+=release \
-    CONFIG+=precompile_header "PRECOMPILED_HEADER=$PWD/portable.h" \
+    CONFIG+=precompile_header "PRECOMPILED_HEADER=$PWD/../../src/Common/PreCompiledHeaders.h" \
     && make -s -j3)
 ldd out/Standalone/Jamtaba2
 if ldd out/Standalone/Jamtaba2 | grep -E 'lib(Qt5|avcodec|avformat|avutil|swscale|swresample)|not found'; then exit 1; fi
