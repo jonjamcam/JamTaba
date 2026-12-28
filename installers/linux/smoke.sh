@@ -2,11 +2,11 @@
 set -euo pipefail
 cat /etc/os-release
 if command -v pacman; then
-    pacman -Syu --noconfirm xorg-server-xvfb xorg-xwininfo libglvnd alsa-lib ttf-dejavu
+    pacman -Syu --noconfirm xorg-server-xvfb xorg-xwininfo fontconfig libglvnd alsa-lib ttf-dejavu
 else
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y --no-install-recommends xvfb x11-utils libgl1 libasound2-dev fonts-dejavu-core
+    apt-get install -y --no-install-recommends xvfb x11-utils libgl1 libegl1 libfontconfig1 libasound2-dev fonts-dejavu-core
 fi
 cp /build/*.AppImage .
 sha256sum -c /build/SHA256SUMS
