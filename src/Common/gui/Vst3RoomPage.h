@@ -762,8 +762,31 @@ class RoomPage final : public QWidget {
         status->setToolTip(Qt::convertFromPlainText(detail));
     }
     QScrollArea* roster;
-    QGridLayout* tracks;
+    QGridLayout* tracks=nullptr;
+    // Zero lays vertical strips side by side. One stacks horizontal rows.
     int columns=0;
+    bool autoGrid=false;
+    int gridColumns() const {
+        // Same 350 px target as NinjamTrackGroupView.
+        return qBound(2,width()/350,3);
+    }
+    void placeGroup(QWidget* frame) {
+        const int pos=tracks->count();
+        tracks->addWidget(frame,columns?pos/columns:0,columns?pos%columns:pos,
+                          columns?Qt::AlignTop:Qt::AlignLeft);
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if(!tracks || !autoGrid || columns==gridColumns())return;
+        columns=gridColumns();
+        // Move existing panels so resizing doesn't restart video or reset meters.
+        QList<QWidget*> frames;
+        while(auto* item=tracks->takeAt(0)){
+            frames.append(item->widget());
+            delete item;
+        }
+        for(auto* frame:frames)placeGroup(frame);
+    }
     bool narrow=false;
     void clearTracks() {
         while (auto* item=tracks->takeAt(0)) {
@@ -814,16 +837,18 @@ class RoomPage final : public QWidget {
     QHBoxLayout* group(const QString& name,const QString& identityKey,int audioCount,bool hasVideo) {
         auto* frame=new QFrame;
         frame->setObjectName("roomGroup");
-        frame->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Expanding);
-        auto* outer=new QVBoxLayout(frame);
+        frame->setSizePolicy(columns?QSizePolicy::Expanding:QSizePolicy::Fixed,
+                             columns?QSizePolicy::Maximum:QSizePolicy::Expanding);
+        auto* outer=new QGridLayout(frame);
         outer->setContentsMargins(2,2,2,2);outer->setSpacing(2);
         auto* identity=new QHBoxLayout;
         identity->setSpacing(3);
         auto* names=new QVBoxLayout;
         names->setSpacing(0);
-        const int width=(stripWidth()-8)*qMax(1,audioCount);
+        const int width=(stripWidth()-8)*(columns?1:qMax(1,audioCount));
         names->setContentsMargins(0,0,0,0);
         auto* userLabel=label(name,width);
+        if(columns)userLabel->setMinimumWidth(width);
         const auto tint=QColor::fromHsv(int(::qHash(name)%360),65,250);
         userLabel->setObjectName("musicianHeader");
         userLabel->setFixedHeight(userLabel->fontMetrics().height()+6);
@@ -905,29 +930,43 @@ class RoomPage final : public QWidget {
         if (attachPicture) attachPicture(frame,userLabel,name);
         names->addLayout(place);
         identity->addLayout(names,1);
-        outer->addLayout(identity);
         auto* strips=new QHBoxLayout;
         strips->setSpacing(1);
-        outer->addLayout(strips,1);
-        // The camera belongs below the musician's controls, inside the same frame.
+        if(columns==1){
+            strips->setDirection(QBoxLayout::TopToBottom);
+            outer->addLayout(identity,0,0,Qt::AlignVCenter);
+            outer->addLayout(strips,0,1);
+            outer->setColumnStretch(1,1);
+        }else if(columns>=2){
+            frame->setMinimumHeight(210);
+            outer->addLayout(identity,0,hasVideo?1:0,Qt::AlignTop);
+            outer->addLayout(strips,hasVideo?1:0,1);
+            outer->setColumnStretch(0,1);
+        }else{
+            outer->addLayout(identity,0,0);
+            outer->addLayout(strips,1,0);
+            outer->setRowStretch(1,1);
+        }
         if(hasVideo){
             auto* display=new RemoteVideoView;
             const int edge=stripWidth();
             display->setFixedSize(edge,qRound(edge*0.75));
             display->setToolTip(tr("Video • Channel 2"));
-            outer->addWidget(display,0,Qt::AlignHCenter);
+            if(columns>=2)outer->addWidget(display,0,0,2,1,Qt::AlignCenter);
+            else if(columns==1)outer->addWidget(display,0,2,Qt::AlignCenter);
+            else outer->addWidget(display,2,0,Qt::AlignHCenter);
             video->attach(identityKey,display);
         }
-        const int pos=tracks->count();
-        tracks->addWidget(frame,columns?pos/columns:0,columns?pos%columns:pos,Qt::AlignLeft);
+        placeGroup(frame);
         return strips;
     }
     void addTrack(QHBoxLayout* strips,const QString& key,const QString& channel,const QString& owner,int number) {
         auto* panel=new QFrame;
-        panel->setProperty("horizontal",false);
+        const bool horizontal=columns==1;
+        panel->setProperty("horizontal",horizontal);
         panel->setObjectName("roomStrip");
-        panel->setFixedWidth(stripWidth());
-        auto* column=new QVBoxLayout(panel);
+        if(!horizontal)panel->setFixedWidth(stripWidth());
+        auto* column=new QGridLayout(panel);
         column->setContentsMargins(3,2,3,2);
         column->setSpacing(1);
         auto* title=new QVBoxLayout;
@@ -956,7 +995,7 @@ class RoomPage final : public QWidget {
             icon->setPixmap(glyph.scaled(edge,edge,Qt::KeepAspectRatio,Qt::SmoothTransformation));
             title->addWidget(icon,0,Qt::AlignHCenter);
         }
-        column->addLayout(title);
+        column->addLayout(title,0,0,horizontal?2:1,1,Qt::AlignCenter);
         strips->addWidget(panel);
         const bool newlyArrived=receive && receive->lookup(key)<0;
         const int id=receive?receive->player(key):-1;
@@ -999,22 +1038,22 @@ class RoomPage final : public QWidget {
         panRow->addWidget(new QLabel("L"));
         panRow->addWidget(pan,1);
         panRow->addWidget(new QLabel("R"));
-        column->addLayout(panRow);
+        if(horizontal)pan->setMinimumWidth(54);
+        column->addLayout(panRow,horizontal?0:1,horizontal?1:0);
 
-        auto* row=new QHBoxLayout;
-        row->setSpacing(2);
         auto* gain=new AudioSlider(panel);
         gain->setObjectName("levelSlider");
-        gain->setOrientation(Qt::Vertical);
+        gain->setOrientation(horizontal?Qt::Horizontal:Qt::Vertical);
         gain->setStereo(true);
         gain->setPaintingDbMarkers(true);
-        gain->setMinimumWidth(narrow?35:60);
-        gain->setMinimumHeight(140);gain->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
+        gain->setMinimumWidth(horizontal?140:(narrow?35:60));
+        gain->setMinimumHeight(horizontal?22:columns?80:140);
+        gain->setSizePolicy(QSizePolicy::Expanding,horizontal?QSizePolicy::Maximum:QSizePolicy::Expanding);
         gain->setToolTip(tr("Channel volume"));
         { QSignalBlocker quiet(gain); gain->setValue(t->gain.load()); }
         resettable(pan,0);
         resettable(gain,100);
-        auto* buttons=new QVBoxLayout;
+        auto* buttons=new QBoxLayout(horizontal?QBoxLayout::RightToLeft:QBoxLayout::TopToBottom);
         buttons->setSpacing(1);
         for(auto* fader:QList<QSlider*>{pan,gain}){
             fader->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -1032,6 +1071,7 @@ class RoomPage final : public QWidget {
         mute->setToolTip(tr("Mute")); solo->setToolTip(tr("Solo"));
         mute->setChecked(t->mute.load());solo->setChecked(t->solo.load());
         auto* trimBox=new BoostSpinBox(panel);
+        if(horizontal)trimBox->setOrientation(Qt::Horizontal);
         trimBox->setBoostDb(t->trimDb.load());
         buttons->addSpacing(4);
         buttons->addWidget(trimBox,0,Qt::AlignHCenter);
@@ -1086,14 +1126,25 @@ class RoomPage final : public QWidget {
             client->setChannelReceiveStatus(owner,quint8(number),on);
         });
 
-        row->addLayout(gain->createFaderLayout(tr("Channel"), buttons), 1);
-        buttons->insertStretch(0, 1);
-        row->addLayout(buttons);
-        column->addLayout(row,1);
+        auto* level=gain->createFaderLayout(tr("Channel"), buttons);
+        if(horizontal){
+            column->addLayout(level,0,2);
+            column->addLayout(buttons,1,2,Qt::AlignRight);
+            column->setColumnStretch(1,1);
+            column->setColumnStretch(2,3);
+        }else{
+            auto* row=new QHBoxLayout;
+            row->setSpacing(2);
+            row->addLayout(level,1);
+            buttons->insertStretch(0,1);
+            row->addLayout(buttons);
+            column->addLayout(row,2,0);
+            column->setRowStretch(2,1);
+        }
         auto* channelTitle=new QLabel;
         channelTitle->setFixedHeight(3);
         channelTitle->setToolTip(Qt::convertFromPlainText(channel));
-        column->addWidget(channelTitle);
+        column->addWidget(channelTitle,horizontal?1:3,horizontal?1:0);
         connect(pan,&QSlider::valueChanged,panel,[t,saveMix](int v){t->pan=v;saveMix();});
         connect(gain,&QSlider::valueChanged,panel,[t,saveMix](int v){t->gain=v;saveMix();});
         connect(mute,&QPushButton::toggled,panel,[t,saveMix](bool v){t->mute=v;saveMix();});
@@ -1234,6 +1285,7 @@ public:
     void redraw() {
         displayedLocations=locations();
         clearTracks();
+        tracks->setAlignment(columns?Qt::AlignTop:Qt::AlignLeft);
         int musicianCount=0;
         for (auto it = musicians.cbegin(); it != musicians.cend(); ++it) {
             const User user(it.key());
@@ -1498,30 +1550,35 @@ public:
         };
         auto* layouts=new QButtonGroup(this);
         auto* arrangement=buttonGroup();
-        auto* horizontal=addChoice(arrangement,layouts,0,"buttonHorizontalLayout","horizontal_layout.png",tr("Set tracks layout to horizontal"));
         auto* vertical=addChoice(arrangement,layouts,1,"buttonVerticalLayout","vertical_layout.png",tr("Set tracks layout to vertical"));
+        auto* horizontal=addChoice(arrangement,layouts,0,"buttonHorizontalLayout","horizontal_layout.png",tr("Set tracks layout to horizontal"));
         auto* grid=addChoice(arrangement,layouts,2,"buttonGridLayout","grid_layout.png",tr("Set tracks layout to grid"));
-        // Keep the existing grid setting (0 = one row, 1..3 = two to four columns).
         const int savedGrid=qBound(0,prefs.value("grid",0).toInt(),3);
-        columns=prefs.value("verticalLayout",false).toBool()?1:(savedGrid?savedGrid+1:0);
-        (columns==0?horizontal:columns==1?vertical:grid)->setChecked(true);
+        // Older builds stored the stacked row mode as "verticalLayout".
+        if(prefs.value("verticalLayout").toBool()){
+            columns=1;
+        }else if(savedGrid){
+            autoGrid=prefs.value("autoGrid",false).toBool();
+            columns=autoGrid?gridColumns():savedGrid+1;
+        }
+        (columns==0?vertical:columns==1?horizontal:grid)->setChecked(true);
         auto arrange=[this,grid](int n){
-            if(n>=2)grid->setChecked(true);
-            columns=n;
-            remember("verticalLayout",n==1);
-            if(n!=1)remember("grid",n==0?0:n-1);
+            autoGrid=n<0;
+            columns=autoGrid?gridColumns():n;
+            if(columns>=2)grid->setChecked(true);
+            prefs.insert("verticalLayout",columns==1);
+            prefs.insert("autoGrid",autoGrid);
+            remember("grid",qMax(0,columns-1));
             redraw();
         };
-        connect(horizontal,&QToolButton::clicked,this,[arrange]{arrange(0);});
-        connect(vertical,&QToolButton::clicked,this,[arrange]{arrange(1);});
+        connect(vertical,&QToolButton::clicked,this,[arrange]{arrange(0);});
+        connect(horizontal,&QToolButton::clicked,this,[arrange]{arrange(1);});
+        connect(grid,&QToolButton::clicked,this,[arrange]{arrange(-1);});
         auto* choices=new QMenu(grid);
         for(int n=2;n<=4;++n)
             connect(choices->addAction(tr("%1 columns").arg(n)),&QAction::triggered,this,[arrange,n]{arrange(n);});
         grid->setMenu(choices);
         grid->setPopupMode(QToolButton::MenuButtonPopup);
-        connect(grid,&QToolButton::clicked,this,[this,arrange]{
-            arrange(qBound(1,prefs.value("grid",1).toInt(),3)+1);
-        });
 
         auto* stripWidthButtons=new QButtonGroup(this);
         auto* stripSizeRow=buttonGroup();
