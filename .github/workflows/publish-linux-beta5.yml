@@ -1,0 +1,37 @@
+name: Publish tested Linux Beta5
+on:
+  push:
+    branches: [codex/publish-linux-beta5]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 868c59f1967b36a2f6b3300a0c40c24c8f00d296
+    steps:
+      - run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/actions/runs/52195746412 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          gh api repos/$GH_REPO/actions/artifacts/18011250042/zip > candidate.zip
+          unzip candidate.zip JamTaba2-Beta5-x86_64.AppImage SHA256SUMS
+          sha256sum -c SHA256SUMS
+          sha256sum JamTaba2-Beta5-x86_64.AppImage
+          gh release create Beta5 --target "$SOURCE" --prerelease --title "JamTaba Beta5 • Linux x86_64 AppImage" JamTaba2-Beta5-x86_64.AppImage SHA256SUMS --notes-file /dev/stdin <<'NOTES'
+          Linux community test build. The portable AppImage includes the standalone app and VST scanner. It avoids the system FFmpeg 4 dependency that blocked Beta4 on Linux Mint. Windows and macOS remain on [Beta3](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3).
+
+          Download **JamTaba2-Beta5-x86_64.AppImage** and **SHA256SUMS** into the same folder. From that folder run
+
+          ```bash
+          sha256sum -c SHA256SUMS &&
+          chmod +x JamTaba2-Beta5-x86_64.AppImage &&
+          ./JamTaba2-Beta5-x86_64.AppImage
+          ```
+
+          If FUSE is unavailable, run `./JamTaba2-Beta5-x86_64.AppImage --appimage-extract-and-run`. No sudo or package conversion needed.
+
+          [Automated startup checks](https://github.com/jonjamcam/JamTaba/actions/runs/52195746412) passed with virtual audio on Mint 22, Ubuntu 22.04 and 24.04, and Arch. Please report your distribution, audio interface and results with audio, MIDI, video and live jams. Check Transmit and camera settings before joining a room.
+          NOTES
