@@ -149,7 +149,9 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
     QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
     mainController->getNinjamService()->setVideoSupportEnabled(videoSettings.value(client, true).toBool());
-    if (videoSupportEnabled())
+    if (!videoSupportEnabled())
+        updateLocalTrackLayout();
+    else
         initializeCameraWidget();
     setupWidgets();
     setupSignals();
@@ -369,6 +371,21 @@ bool MainWindow::canChangeVideoSupport() const
         && !ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage");
 }
 
+void MainWindow::placeBottomPanel(QWidget* panel)
+{
+    // Without video, the mixer footer extends under the local tracks too.
+    const int firstColumn = videoSupportEnabled() ? 1 : 0;
+    ui.gridLayout->addWidget(panel, 1, firstColumn, 1, 3 - firstColumn);
+}
+
+void MainWindow::updateLocalTrackLayout()
+{
+    ui.gridLayout->removeWidget(ui.leftPanel);
+    ui.gridLayout->removeWidget(ui.bottomPanel);
+    ui.gridLayout->addWidget(ui.leftPanel, 0, 0, videoSupportEnabled() ? 2 : 1, 1);
+    placeBottomPanel(ui.bottomPanel);
+}
+
 void MainWindow::setVideoSupportEnabled(bool enabled)
 {
     if (!canChangeVideoSupport() || enabled == videoSupportEnabled())
@@ -378,6 +395,7 @@ void MainWindow::setVideoSupportEnabled(bool enabled)
     QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
     videoSettings.setValue(client, enabled);
     mainController->getNinjamService()->setVideoSupportEnabled(enabled);
+    updateLocalTrackLayout();
     if (!enabled && cameraView)
         releaseCameraPreview();
     if (enabled && !cameraView)
@@ -1573,7 +1591,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     }
     // Keep one master, including its existing gain and metering connections.
     auto* footer=page->roomBottom;
-    ui.gridLayout->addWidget(footer,1,1,1,2);
+    placeBottomPanel(footer);
     connect(page,&QObject::destroyed,footer,&QObject::deleteLater);
     connect(buttonCollapseBottomArea,&QPushButton::clicked,page,[page,tabs](bool expanded){
         if(tabs->currentWidget()==page)page->foldButton->setChecked(!expanded);

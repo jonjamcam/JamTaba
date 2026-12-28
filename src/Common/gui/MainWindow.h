@@ -445,6 +445,8 @@ private:
     void initializeGuiRefreshTimer();
 
     void initializeCameraWidget();
+    void updateLocalTrackLayout();
+    void placeBottomPanel(QWidget* panel);
     void releaseCameraPreview();
 
     QCamera::FrameRateRange getBestSupportedFrameRate() const;
