@@ -132,6 +132,29 @@ QLineEdit#groupNameField:focus
     color: black;
 }
 
+QLineEdit#groupNameField-topLevel,
+#userNameLineEdit-topLevel
+{
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop: 0.0 white,
+        stop: 0.5 rgb(235, 235, 235),
+        stop: 1.0 white);
+}
+
+#userNameLineEdit-topLevel
+{
+    border: none;
+}
+
+QLineEdit#chatText-topLevel
+{
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop: 0.0 rgb(235, 235, 235),
+        stop: 0.3 white,
+        stop: 0.7 white,
+        stop: 1.0 rgb(235, 235, 235));
+    border-color: rgba(0, 0, 0, 160);
+}
 
 
 /*  SLIDERs ++++++++++++++++++++++++++++++++ */
@@ -144,48 +167,43 @@ QSlider::groove:vertical
 QSlider::groove:horizontal
 {
     background-color: rgba(0, 0, 0, 50);
-    height: 2px;
     border: none;
 }
+
 QSlider::groove:vertical
 {
     background-color: rgba(0, 0, 0, 50);
-    width: 2px;
 }
-
 
 QSlider::handle
 {
-    background: rgb(245, 245, 245);
+    background: rgba(245, 245, 245, 150);
     border: 1px outset rgb(120, 120, 120);
     border-radius: 2px;
 }
 
 QSlider::handle:hover
 {
-    background: rgb(250, 250, 250);
+    background: rgb(245, 245, 245);
     border: 1px outset rgb(90, 90, 90);
 }
 
 QSlider::handle:horizontal
 {
-    margin-top: -8px;
-    margin-bottom: -7px;
     padding: 0px;
     width: 8px;
-    height: 15px;
 }
 
 QSlider::handle:vertical
 {
-    margin-left: -9px;
-    margin-right: -9px;
     padding: 0px;
     height: 9px;
-    width: 24px;
 }
 
-
+AudioSlider
+{
+    qproperty-dBMarksColor: rgb(70, 70, 70);
+}
 
 
 /* TabBar ----------------------*/
@@ -228,4 +246,33 @@ QMenu
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
     stop:0 rgb(250, 250, 250),
     stop:1 rgb(230, 230, 230));
+}
+
+
+AudioSlider
+{
+    /* changing Audio Peak meter custom CSS properties */
+    qproperty-rmsColor: rgb(110, 110, 110);
+    qproperty-peakStartColor: rgb(0, 180, 0);
+    qproperty-peakEndColor: rgb(255, 50, 50);
+    qproperty-maxPeakColor: rgb(110, 110, 110);
+}
+
+AudioSlider#masterFader
+{
+    qproperty-maxPeakColor: rgb(120, 120, 120);
+    qproperty-rmsColor: rgb(120, 120, 120);
+}
+
+QComboBox
+{
+    background-color: white;
+    selection-color: black;
+    selection-background-color: #3399FF;
+}
+
+QComboBox QAbstractItemView
+{
+    border: 1px solid transparent;
+    background-color: white;
 }

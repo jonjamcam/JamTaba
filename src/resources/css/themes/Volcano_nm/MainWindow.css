@@ -1,10 +1,18 @@
 #userNamePanel
 {
-    background-color: rgba(255, 255, 255, 80);
     border-color: rgba(0, 0, 0, 160);
     padding: 1px;
     border-radius: 2px;
 }
+
+
+/* these two elements need use the same NON-transparent color to work ok in AU and VSt plugin (using top level text editor) */
+#userNameLineEdit,
+#userNamePanel
+{
+    background-color: rgb(210, 142, 100);
+}
+
 
 #labelYourControls
 {
@@ -12,22 +20,13 @@
 }
 
 #masterTitleLabel,
-#labelMetronomeIControls
+#labelMetronome
 {
     color: rgb(40, 40, 40);
 }
 
-#masterMeterL,
-#masterMeterR
-{
-    max-height: 4px;
-    height: 4px;
-    margin: 0px;
-}
-
 #userNameLineEdit
 {
-    background-color: transparent;
     border: none;
 }
 
@@ -48,7 +47,9 @@ QMainWindow
 
 #bottomPanel
 {
-    background: rgba(255, 255, 255, 30);
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop: 0.5 rgba(255, 255, 255, 90),
+        stop: 1.0 rgba(255, 255, 255, 30));
     border: none;
     border-radius: 3px;
 }
@@ -71,14 +72,14 @@ QMainWindow
 }
 
 #contentTabWidget:pane,
-#chatTabWidget:pane
+#chatTabWidget
 {
     border: none;
     padding: 0px;
 }
 
 
-#chatTabWidget:pane,
+#chatTabWidget QStackedWidget,
 #chatTabWidget QTabBar::tab
 {
     background-color: #BD5A1D;

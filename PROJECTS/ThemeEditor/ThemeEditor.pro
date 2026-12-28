@@ -1,14 +1,7 @@
-VERSION = 1.0.0
-
-# Define the preprocessor macro to get the application version in theme editor application.
-DEFINES += APP_VERSION=\\\"$$VERSION\\\"
-
-QT       +=  gui widgets
-
-CONFIG += c++11
-
-TARGET = Jamtaba2-ThemeEditor
+QT += widgets
+CONFIG += c++14
+CONFIG -= app_bundle
 TEMPLATE = app
-
-SOURCES += ../src/ThemeEditorMain.cpp
-
+TARGET = Jamtaba2-ThemeEditor
+include(ThemeEditor.pri)
+SOURCES += $$PWD/../../src/ThemeEditor/ThemeEditorMain.cpp

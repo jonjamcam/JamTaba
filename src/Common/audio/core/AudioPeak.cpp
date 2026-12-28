@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <QtGlobal>
 
-using namespace Audio;
+using audio::AudioPeak;
 
 AudioPeak::AudioPeak(float leftPeak, float rightPeak, float rmsLeft, float rmsRight)
 {
@@ -16,6 +16,16 @@ AudioPeak::AudioPeak(float leftPeak, float rightPeak, float rmsLeft, float rmsRi
 AudioPeak::AudioPeak()
 {
     zero();
+}
+
+AudioPeak AudioPeak::operator -(const AudioPeak &otherPeak)
+{
+    float leftPeak = peaks[0] - otherPeak.peaks[0];
+    float rightPeak = peaks[1] - otherPeak.peaks[1];
+    float leftRms = rms[0] = otherPeak.rms[0];
+    float rightRms = rms[1] = otherPeak.rms[1];
+
+    return AudioPeak(leftPeak, rightPeak, leftRms, rightRms);
 }
 
 void AudioPeak::update(const AudioPeak &other)

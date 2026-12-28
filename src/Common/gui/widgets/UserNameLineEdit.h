@@ -13,7 +13,9 @@ class UserNameLineEdit : public QLineEdit
     Q_OBJECT
 
 public:
-    UserNameLineEdit(QWidget *parent=0);
+    explicit UserNameLineEdit(QWidget *parent=0);
+
+    void forceCenterAlignment(bool forceCenter);
 
 protected:
     void resizeEvent(QResizeEvent *e) override;
@@ -29,6 +31,7 @@ private:
     void updateTextAlignment();
     void sanitizeBlankSpaces();
 
+    bool forcingCenterAlignment;
 };
 
 #endif

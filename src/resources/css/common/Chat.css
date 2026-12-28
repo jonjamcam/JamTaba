@@ -5,11 +5,21 @@
 
 /* Buttons used to auto translate and clear all chat messages
 --------------------------------------------------------------*/
-#buttonAutoTranslate,
-#buttonClear
+ChatPanel QPushButton:disabled
 {
-    max-height: 22px;
-    max-width: 14px;
+    border: none;
+    background: none;
+}
+
+#buttonAutoTranslate,
+#buttonClear,
+#buttonOnOff
+{
+    min-height: 20px;
+    max-height: 20px;
+    max-width: 20px;
+    padding: 0px;
+    margin: 0px;
 }
 
 #buttonClear
@@ -24,26 +34,30 @@
     background-image: url(:/images/translate.png);
     background-repeat: no-repeat;
     background-position: center;
+    padding-left: 2px;
+    padding-right: 2px;
 }
 
-
-/* Stylesheet used in chat messages widget (ChatMessagePanel).
------------------------------------------- */
-ChatMessagePanel
+#topicLabel
 {
+    background-color: rgba(255, 255, 255, 20);
     padding: 3px;
 }
 
-ChatMessagePanel #labelTimeStamp /* chat message timestamp */
+ChatPanel #toolButtonPlus,
+ChatPanel #toolButtonMinus
 {
-    font-size: 9px;
-    font-style: italic;
+    border: none;
 }
+
+/* Stylesheet used in chat messages widget (ChatMessagePanel).
+------------------------------------------ */
 
 ChatMessagePanel #labelUserName /* chat message author */
 {
     font-size: 10px;
     font-weight: bold;
+    margin: 0px;
 }
 
 ChatMessagePanel #translateButton,
@@ -61,3 +75,29 @@ ChatMessagePanel #blockButton      /* the small B (block user in chat) button */
     font-size: 8px;
     border: 1px solid rgba(0, 0, 0, 70);
 }
+
+ChatMessagePanel #labelMessage
+{
+    selection-background-color: rgb(51, 153, 255);
+    selection-color: white;
+    padding: 0px;
+    margin: 0px;
+    margin-top: -3px;
+}
+
+/* emoji buttons */
+EmojiWidget QToolButton
+{
+    background-color: rgba(255, 255, 255, 45);
+    border: none;
+    margin: 1px;
+}
+
+/* category buttons */
+EmojiWidget > QToolButton
+{
+    background-color: rgba(255, 255, 255, 30);
+    border: none;
+}
+
+

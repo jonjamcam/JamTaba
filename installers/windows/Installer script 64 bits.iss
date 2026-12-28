@@ -1,4 +1,4 @@
-#define InstallerFileName = "Jamtaba 2 (64 bits) installer"
+#define InstallerFileName = "Jamtaba Classic (64 bits) installer"
 #define BuildDir ".\..\..\..\build-64bit\release"
 
 #define Redistributable "vcredist_x64.exe"

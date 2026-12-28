@@ -4,13 +4,14 @@
 #include <QString>
 #include "aeffectx.h"
 
-namespace Vst {
-class Host;
+namespace vst {
+
+class VstHost;
 
 class VstLoader
 {
 public:
-    static AEffect *load(const QString &path, Vst::Host *host);
+    static AEffect *load(const QString &path, vst::VstHost *host);
     static void unload(AEffect *effect);
 };
 }

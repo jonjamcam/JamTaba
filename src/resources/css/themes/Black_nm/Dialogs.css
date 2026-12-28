@@ -9,7 +9,11 @@ QMessageBox,
 QInputDialog,
 MidiToolsDialog,
 UserNameDialog,
-PrivateServerDialog
+PrivateServerDialog,
+LooperWindow,
+PrivateServerWindow,
+QWidget#instrumentsMenu,
+ChordProgressionCreationDialog
 {
     border-color: rgb(20, 20, 20);
     color: rgb(40, 40, 40);
@@ -18,7 +22,12 @@ PrivateServerDialog
     stop:1 rgb(40, 40, 40));
 }
 
-PrivateServerDialog #label, #label_2, #label_3
+PrivateServerDialog #label,
+PrivateServerDialog #label_2,
+PrivateServerDialog #label_3,
+PrivateServerWindow QGroupBox,
+PrivateServerWindow QLabel,
+PrivateServerWindow QTextBrowser
 {
     color: rgb(160, 160, 160);
 }
@@ -28,7 +37,14 @@ UserNameDialog #label
     color: rgb(160, 160, 160);
 }
 
-PreferencesDialog #tabAudio, #tabMidi, #tabVST, #tabRecording, #tabMetronome
+PreferencesDialog #tabAudio,
+PreferencesDialog #tabMidi,
+PreferencesDialog #tabSync,
+PreferencesDialog #tabVST,
+PreferencesDialog #tabRecording,
+PreferencesDialog #tabMetronome,
+PreferencesDialog #tabLooper,
+PreferencesDialog #tabRemember
 {
     border: 1px solid rgb(40, 40, 40);
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -36,20 +52,79 @@ PreferencesDialog #tabAudio, #tabMidi, #tabVST, #tabRecording, #tabMetronome
     stop:1 rgb(40, 40, 40));
 }
 
-PreferencesDialog QComboBox                         /* the colors inside the combo box*/
+ /* the colors inside the combo box*/
+#tabAudio QComboBox,
+#tabLooper QComboBox,
+#tabMetronome QComboBox
 {
-    background-color: rgb(80, 80, 80);
+    border: 1px solid black;
+    padding: 1px 3px 1px 3px;
+    background-color: rgb(130, 130, 130);
     selection-background-color: rgb(50, 50, 50);
-    selection-color: rgb(10, 10, 10);
+    selection-color: rgb(140, 140, 140);
 }
+
+#tabAudio QComboBox:focus,
+#tabLooper QComboBox:focus,
+#tabMetronome QComboBox:focus
+{
+    background-color: rgb(50, 50, 50);
+    color: rgb(140, 140, 140);
+}
+
+#tabAudio QComboBox:hover,
+#tabLooper QComboBox:hover,
+#tabMetronome QComboBox:hover
+{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(180, 180, 180), stop:1 rgb(120, 120, 120));
+}
+
+#tabAudio QComboBox:focus:hover,
+#tabLooper QComboBox:focus:hover,
+#tabMetronome QComboBox:focus:hover
+{
+    color: rgb(40, 40, 40);
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(140, 140, 140), stop:1 rgb(80, 80, 80));
+}
+
+#tabAudio QComboBox::drop-down,
+#tabLooper QComboBox::drop-down,
+#tabMetronome QComboBox::drop-down
+{
+    border: 0px;
+}
+
+#tabAudio QComboBox::down-arrow,
+#tabLooper QComboBox::down-arrow,
+#tabMetronome QComboBox::down-arrow
+{
+    image:url(:/images/arrow-down.png);
+}
+
+#tabAudio QComboBox::down-arrow:disabled,
+#tabLooper QComboBox::down-arrow:disabled,
+#tabMetronome QComboBox::down-arrow:disabled
+{
+    image:url(:/images/arrow-down-lighter.png);
+}
+
 
 PreferencesDialog QComboBox QAbstractItemView      /* the colors inside drop down menu of the combo box*/
 {
     border: 1px solid black;
-    color: rgb(160, 160, 160);
-    background-color: rgb(70, 70, 70);
+    color: rgb(20, 20, 20);
+    background-color: rgb(130, 130, 130);
     selection-background-color: rgb(50, 50, 50);
-    selection-color: rgb(10, 10, 10);
+    selection-color: rgb(140, 140, 140);
+}
+
+PreferencesDialog QComboBox:disabled,
+PreferencesDialog QLabel:disabled,
+PreferencesDialog QGroupBox#groupBoxBuiltInMetronomes[checked=false],
+PreferencesDialog QGroupBox#groupBoxCustomMetronome[checked=false],
+PreferencesDialog QGroupBox#groupBoxOutputs
+{
+color: rgba(0, 0, 0, 90);
 }
 
 PreferencesDialog #vstListWidget
@@ -59,7 +134,7 @@ PreferencesDialog #vstListWidget
     stop:1 rgb(120, 120, 120));;
 }
 
-MidiToolsDialog #label_5, #labelHigherNote, #labelLowerNote
+MidiToolsDialog #label_5, #labelHigherNote, #labelLowerNote, #checkBoxMidiRouting
 {
     color: rgb(160, 160, 160);
 }
@@ -106,6 +181,7 @@ PluginScanDialog QGroupBox
 PrivateServerDialog #comboBoxServers
 {
     border: 1px solid rgba(0, 0, 0, 30);
+    padding: 1px 2px 1px 2px;
     background-color: rgb(100, 100, 100);
     color: rgb(60, 60, 60);
     selection-background-color: rgb(50, 50, 50);
@@ -119,6 +195,22 @@ PrivateServerDialog #comboBoxServers:focus
     selection-color: rgb(140, 140, 140);
 }
 
+PrivateServerDialog #comboBoxServers::drop-down
+{
+    border: 0px;
+}
+
+PrivateServerDialog #comboBoxServers::down-arrow
+{
+    image:url(:/images/arrow-down.png);
+}
+
+PrivateServerDialog #comboBoxServers::down-arrow:disabled,
+PrivateServerDialog #comboBoxServers::down-arrow:hover
+{
+    image:url(:/images/arrow-down-lighter.png);
+}
+
 PrivateServerDialog QComboBox QAbstractItemView
 {
     border: none;
@@ -126,6 +218,16 @@ PrivateServerDialog QComboBox QAbstractItemView
     background-color: rgb(80, 80, 80);
     selection-background-color: rgb(50, 50, 50);
     selection-color: rgb(180, 180, 180);
+}
+
+ChordProgressionCreationDialog QComboBox
+{
+    min-width: 24px;
+}
+
+ChordProgressionCreationDialog QComboBox:focus
+{
+    border: 1px solid white;
 }
 
 BusyDialog

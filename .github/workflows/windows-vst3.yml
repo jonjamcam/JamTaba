@@ -1,17 +1,229 @@
-name: Windows x64 VST3 Build 64
+name: Jamtaba Classic desktop builds
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: Test platform
+        type: choice
+        options: [windows, macos, linux, windows-editor]
+        default: windows
+      standalone:
+        type: boolean
+        description: 'Build the standalone app and scanner instead of VST3'
+        default: false
+      test_certificate:
+        description: 'Optional base64 DER public certificate for an encrypted private REAPER test copy'
+        type: string
+        required: false
       distribute:
         description: 'Upload public bundle only after confirming redistribution rights and corresponding source'
         type: boolean
         default: false
 permissions:
   contents: read
-concurrency: jamtaba-build64-windows
+concurrency: jamtaba-build64-${{ inputs.platform || 'windows' }}
 jobs:
   build:
-    if: github.repository == 'jonjamcam/JamTaba' && github.ref == 'refs/heads/revival-build-64'
+    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
     runs-on: windows-2022
+    timeout-minutes: 350
     steps:
-      - run: echo "Select revival-build-64 when dispatching"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: codecs
+        with:
+          path: libs
+          key: codecs-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/codecs.ps1', 'src/Common/minimp3/**') }}
+      - if: steps.codecs.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/codecs.ps1
+      - uses: actions/cache/save@v4
+        if: steps.codecs.outputs.cache-hit != 'true'
+        with:
+          path: libs
+          key: ${{ steps.codecs.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        if: inputs.standalone
+        id: audio
+        with:
+          path: C:/jt/audio
+          key: audio-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Standalone/audio-win64.ps1') }}
+      - if: inputs.standalone && steps.audio.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Standalone/audio-win64.ps1
+      - uses: actions/cache/save@v4
+        if: inputs.standalone && steps.audio.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/audio
+          key: ${{ steps.audio.outputs.cache-primary-key }}
+      - name: Compile standalone and scanner
+        if: inputs.standalone
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $interfaces = "31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c"
+          git init C:/jt/host/pluginterfaces
+          git -C C:/jt/host/pluginterfaces fetch --depth 1 https://github.com/steinbergmedia/vst3_pluginterfaces.git $interfaces
+          git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
+          if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
+          ./PROJECTS/Standalone/build-win64.ps1 -Vst3HostSdk C:/jt/host
+      - name: Compile and validate
+        if: ${{ !inputs.standalone }}
+        run: |
+          foreach ($dir in 'C:/jt/qt','libs') {
+            $size = (Get-ChildItem $dir -File -Recurse | Measure-Object Length -Sum).Sum
+            "$dir $size bytes (uncompressed)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          git clone --recursive --depth 1 --branch v3.7.14_build_55 https://github.com/steinbergmedia/vst3sdk.git C:/jt/sdk
+          if ((git -C C:/jt/sdk rev-parse HEAD) -ne "43b4e366ff84afc9b4247776acbf5e234683b77f") { throw "Unexpected SDK" }
+          if ($LASTEXITCODE) { throw 'SDK checkout failed' }
+          ./PROJECTS/Vst3/build-win64.ps1 -QtRoot C:/jt/qt -SdkRoot C:/jt/sdk
+          ./PROJECTS/Vst3/ci/audit.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-${{ github.run_id }}
+          path: |
+            validator.log
+            imports.log
+            libs/versions.txt
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success() && inputs.distribute && !inputs.standalone
+        with:
+          name: JamtabaClassic-64-win64-${{ github.sha }}
+          path: |
+            build-vst3-win64/VST3/Release/JamtabaClassic.vst3/**
+            libs/notices/
+            PROJECTS/Vst3/BUILD64.md
+          if-no-files-found: error
+
+      - name: Package private test copy
+        if: success() && inputs.test_certificate != ''
+        env:
+          CERT: ${{ inputs.test_certificate }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          if ('${{ inputs.standalone }}' -eq 'true') {
+            Compress-Archive -Path package/* -DestinationPath test.zip
+          } else {
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          }
+          Get-FileHash test.zip | Format-List
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        if: success() && inputs.test_certificate != ''
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+
+  editor:
+    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - name: Compile and launch only the Theme Editor
+        run: ./PROJECTS/Standalone/build-win64.ps1 -EditorOnly
+      - name: Encrypt editor test copy
+        env:
+          CERT: ${{ inputs.test_certificate }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der",[Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          Compress-Archive -Path package/* -DestinationPath test.zip
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+
+  desktop:
+    if: github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64') && (inputs.platform == 'macos' || inputs.platform == 'linux')
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-26' || 'ubuntu-22.04' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: mac_cache
+        if: runner.os == 'macOS'
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: mac-bottles-e2143822-v1
+      - name: Build and verify Universal 2 app, AU and VST3
+        id: mac_build
+        if: runner.os == 'macOS'
+        run: bash PROJECTS/mac/build-universal.sh
+        env:
+          CERT: ${{ inputs.test_certificate }}
+      - name: Save verified Mac downloads even if a later build step failed
+        if: "!cancelled() && runner.os == 'macOS' && steps.mac_cache.outputs.cache-hit != 'true' && steps.mac_build.outputs.deps_ready == 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: ${{ steps.mac_cache.outputs.cache-primary-key }}
+      - name: Build Linux desktop and scanner
+        if: runner.os == 'Linux'
+        run: bash PROJECTS/Standalone/build-unix.sh
+        env:
+          CERT: ${{ inputs.test_certificate }}
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && (steps.mac_build.outputs.package_ready == 'true' || (runner.os == 'Linux' && success()))"
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-rm -rf ~/Desktop/Jamtaba2.desktop
-rm -rf /usr/share/applications/Jamtaba2.desktop
-rm -rf /usr/share/pixmaps/Jamtaba2.png
-rm -rf ~/Jamtaba2
+rm -rf ~/Desktop/JamtabaClassic.desktop
+rm -rf /usr/share/applications/JamtabaClassic.desktop
+rm -rf /usr/share/icons/JamtabaClassic.png
+rm -rf ~/JamtabaClassic

@@ -1,8 +1,12 @@
-# JamTaba 2
+# Jamtaba Classic
 
 Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) servers. Use the standalone app with your audio and MIDI devices, or join from your DAW with the Windows VST3 or macOS Audio Unit plug-in.
 
+**Building from source?** The default branch, `master`, now contains Jamtaba Classic (formerly Revival). [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) or read the [user guide](https://github.com/jonjamcam/JamTaba/wiki). Use `develop` for work in progress. The [pre-Classic snapshot](https://github.com/jonjamcam/JamTaba/tree/pre-classic-master) preserves the previous default branch.
+
 ## Current downloads
+
+These published beta packages predate Classic. Their features and settings folders can differ from a current source build.
 
 **Linux users can now test Beta5 as a single portable AppImage.** It includes Qt and FFmpeg so you can skip the Beta4 installation steps and leave your system libraries alone. Windows and macOS remain on Beta3.
 
@@ -41,8 +45,12 @@ You don’t need `sudo`, `debtap` or the older Beta4 packages. The Beta4 Debian 
 
 ## Documentation and source
 
-- [User manual](https://github.com/elieserdejesus/JamTaba/wiki)
+- [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) · [Standalone plug-in hosting](PROJECTS/Standalone/VST3-HOST.md)
+- [Windows VST3](PROJECTS/Vst3/README.md) · [macOS builds](PROJECTS/mac/README.md)
+- [User manual](https://github.com/jonjamcam/JamTaba/wiki)
 - [Beta5 Linux release notes](https://github.com/jonjamcam/JamTaba/releases/tag/Beta5) and [Beta3 features and installation details](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3)
 - [Beta5 source](https://github.com/jonjamcam/JamTaba/tree/Beta5) and [Linux build and packaging workflow](https://github.com/jonjamcam/JamTaba/blob/Beta5/.github/workflows/linux-beta5.yml)
 - [Beta3 application source](https://github.com/jonjamcam/JamTaba/tree/55b88107e612dffee9a54288c1af18a9971e8f48)
-- [Legacy Qt build instructions for the master branch](https://github.com/jonjamcam/JamTaba/blob/8a3557a84543a480161fbeeb53051917516ea67c/README.md#tools-and-dependencies)
+- [Historical Qt build instructions](https://github.com/jonjamcam/JamTaba/blob/8a3557a84543a480161fbeeb53051917516ea67c/README.md#tools-and-dependencies)
+
+Based on [JamTaba](https://github.com/elieserdejesus/JamTaba) by Elieser de Jesus and contributors.

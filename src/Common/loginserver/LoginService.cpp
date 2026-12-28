@@ -1,77 +1,92 @@
 #include "LoginService.h"
+#include <QSettings>
 #include "natmap.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QUrlQuery>
+#include <QNetworkAccessManager>
 #include <QTimer>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
+#include <QRegularExpression>
+#include <QSet>
 #include <QDebug>
 #include <QApplication>
-#include "ninjam/Server.h"
-#include "ninjam/Service.h"
+#include "ninjam/client/ServerInfo.h"
+#include "ninjam/client/Service.h"
 #include "log/Logging.h"
+#include "Configurator.h" // just to use VERSION
+#include "Version.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <winhttp.h>
+#include <QElapsedTimer>
+#ifdef _MSC_VER
+#pragma comment(lib, "winhttp.lib")
+#endif
+#endif
 
-using namespace Login;
+using login::LoginService;
+using login::UserInfo;
+using login::RoomInfo;
 
-const QString LoginService::SERVER = "http://jamtaba2.appspot.com/vs";
-// const QString LoginService::SERVER = "http://localhost:8080/vs";
+const QString LoginService::LOGIN_SERVER_URL = "http://ninbot.com/app/servers.php";
+const QString LoginService::VERSION_SERVER_URL = "http://jamtaba2.appspot.com/version";
 
-// +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-UserInfo::UserInfo(long long id, const QString &name, const QString &ip) :
-    id(id),
+UserInfo::UserInfo(const QString &name, const QString &ip, const QString &countryName, const QString &countryCode, float latitude, float longitude) :
     name(name),
     ip(ip)
 {
+    location.latitude = latitude;
+    location.longitude = longitude;
+    location.countryCode = countryCode;
+    location.countryName = countryName;
 }
 
-RoomInfo::RoomInfo(long long id, const QString &roomName, int roomPort, RoomTYPE roomType,
+RoomInfo::RoomInfo(const QString &roomName, int roomPort,
                    int maxUsers, const QList<UserInfo> &users, int maxChannels, int bpi, int bpm, const QString &streamUrl) :
-    id(id),
     name(roomName),
     port(roomPort),
-    type(roomType),
     maxUsers(maxUsers),
     maxChannels(maxChannels),
     users(users),
     bpi(bpi),
     bpm(bpm),
-    streamUrl(streamUrl)
+    streamUrl(streamUrl),
+    isPrivate(false)
 {
+    //
 }
 
-// RoomInfo::RoomInfo(long long id, QString roomName, int roomPort, RoomTYPE roomType, int maxUsers, QList<UserInfo> users, int maxChannels, QString streamUrl)
-// :id(id), name(roomName), port(roomPort), type(roomType) , maxUsers(maxUsers), maxChannels(maxChannels),
-// users(users), bpi(0), bpm(0), streamUrl(streamUrl)
-// {
-
-// }
-
-RoomInfo::RoomInfo(const QString &roomName, int roomPort, RoomTYPE roomType, int maxUsers,
-                   int maxChannels) :
-    id(-1000),
-    name(roomName),
-    port(roomPort),
-    type(roomType),
-    maxUsers(maxUsers),
-    maxChannels(maxChannels),
-    users(QList<Login::UserInfo>()),
-    bpi(0),
-    bpm(0),
-    streamUrl("")
+RoomInfo::RoomInfo(const QString &roomName, int roomPort, int maxUsers, int maxChannels) :
+    RoomInfo(roomName, roomPort, maxUsers, QList<login::UserInfo>(), maxChannels, 0, 0, "")
 {
+    isPrivate = true;
 }
 
-// RoomInfo::RoomInfo(const RoomInfo &other)
-// :id(other.id), name(other.name), port(other.port), type(other.type),
-// maxUsers(other.maxUsers), maxChannels(other.maxChannels), users(other.users), streamUrl(other.streamUrl){
+void RoomInfo::setPreferredUserCredentials(const QString userName, const QString userPass)
+{
+    userCredentials.name = userName;
+    userCredentials.pass = userPass;
+}
 
-// }
+bool RoomInfo::hasPreferredUserCredentials() const
+{
+    return !userCredentials.name.isEmpty();
+}
+
+QString RoomInfo::getUniqueName() const {
+    return QString("%1:%2")
+            .arg(getName())
+            .arg(QString::number(getPort()));
+}
 
 int RoomInfo::getNonBotUsersCount() const
 {
     int nonBots = 0;
-    foreach (const UserInfo &userInfo, users) {
-        if (!Ninjam::Service::isBotName(userInfo.getName()))
+    for (const UserInfo &userInfo : users) {
+        if (!ninjam::client::Service::isBotName(userInfo.getName()))
             nonBots++;
     }
     return nonBots;
@@ -79,310 +94,586 @@ int RoomInfo::getNonBotUsersCount() const
 
 bool RoomInfo::isEmpty() const
 {
-    return getNonBotUsersCount() == 0;
+    return activityCount() == 0;
 }
-
-// +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-class HttpParamsFactory
-{
-public:
-    static QUrlQuery createParametersToConnect(QString userName, int instrumentID,
-                                               QString channelName, NatMap localPeerMap,
-                                               QString version, QString environment, int sampleRate)
-    {
-        QUrlQuery query;
-        query.addQueryItem("cmd", "CONNECT");
-        query.addQueryItem("userName", userName);
-        query.addQueryItem("instrumentID", QString::number(instrumentID));// used in real time rooms
-        query.addQueryItem("channelName", channelName);// use in real time room, need update to allow more channels
-        query.addQueryItem("publicIp", localPeerMap.getPublicIp());// used in real time rooms
-        query.addQueryItem("publicPort", QString::number(localPeerMap.getPublicPort())); // real time rooms only
-        query.addQueryItem("environment", environment);
-        query.addQueryItem("version", version);
-        query.addQueryItem("sampleRate", QString::number(sampleRate));
-        return query;
-    }
-
-    static QUrlQuery createParametersToUpdateLastChordProgression(QString userName,
-                                               QString serverName, quint32 serverPort, QString chordsProgression)
-    {
-        QUrlQuery query;
-        query.addQueryItem("cmd", "UPDATE_CHORDS");
-        query.addQueryItem("userName", userName);
-        query.addQueryItem("serverName", serverName);
-        query.addQueryItem("serverPort", QString::number(serverPort));
-        query.addQueryItem("chords", chordsProgression);
-        return query;
-    }
-
-    static QUrlQuery createParametersToDisconnect()
-    {
-        QUrlQuery query;
-        query.addQueryItem("cmd", "DISCONNECT");
-        return query;
-    }
-
-    static QUrlQuery createParametersToRefreshRoomsList()
-    {
-        QUrlQuery query;
-        query.addQueryItem("cmd", "KEEP_ALIVE");
-        return query;
-    }
-};
 
 // +++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 LoginService::LoginService(QObject *parent) :
     QObject(parent),
-    httpClient(new QNetworkAccessManager(this)),
-    pendingReply(nullptr),
-    connected(false),
+    httpClient(this),
     refreshTimer(new QTimer(this))
 {
-    QObject::connect(refreshTimer, SIGNAL(timeout()), this, SLOT(refreshTimerSlot()));
-    // QObject::connect(&httpClient, SIGNAL(sslErrors(QNetworkReply*,QList<QSslError>)), this, SLOT(sslErrorsSlot(QNetworkReply*,QList<QSslError>)));
+    connect(refreshTimer, &QTimer::timeout, this, [this] {
+        refreshTimer->start(directoryPeriod());
+        if (!roomRequest)
+            requestRooms(Directory::Ninbot);
+    });
+#ifdef JT_VST3_DEFER_DIRECTORY
+    // Wait for the editor to restore preferences and return to the UI event loop.
+    retryStartupNinbot = true;
+#else
+    startRoomDirectory();
+#endif
+
+    auto* version = httpClient.get(QNetworkRequest(QUrl(VERSION_SERVER_URL)));
+    connect(version, &QNetworkReply::finished, this, [this, version] {
+        version->deleteLater();
+        if (version->error() != QNetworkReply::NoError) return;
+        const auto root = QJsonDocument::fromJson(version->readAll()).object();
+        if (root.contains("version")) handleVersionJson(root);
+    });
+}
+
+QString LoginService::directoryStatus() const
+{
+    if (roomRequest) return tr("Refreshing room list...");
+    if (!lastListReceived.isValid()) return tr("No public room list received yet.");
+    const auto received = tr("%1 list received at %2").arg(lastListSource, lastListReceived.toString("HH:mm:ss"));
+    return lastRefreshFailed ? tr("Refresh failed. %1").arg(received) : received;
+}
+
+void LoginService::startRoomDirectory()
+{
+    if (directoryStarted) return;
+    directoryStarted = true;
+    if (automaticRefreshPaused() || roomRequest) return;
+    refreshTimer->start(directoryPeriod());
+    requestRooms(Directory::Ninbot);
+}
+
+void LoginService::setInJamRoom(bool joined)
+{
+    if (inJamRoom == joined) return;
+    inJamRoom = joined;
+    emit directoryStampChanged();
+    if (!directoryStarted) return;
+    if (joined) {
+        if (automaticRefreshPaused()) refreshTimer->stop();
+        if (roomRequest && pendingSource != Directory::Ninbot) {
+            auto* previous = roomRequest;
+            roomRequest = nullptr;
+            previous->abort();
+        }
+        return;
+    }
+    refreshTimer->start(directoryPeriod());
+    if (!roomRequest) requestRooms(Directory::Ninbot);
+}
+
+void LoginService::refreshRoomList()
+{
+    if (roomRequest) return;
+    directoryStarted = true;
+    retryStartupNinbot = false;
+    if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
+    requestRooms(Directory::Ninbot, true);
+}
+
+void LoginService::setCockosOnlyForSession(bool enabled)
+{
+    if (enabled == skipNinbot) return;
+    skipNinbot = enabled;
+    if (enabled) retryStartupNinbot = false;
+    noticePending = false;
+    retryAfterManual = !enabled && usingFallback;
+    auto* previous = roomRequest;
+    roomRequest = nullptr; // abort() can emit finished synchronously.
+    if (previous) previous->abort();
+    if (!directoryStarted) return;
+    if (automaticRefreshPaused()) {
+        refreshTimer->stop();
+        return;
+    }
+    refreshTimer->start(directoryPeriod());
+    requestRooms(Directory::Ninbot);
+}
+
+void LoginService::requestRooms(Directory source, bool manual)
+{
+    if (source == Directory::Ninbot && skipNinbot) source = Directory::CockosText;
+    // Keep Ninbot polling in a jam, but never start automatic Cockos fallback there.
+    if (inJamRoom && !manual && source != Directory::Ninbot) return;
+    if (source == Directory::CockosText && (!usingFallback || retryAfterManual)) {
+        usingFallback = true;
+        retryAfterManual = false;
+        noticePending = !skipNinbot;
+        if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
+        emit directoryFallbackChanged(true);
+    }
+    QString url = LOGIN_SERVER_URL;
+    if (source == Directory::CockosText)
+        url = QStringLiteral("http://autosong.ninjam.com/serverlist.php");
+    else if (source == Directory::CockosHtml)
+        url = QStringLiteral("http://autosong.ninjam.com/server-list.php");
+
+    auto* reply = httpClient.get(QNetworkRequest(QUrl(url)));
+    pendingSource = source;
+    roomRequest = reply;
+    reply->setReadBufferSize(1048577);
+    connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > 1048576) reply->abort();
+    });
+    QTimer::singleShot(8000, reply, [reply] {
+        if (reply->isRunning()) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, source, reply, manual] {
+        reply->deleteLater();
+        if (reply != roomRequest) return;
+        roomRequest = nullptr;
+        QList<RoomInfo> rooms;
+        if (reply->error() == QNetworkReply::NoError &&
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200 &&
+            reply->bytesAvailable() <= 1048576)
+            rooms = parseRooms(source, reply->readAll());
+
+        // A stalled host can deliver the timeout before a pending network reply.
+        // Require a second failed request before announcing a startup outage.
+        if (source == Directory::Ninbot && retryStartupNinbot) {
+            retryStartupNinbot = false;
+            if (rooms.isEmpty()) {
+                refreshTimer->start(3000);
+                return;
+            }
+        }
+        if (rooms.isEmpty() && source != Directory::CockosHtml) {
+            if (inJamRoom && !manual) {
+                lastRefreshFailed = true;
+                return;
+            }
+            requestRooms(source == Directory::Ninbot ? Directory::CockosText : Directory::CockosHtml, manual);
+            return;
+        }
+        lastRefreshFailed = rooms.isEmpty();
+        if (lastRefreshFailed) return; // Keep the last good list during a total outage.
+        lastListReceived = QDateTime::currentDateTime();
+        lastListSource = source == Directory::Ninbot ? QStringLiteral("Ninbot") : QStringLiteral("Cockos");
+        if (source == Directory::Ninbot && usingFallback) {
+            usingFallback = false;
+            retryAfterManual = false;
+            noticePending = false;
+            if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
+            emit directoryFallbackChanged(false);
+        }
+        // Only the Ninbot directory can populate the local stream cache.
+        // Cockos lookups are local, and never trigger network probes.
+        QSettings links(QSettings::IniFormat, QSettings::UserScope,
+                        QStringLiteral("Jamtaba Classic"), QStringLiteral("ListenCache"));
+        links.setFallbacksEnabled(false);
+        auto streams = links.value("streams").toMap();
+        bool dirty = false;
+        for (auto &room : rooms) {
+            if (room.isPrivateServer()) continue;
+            const auto key = room.getUniqueName().toLower();
+            const auto value = (source == Directory::Ninbot ? room.getStreamUrl() : streams.value(key).toString()).trimmed();
+            if (value.isEmpty() || value.size() > 4096) continue;
+            const QUrl link(value);
+            if (!link.isValid() || link.host().isEmpty() || !link.userInfo().isEmpty() ||
+                link.port() == 0 || (link.scheme() != "http" && link.scheme() != "https")) continue;
+            if (source != Directory::Ninbot) {
+                room.setCachedStream(value);
+            } else if (streams.value(key).toString() != value) {
+                if (streams.size() >= 1024 && !streams.contains(key)) streams.erase(streams.begin());
+                streams.insert(key, value);
+                dirty = true;
+            }
+        }
+        if (dirty) links.setValue("streams", streams);
+        lastPublicRooms = rooms;
+        if (source == Directory::Ninbot) {
+            lastAvatarError.clear();
+            QSet<QString> active;
+            for (const auto &room : rooms)
+                for (const auto &user : room.getUsers())
+                    if (!user.avatarPath.isEmpty()) active.insert(user.avatarPath);
+            for (const auto &path : thumbnails.keys())
+                if (!active.contains(path) || thumbnails.value(path).isNull()) thumbnails.remove(path);
+            fetchAvatars();
+        }
+        emit roomsListAvailable(rooms);
+    });
+}
+
+QList<RoomInfo> LoginService::parseRooms(Directory source, const QByteArray &data)
+{
+    QList<RoomInfo> rooms;
+    QSet<QString> seen;
+    static const QRegularExpression endpoint(QStringLiteral(
+        R"rx(\A((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?):([0-9]{1,5})\z)rx"));
+    auto append = [&](const QString &address, const QJsonObject &json) {
+        if (address.size() > 259 || rooms.size() >= 512) return;
+        const auto match = endpoint.match(address);
+        if (!match.hasMatch()) return;
+        const int port = match.captured(2).toInt();
+        const auto host = match.captured(1);
+        const auto key = host.toLower() + ":" + QString::number(port);
+        if (port < 1 || port > 65535 || seen.contains(key)) return;
+        seen.insert(key);
+        if (source == Directory::Ninbot)
+            rooms.append(buildRoomInfoFromJson(json));
+        else
+            // Public room with unknown capacity. No synthetic users, map or stream.
+            rooms.append(RoomInfo(host, port, -1, QList<UserInfo>(), 0, 0, 0, QString()));
+    };
+    if (source == Directory::Ninbot) {
+        const auto servers = QJsonDocument::fromJson(data).object()["servers"].toArray();
+        for (const auto &server : servers) {
+            const auto json = server.toObject();
+            append(json["name"].toString(), json);
+        }
+        return rooms;
+    }
+    if (source == Directory::CockosText && !data.trimmed().endsWith("END")) return rooms;
+    static const QRegularExpression record(QStringLiteral(R"rx(^SERVER\s+"([^"]+)"(?:\s|$))rx"));
+    static const QRegularExpression header(QStringLiteral(R"rx(^(?:</ul>)?([^\s<>]+)\s+<font\b)rx"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    for (const auto &raw : data.split('\n')) {
+        const auto line = QString::fromUtf8(raw).trimmed();
+        if (source == Directory::CockosText && line == "END") break;
+        if (source == Directory::CockosHtml && !line.contains("query time was")) continue;
+        const auto match = (source == Directory::CockosText ? record : header).match(line);
+        if (!match.hasMatch()) continue;
+        const int before = rooms.size();
+        append(match.captured(1), QJsonObject());
+        if (rooms.size() == before || source != Directory::CockosText) continue;
+        static const QRegularExpression details(QStringLiteral(
+            R"rx(^SERVER\s+"[^"]+"\s+"([0-9]{1,3}) BPM/([0-9]{1,3})"\s+"([0-9]{1,3})/([0-9]{1,3}):([^"]*)"$)rx"));
+        const auto info = details.match(line);
+        if (!info.hasMatch()) continue;
+        const int count = info.captured(3).toInt(), capacity = info.captured(4).toInt();
+        const auto names = info.captured(5).split(',');
+        if (count > capacity || (count && names.size() != count)) continue;
+        RoomInfo summary(rooms.last().getName(), rooms.last().getPort(), -1, QList<UserInfo>(), 0,
+                         info.captured(2).toInt(), info.captured(1).toInt(), QString());
+        summary.cockosCapacity = capacity;
+        if (count) {
+            for (const auto &name : names) {
+                if (ninjam::client::Service::isBotName(name)) --summary.cockosCapacity;
+                else summary.cockosPlayers.append(name.trimmed());
+            }
+        }
+        rooms.last() = summary;
+    }
+    return rooms;
+}
+
+void LoginService::cacheAvatar(const QString& path, ProfileAvatar image)
+{
+    // Limit extra frames across the directory to about 25 MiB.
+    if (!image.extra.isEmpty()) {
+        int frames = image.extra.size();
+        for (const auto& cached : qAsConst(thumbnails)) frames += cached.extra.size();
+        if (frames > 1024) {
+            image.extra.clear();
+            image.delays.clear();
+        }
+    }
+    thumbnails.insert(path, image);
+}
+
+bool LoginService::canRetryPictures() const
+{
+    if (!picturesEnabled || usingFallback || skipNinbot || !pendingAvatars.isEmpty()) return false;
+    for (const auto& image : thumbnails)
+        if (image.isNull()) return true;
+    return false;
+}
+
+void LoginService::retryPictures()
+{
+    if (!canRetryPictures()) return;
+    for (const auto& path : thumbnails.keys())
+        if (thumbnails.value(path).isNull()) thumbnails.remove(path);
+    lastAvatarError.clear();
+    fetchAvatars();
+}
+
+QString LoginService::avatarStatus() const
+{
+    if (usingFallback) return tr("Cockos has no profile pictures. Enable Ninbot to see photos.");
+    if (!picturesEnabled) return tr("Profile pictures are off.");
+    if (lastPublicRooms.isEmpty()) return tr("Waiting for the Ninbot room list.");
+    QSet<QString> paths;
+    for (const auto &room : lastPublicRooms)
+        for (const auto &user : room.getUsers())
+            if (!user.avatarPath.isEmpty()) paths.insert(user.avatarPath);
+    if (paths.isEmpty()) return tr("No picture links in the current list.");
+    int loaded = 0;
+    for (const auto &path : paths)
+        if (!avatar(path).isNull()) ++loaded;
+    QString status = tr("Pictures loaded: %1 / %2").arg(loaded).arg(paths.size());
+    if (!pendingAvatars.isEmpty()) status += tr(" (loading)");
+    if (loaded < paths.size() && !lastAvatarError.isEmpty()) status += " - " + lastAvatarError;
+    return status;
 }
 
 LoginService::~LoginService()
 {
-    // disconnect();
-    qCDebug(jtLoginService) << "LoginService Destructor";
-    if (pendingReply)
-        pendingReply->deleteLater();
+#ifdef Q_OS_WIN
+    cancelPhotos->store(true);
+    photoPool.waitForDone();
+#endif
 }
 
-void LoginService::connectInServer(const QString &userName, int instrumentID,
-                                   const QString &channelName, const NatMap &localPeerMap,
-                                   const QString &version, const QString &environment, int sampleRate)
+#ifdef Q_OS_WIN
+namespace {
+struct PhotoResult {
+    login::ProfileAvatar image;
+    QString error;
+};
+struct PhotoHandle {
+    HINTERNET handle;
+    explicit PhotoHandle(HINTERNET value) : handle(value) {}
+    PhotoHandle(const PhotoHandle&) = delete;
+    PhotoHandle& operator=(const PhotoHandle&) = delete;
+    ~PhotoHandle() { if (handle) WinHttpCloseHandle(handle); }
+};
+
+// Only the validated relative Ninbot avatar path reaches this worker.
+// Keep normal Windows TLS validation and never follow a redirect.
+PhotoResult downloadPhoto(const QString& path, const std::shared_ptr<std::atomic_bool>& cancelled)
 {
-    QUrlQuery query = HttpParamsFactory::createParametersToConnect(userName, instrumentID,
-                                                                   channelName, localPeerMap,
-                                                                   version, environment,
-                                                                   sampleRate);
-    qCDebug(jtLoginService) << "Connecting in server ...";
-    pendingReply = sendCommandToServer(query);
-    if (pendingReply) {
-        qDebug(jtLoginService) << "Waiting for server reply...";
-        connectNetworkReplySlots(pendingReply, LoginService::Command::CONNECT);
-    } else {
-        qCritical(jtLoginService) << "Pending reply is null!";
+    auto failure = [] {
+        const DWORD code = GetLastError();
+        return PhotoResult{login::ProfileAvatar(), QObject::tr("Windows HTTPS error %1").arg(qulonglong(code))};
+    };
+    QElapsedTimer elapsed;
+    elapsed.start();
+    if (cancelled->load()) return {};
+    PhotoHandle session(WinHttpOpen(L"JamTaba/1.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!session.handle || !WinHttpSetTimeouts(session.handle, 2000, 3000, 3000, 3000)) return failure();
+    PhotoHandle server(WinHttpConnect(session.handle, L"ninbot.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+    if (!server.handle) return failure();
+    const auto target = (QStringLiteral("/") + path).toStdWString();
+    PhotoHandle request(WinHttpOpenRequest(server.handle, L"GET", target.c_str(), nullptr,
+                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    if (!request.handle) return failure();
+    DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+    if (!WinHttpSetOption(request.handle, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)))
+        return failure();
+    if (cancelled->load()) return {};
+    if (!WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request.handle, nullptr)) return failure();
+    DWORD status = 0, size = sizeof(status);
+    if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX))
+        return failure();
+    if (status != 200) return {login::ProfileAvatar(), QObject::tr("HTTP %1").arg(qulonglong(status))};
+    QByteArray bytes;
+    char block[16384];
+    while (!cancelled->load()) {
+        if (elapsed.elapsed() >= 8000) return {login::ProfileAvatar(), QObject::tr("Picture download timed out")};
+        DWORD received = 0;
+        if (!WinHttpReadData(request.handle, block, sizeof(block), &received)) return failure();
+        if (!received) break;
+        if (bytes.size() + int(received) > 1048576)
+            return {login::ProfileAvatar(), QObject::tr("Picture exceeds 1 MiB")};
+        bytes.append(block, int(received));
     }
+    if (cancelled->load()) return {};
+    const auto image = login::decodeAvatar(bytes);
+    return {image, image.isNull() ? QObject::tr("Image decoding failed") : QString()};
+}
 }
 
-void LoginService::refreshTimerSlot()
+void LoginService::fetchWindowsPhoto(const QString& path, unsigned generation)
 {
-    QUrlQuery query = HttpParamsFactory::createParametersToRefreshRoomsList();
-    pendingReply = sendCommandToServer(query);
-    if (pendingReply)
-        connectNetworkReplySlots(pendingReply, LoginService::Command::REFRESH_ROOMS_LIST);
+    photoPool.setMaxThreadCount(2);
+    auto* watcher = new QFutureWatcher<PhotoResult>(this);
+    connect(watcher, &QFutureWatcher<PhotoResult>::finished, this, [this, watcher, path, generation] {
+        watcher->deleteLater();
+        if (generation != avatarGeneration) return;
+        const auto result = watcher->result();
+        pendingAvatars.remove(path);
+        cacheAvatar(path, result.image);
+        if (result.image.isNull()) lastAvatarError = result.error;
+        else emit avatarReady(path);
+        fetchAvatars();
+    });
+    const auto cancel = cancelPhotos;
+    watcher->setFuture(QtConcurrent::run(&photoPool, [path, cancel] {
+        return downloadPhoto(path, cancel);
+    }));
+}
+#endif
+
+void LoginService::setProfilePicturesEnabled(bool enabled)
+{
+    if (picturesEnabled == enabled) return;
+    picturesEnabled = enabled;
+    lastAvatarError.clear();
+    ++avatarGeneration;
+    if (!enabled) {
+#ifdef Q_OS_WIN
+        cancelPhotos->store(true);
+        cancelPhotos = std::make_shared<std::atomic_bool>(false);
+#endif
+        thumbnails.clear();
+        pendingAvatars.clear();
+        const auto requests = avatarRequests;
+        for (auto* reply : requests) reply->abort();
+    }
+    emit profilePicturesChanged();
+    if (enabled) fetchAvatars();
 }
 
-void LoginService::disconnectFromServer()
+void LoginService::fetchAvatars()
 {
-    if (isConnected()) {
-        qDebug(jtLoginService) << "DISCONNECTING from server...";
-        refreshTimer->stop();
-        if (pendingReply)
-            pendingReply->deleteLater();
-        QUrlQuery query = HttpParamsFactory::createParametersToDisconnect();
-        qDebug(jtLoginService) << "sending disconnect command to server...";
-        pendingReply = sendCommandToServer(query, true);
-        qDebug(jtLoginService) << "disconnected";
-        if (pendingReply) {
-            pendingReply->readAll();
-            pendingReply->deleteLater();
-            qDebug(jtLoginService) << "reply content readed and discarded!";
-            // delete pendingReply;
-            // qWarning() << "reply deleted!";
+    if (!picturesEnabled || usingFallback) return;
+    const auto generation = avatarGeneration;
+    // Bound both memory and the number of concurrent transfers/decodes.
+    for (const auto &room : lastPublicRooms) {
+        for (const auto &user : room.getUsers()) {
+            if (pendingAvatars.size() >= 2) return;
+            const auto path = user.avatarPath;
+            if (path.isEmpty() || thumbnails.contains(path) || pendingAvatars.contains(path)) continue;
+            if (thumbnails.size() + pendingAvatars.size() >= 128) return;
+            pendingAvatars.insert(path);
+            QNetworkRequest request(QUrl("https://ninbot.com/" + path));
+            request.setRawHeader("User-Agent", "JamTaba/1.2");
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+            request.setMaximumRedirectsAllowed(2);
+            auto* reply = httpClient.get(request);
+            avatarRequests.insert(reply);
+            reply->setReadBufferSize(1048577);
+            connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+                if (reply->bytesAvailable() > 1048576) reply->abort();
+            });
+            QTimer::singleShot(8000, reply, [reply] { if (reply->isRunning()) reply->abort(); });
+            connect(reply, &QNetworkReply::finished, this, [this, path, reply, generation] {
+                avatarRequests.remove(reply);
+                reply->deleteLater();
+                if (generation != avatarGeneration) return;
+#ifdef Q_OS_WIN
+                if (reply->error() == QNetworkReply::ProtocolUnknownError && !usingFallback && !skipNinbot) {
+                    fetchWindowsPhoto(path, generation);
+                    return;
+                }
+#endif
+                QByteArray data;
+                if (reply->error() == QNetworkReply::NoError &&
+                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200 &&
+                    reply->bytesAvailable() <= 1048576)
+                    data = reply->readAll();
+                if (data.isEmpty()) {
+                    lastAvatarError = tr("%1 (HTTP %2)").arg(reply->errorString().left(90))
+                        .arg(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
+                    pendingAvatars.remove(path);
+                    thumbnails.insert(path, login::ProfileAvatar());
+                    fetchAvatars();
+                    return;
+                }
+                auto* watcher = new QFutureWatcher<login::ProfileAvatar>(this);
+                connect(watcher, &QFutureWatcher<login::ProfileAvatar>::finished, this, [this, watcher, path, generation] {
+                    const auto image = watcher->result();
+                    watcher->deleteLater();
+                    if (generation != avatarGeneration) return;
+                    pendingAvatars.remove(path);
+                    cacheAvatar(path, image);
+                    if (!image.isNull()) emit avatarReady(path);
+                    else lastAvatarError = tr("Image decoding failed");
+                    fetchAvatars();
+                });
+                watcher->setFuture(QtConcurrent::run(login::decodeAvatar, data));
+            });
         }
     }
-    this->connected = false;
-
-    qDebug(jtLoginService) << "disconnected from login server!";
 }
 
-QNetworkReply *LoginService::sendCommandToServer(const QUrlQuery &query, bool synchronous)
+void LoginService::handleVersionJson(const QJsonObject &root)
 {
-    if (pendingReply) {
-        pendingReply->deleteLater();
+    auto versionTag = root.contains("version") ? root["version"].toString() : "error";
+    auto versionDetails = root.contains("details") ? root["details"].toString() : "error";
+    auto publicationDate = root.contains("published_at") ? root["published_at"].toString() : "";
+
+    auto currentVersion = loginserver::Version::fromString(VERSION);
+    auto latestVersion = loginserver::Version::fromString(versionTag);
+
+    if (latestVersion.isNewerThan(currentVersion))
+        emit newVersionAvailableForDownload(versionTag, publicationDate, versionDetails);
+
+}
+
+int getServerPort(const QString &serverName) {
+    auto port = 2049;
+    auto index = serverName.lastIndexOf(":");
+
+    if (index) {
+        return serverName.right(serverName.size() - (index + 1)).toInt();
     }
 
-    QUrl url(SERVER);
-    QByteArray postData(query.toString(QUrl::EncodeUnicode).toStdString().c_str());
-    QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);// disable cache
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      QStringLiteral("application/x-www-form-urlencoded; charset=utf-8"));
-    pendingReply = httpClient->post(request, postData);
-    if (synchronous && pendingReply) {
-        QEventLoop loop;
-        connect(pendingReply, SIGNAL(finished()), &loop, SLOT(quit()));
-        loop.exec();
-    }
-    return pendingReply;
+    return port;
 }
 
-// void LoginService::sslErrorsSlot(QNetworkReply* reply, QList<QSslError> errors){
-// Q_UNUSED(errors);
-// reply->ignoreSslErrors();
-// }
+QString getServerName(const QString &serverText) {
+    auto index = serverText.lastIndexOf(":");
 
-QString getNetworkErrorMsg(QNetworkReply::NetworkError error)
-{
-    switch (error) {
-    case QNetworkReply::ConnectionRefusedError:
-        return "Connection refused!";
-    case QNetworkReply::RemoteHostClosedError:
-        return "Remote host closed!";
-    case QNetworkReply::HostNotFoundError:
-        return "Host not found!";
-    case QNetworkReply::TimeoutError:
-        return "Time out!";
-    case QNetworkReply::OperationCanceledError:
-        return "Operation canceled!";
-    case QNetworkReply::SslHandshakeFailedError:
-        return "Ssl handshake failed!";
-    case QNetworkReply::TemporaryNetworkFailureError:
-        return "Temporary network failure!";
-    case QNetworkReply::NetworkSessionFailedError:
-        return "Network Session Failed";
-    case QNetworkReply::BackgroundRequestNotAllowedError:
-        return "background request not allowed!";
-    case QNetworkReply::UnknownNetworkError:
-        return "Unknown network error!";
-    default:
-        return "no error description!";
-    }
-}
-
-void LoginService::errorSlot(QNetworkReply::NetworkError error)
-{
-    QString errorMsg;
-    if (pendingReply)
-        errorMsg = pendingReply->errorString();
-    else
-        errorMsg = getNetworkErrorMsg(error);
-    emit errorWhenConnectingToServer(errorMsg);
-}
-
-void LoginService::connectNetworkReplySlots(QNetworkReply *reply, Command command)
-{
-    if (!reply)
-        return;
-    switch (command) {
-    case LoginService::Command::CONNECT:
-        QObject::connect(reply, SIGNAL(finished()), this, SLOT(connectedSlot()));
-        break;
-    // case LoginService::Command::DISCONNECT: QObject::connect(reply, SIGNAL(finished()), this, SLOT(disconnectedSlot()));  break;
-    case LoginService::Command::REFRESH_ROOMS_LIST:
-        QObject::connect(reply, SIGNAL(finished()), this, SLOT(roomsListReceivedSlot()));
-        break;
-    default:
-        break;
+    if (index) {
+        return serverText.left(index);
     }
 
-    reply->connect(reply, SIGNAL(error(QNetworkReply::NetworkError)), this,
-                   SLOT(errorSlot(QNetworkReply::NetworkError)));
-    // reply->connect(reply, SIGNAL(sslErrors(QList<QSslError>)),  this, SLOT(sslErrorsSlot(QList<QSslError>)));
+    return serverText;
 }
 
-void LoginService::connectedSlot()
-{
-    // emit errorWhenConnectingToServer("teste");
-    qDebug(jtLoginService) << "CONNECTED in server!";
-    refreshTimer->start(REFRESH_PERIOD);
-    roomsListReceivedSlot();
-    connected = true;
-}
+int getServerGuessedMaxUsers(const QString &serverName, int serverPort) {
+    if (serverName.contains("discordonlinejammingcentral"))
+        return 10;
 
-void LoginService::roomsListReceivedSlot()
-{
-    QString json = QString(pendingReply->readAll());
-    handleJson(json);
-}
+    if (serverName.contains("ninbot") && serverPort == 2051)
+        return 16;
 
-void LoginService::handleJson(const QString &json)
-{
-    if (json.isEmpty())
-        return;
-    QJsonDocument document = QJsonDocument::fromJson(QByteArray(json.toStdString().c_str()));
-    QJsonObject root = document.object();
-    if (!connected) {// first time handling json?
-        bool clientIsServerCompatible = root["clientCompatibility"].toBool();
-        bool newVersionAvailable = root["newVersionAvailable"].toBool();
+    if (serverName.contains("musicorner") || serverName.contains("cockos"))
+        return 4;
 
-        if (!clientIsServerCompatible) {
-            refreshTimer->stop();
-            connected = false;
-            emit incompatibilityWithServerDetected();
-            return;
-        }
-
-        if (newVersionAvailable)
-            emit newVersionAvailableForDownload();
-    }
-
-    QJsonArray allRooms = root["rooms"].toArray();
-    QList<RoomInfo> publicRooms;
-    for (int i = 0; i < allRooms.size(); ++i) {
-        QJsonObject jsonObject = allRooms[i].toObject();
-        Login::RoomInfo roomInfo = buildRoomInfoFromJson(jsonObject);
-        publicRooms.append(roomInfo);
-
-        QString lastChordProgression = "" ; //store an empty chord progression by default
-        if (jsonObject.contains("lastChordProgression"))
-            lastChordProgression = jsonObject["lastChordProgression"].toString();
-        QString key = getRoomInfoUniqueName(roomInfo);
-        lastChordProgressions.insert(key, lastChordProgression);
-    }
-    emit roomsListAvailable(publicRooms);
-}
-
-QString LoginService::getChordProgressionFor(const RoomInfo &roomInfo) const
-{
-    QString key = getRoomInfoUniqueName(roomInfo);
-    if (lastChordProgressions.contains(key))
-        return lastChordProgressions[key];
-
-    return ""; //no chord progression available for this roomInfo
-}
-
-void LoginService::sendChordProgressionToServer(const QString &userName,
-                                                const QString serverName,
-                                                quint32 serverPort,
-                                                const QString &chordProgression)
-{
-    QUrlQuery query = HttpParamsFactory::createParametersToUpdateLastChordProgression(userName, serverName, serverPort, chordProgression);
-    sendCommandToServer(query);
-}
-
-QString LoginService::getRoomInfoUniqueName(const Login::RoomInfo &roomInfo)
-{
-    return roomInfo.getName() + ":" + roomInfo.getPort();
+    return 8;
 }
 
 RoomInfo LoginService::buildRoomInfoFromJson(const QJsonObject &jsonObject)
 {
-    long long id = jsonObject.value("id").toVariant().toLongLong();
-    QString typeString = jsonObject["type"].toString();// ninjam OR realtime
+    auto serverNameText = jsonObject.contains("name") ? jsonObject["name"].toString() : QString("Error");
+    auto name =  getServerName(serverNameText);
+    int port = getServerPort(serverNameText);
+    // The directory sends counts as strings or numbers. user_count can be
+    // stale and cannot tell us how many musicians are in the users array.
+    const int advertised = jsonObject.value("user_max").toVariant().toInt();
+    const int limit = jsonObject.value("user_limit").toVariant().toInt();
+    int maxUsers = advertised > 0 ? advertised :
+                   limit > 0 ? limit : getServerGuessedMaxUsers(name, port);
+    auto streamLink = jsonObject.contains("stream") ? jsonObject["stream"].toString() : QString("");
+    int bpi = jsonObject.contains("bpi") ? jsonObject["bpi"].toString().toInt() : 16;
+    int bpm = jsonObject.contains("bpm") ? jsonObject["bpm"].toString().toInt() : 120;
 
-    Login::RoomTYPE type
-        = (typeString == "ninjam") ? Login::RoomTYPE::NINJAM : Login::RoomTYPE::REALTIME;
-    QString name = jsonObject["name"].toString();
-    int port = jsonObject["port"].toInt();
-    int maxUsers = jsonObject["maxUsers"].toInt();
-    QString streamLink = jsonObject["streamUrl"].toString();
-    int bpi = jsonObject["bpi"].toInt();
-    int bpm = jsonObject["bpm"].toInt();
-
-    QJsonArray usersArray = jsonObject["users"].toArray();
+    auto usersArray = jsonObject.contains("users") ? jsonObject["users"].toArray() : QJsonArray();
     QList<UserInfo> users;
+    bool listedBot = false;
     for (int i = 0; i < usersArray.size(); ++i) {
-        QJsonObject userObject = usersArray[i].toObject();
-        long long userID = userObject.value("id").toVariant().toLongLong();
-        QString userName = userObject.value("name").toString();
-        QString userIp = userObject.value("ip").toString();
-        users.append(Login::UserInfo(userID, userName, userIp));
+        auto userObject = usersArray[i].toObject();
+        auto userName = userObject.contains("name") ? userObject["name"].toString() : QString("Error");
+        listedBot = listedBot || ninjam::client::Service::isBotName(userName);
+        auto userIp = userObject.contains("ip") ? userObject["ip"].toString() : QString("Error");
+        float latitude = userObject.contains("lat") ? userObject["lat"].toString().toFloat() : 0;
+        float longitude = userObject.contains("lon") ? userObject["lon"].toString().toFloat() : 0;
+        auto countryName = userObject.contains("country") ? userObject["country"].toString() : QString("");
+        auto countryCode = userObject.contains("co") ? userObject["co"].toString() : QString("");
+        users.append(login::UserInfo(userName, userIp, countryName, countryCode, latitude, longitude));
+        users.last().avatarPath = login::avatarRequestPath(userObject["avatar"].toString());
     }
-    return Login::RoomInfo(id, name, port, type, maxUsers, users, 0, bpi, bpm, streamLink);
+    // Ninbot omits the resident bot from these rosters but includes it in
+    // user_max. Cockos lists the bot explicitly and has its own parser.
+    const auto host = name.toLower();
+    const bool residentBot =
+        (host == "ninbot.com" && port >= 2049 && port <= 2054) ||
+        (host == "ninbot.rootsociety.nl" && port == 8001) ||
+        (host == "ninjamer.com" && port >= 2049 && port <= 2052) ||
+        host.contains("discordonlinejammingcentral") || host.contains("mutant");
+    // Listed bots already occupy a slot in isFull() and are deducted by
+    // JamRoomViewPanel. A lower user_limit may already exclude the bot.
+    if (residentBot && !listedBot && (advertised > 0 || limit <= 0))
+        --maxUsers;
+    if (limit > 0 && !listedBot)
+        maxUsers = qMin(maxUsers, limit);
+
+    return RoomInfo(name, port, maxUsers, users, 0, bpi, bpm, streamLink);
 }

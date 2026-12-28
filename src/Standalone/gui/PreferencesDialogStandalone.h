@@ -1,24 +1,25 @@
 #ifndef STANDALONE_PREFERENCES_DIALOG_H
 #define STANDALONE_PREFERENCES_DIALOG_H
 
-#include "PreferencesDialog.h"
+#include <functional>
+#include "gui/PreferencesDialog.h"
 #include "ui_PreferencesDialog.h"
 
-namespace Audio {
+namespace audio {
 class AudioDriver;
 }
 
-namespace Midi {
+namespace midi {
 class MidiDriver;
 }
 
-class StandalonePreferencesDialog : public PreferencesDialog
+class PreferencesDialogStandalone : public PreferencesDialog
 {
     Q_OBJECT
 
 public:
-    StandalonePreferencesDialog(QWidget *parent, bool showAudioControlPanelButton, Audio::AudioDriver *audioDriver, Midi::MidiDriver *midiDriver);
-    void initialize(PreferencesTab initialTab, const Persistence::Settings *settings, const QMap<QString, QString> &jamRecorders) override;
+    PreferencesDialogStandalone(QWidget *parent, bool showAudioControlPanelButton, audio::AudioDriver *audioDriver, midi::MidiDriver *midiDriver);
+    void initialize(PreferencesTab initialTab, const persistence::Settings *settings, const QMap<QString, QString> &jamRecorders) override;
 
 public slots:
     void accept() override;
@@ -27,9 +28,13 @@ public slots:
 
     void clearVstList();
 
+    void addFoundedVstPlugin(const QString &pluginName);
+    void setCurrentScannedVstPlugin(const QString &pluginPath);
+
 signals:
-    void ioPreferencesChanged(QList<bool> midiInputsStatus, int selectedAudioDevice, int firstIn,
-                              int lastIn, int firstOut, int lastOut);
+    void ioPreferencesChanged(QList<bool> midiInputsStatus, QList<bool> syncOutputsStatus,
+                              QString selectedInputAudioDevice, QString selectedOutputAudioDevice,
+                              int firstIn, int lastIn, int firstOut, int lastOut);
 
     void sampleRateChanged(int newSampleRate);
     void bufferSizeChanged(int newBufferSize);
@@ -48,13 +53,14 @@ private slots:
     void addBlackListedPlugins();
     void removeBlackListedPlugins();
 
-    void addVstScanFolder();
-    void removeVstscanFolder();
+    void showDialogToAddVstScanFolder();
+    void removeSelectedVstScanFolder();
 
     void populateLastInputCombo();
     void populateLastOutputCombo();
 
-    void changeAudioDevice(int index);
+    void changeAudioInputDevice(int index);
+    void changeAudioOutputDevice(int index);
 
     void notifySampleRateChanged();
     void notifyBufferSizeChanged();
@@ -67,9 +73,13 @@ protected:
     void populateAllTabs() override;
 
 private:
+    std::function<bool()> validateDirectory;
+    QList<PreferencesTab> tabOrder { TabAudio, TabMidi, TabSync, TabVST, TabMultiTrackRecording, TabMetronome, TabLooper, TabRemember };
+    QComboBox *panLaw;
+    QComboBox *meterRate;
 
-    Audio::AudioDriver *audioDriver;
-    Midi::MidiDriver *midiDriver;
+    audio::AudioDriver *audioDriver;
+    midi::MidiDriver *midiDriver;
 
     void selectAudioTab();
     void selectMidiTab();
@@ -84,9 +94,10 @@ private:
     void populateAudioTab();
 
     void populateMidiTab();
+    void populateSyncTab();
 
-    void createWidgetsToNewFolder(QString path);
-    void updateVstList(QString path);
+    void createWidgetsToNewFolder(const QString &path);
+
     void updateBlackBox();
     void clearScanFolderWidgets();
 

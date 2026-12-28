@@ -2,15 +2,76 @@
     This file contain common stylesheet to all tracks: local tracks, ninjam tracks and track groups.
 */
 
-
-/* Basic boost (-12, 0, +12) buttons stylesheet:
+/* Basic boost button stylesheet:
 --------------------------------------*/
-#buttonBoostMinus12,
-#buttonBoostPlus12,
-#buttonBoostZero
+BoostSpinBox
 {
-   margin: 0px;
-   font-size: 8px;
+    padding: 0px;
+    margin: 0px;
+}
+
+BoostSpinBox > QToolButton
+{
+    border: transparent;
+    margin: 0px;
+    padding: 1px;
+
+    max-width: 12px;
+    max-height: 12px;
+}
+
+#boostSpinBox > QToolButton:enabled:hover:!pressed,
+#roomStrip #roomBoost > QToolButton:enabled:hover:!pressed
+{
+    border-image: none;
+    border: 1px solid;
+    border-color: palette(light) palette(dark) palette(dark) palette(light);
+    background: palette(button);
+    padding: 0px;
+}
+
+QLabel#recordingIndicator
+{
+    color: #ef3038;
+    background: transparent;
+    font-weight: bold;
+}
+
+
+/* Gain arrows are momentary controls. Keep their geometry on press. */
+#boostSpinBox > QToolButton:enabled:pressed,
+#roomStrip #roomBoost > QToolButton:enabled:pressed
+{
+    border-image: none;
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
+NinjamTrackView[horizontal="false"] BoostSpinBox,
+LocalTrackView BoostSpinBox
+{
+    min-width: 18px;
+}
+
+NinjamTrackView[horizontal="true"] BoostSpinBox
+{
+    min-height: 18px;
+}
+
+#soloButton,
+#muteButton,
+#buttonStereoInversion,
+#buttonLooper,
+#lowCutButton,
+#receiveButton
+{
+    padding: 1px;
+    min-width: 16px;
+    min-height: 16px;
+    max-height: 16px;
+    max-width: 16px;
+    width: 16px;
+    height: 16px;
 }
 
 #soloButton,
@@ -18,8 +79,14 @@
 {
     font-size: 9px;
     border-color: rgb(110,110,110);
-    padding: 2px;
     color: rgb(50,50,50);
+}
+
+#soloButton:disabled,
+#muteButton:disabled
+{
+    color: rgba(0, 0, 0, 30);
+    border-color: rgba(0, 0, 0, 40);
 }
 
 /* button stereo inversion */
@@ -27,44 +94,14 @@ QPushButton#buttonStereoInversion
 {
     background-repeat: none;
     background-position: center center;
-    max-width: 8px;
-    max-height: 12px;
     background-color: rgb(235, 235, 235);
 }
 
-LocalTrackView[unlighted="true"] #buttonStereoInversion,
-QPushButton#buttonStereoInversion[enabled="false"]
+LocalTrackView[unlighted="true"] #buttonStereoInversion
 {
     background-color: rgba(0, 0, 0, 30);
 }
 
-
-QPushButton#buttonStereoInversion:!checked
-{
-    background-image: url(':/images/stereo_normal.png');
-}
-
-QPushButton#buttonStereoInversion:checked
-{
-    background-image: url(':/images/stereo_inverted.png');
-}
-
-
-/* The small label used to show the max peak below peak meters
---------------------------------------------------------------*/
-
-BaseTrackView #peaksDbLabel
-{
-    font-size: 8px;
-    qproperty-alignment: AlignCenter;
-    color: rgba(0, 0, 0, 120);
-    padding: 1px;
-    min-width: 15px;
-}
-BaseTrackView #peaksDbLabel:hover{
-    background-color: rgba(255,255,255, 30);
-    color: black;
-}
 
 /* Pan slider and LR labels
 ----------------------------*/
@@ -75,34 +112,24 @@ BaseTrackView #peaksDbLabel:hover{
 }
 
 #labelPanR,
-#labelPanL{
+#labelPanL
+{
     color: rgba(0, 0, 0, 160);
     font-size: 9px;
 }
 
 BaseMeter
 {
-    min-width: 4px;
-    min-height: 4px;
+    min-width: 15px;
+    min-height: 15px;
     background-color: rgba(0, 0, 0, 20);
 }
-
-/*
-Peak meter color when the tracks are "disabled". For local tracks this color is
-used when xmit is off, and for remote tracks (ninjam tracks) this color is used when
-user is not transmiting.
------------------------------------------------------------------------------------*/
-
-BaseTrackView[unlighted="true"] BaseMeter{
-    background-color: rgba(0, 0, 0, 15);
-}
-
-
 
 /* TrackGroupView is the 'container' for tracks/subchannels in local tracks or ninjam tracks.
 ----------------------------------------------------------------------------------------------*/
 
-TrackGroupView {
+TrackGroupView
+{
     border: none;
     background-color: none;
 }

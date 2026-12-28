@@ -2,74 +2,102 @@
 #define LOCAL_TRACK_VIEW_H
 
 #include "BaseTrackView.h"
-#include "PeakMeter.h"
+#include "gui/widgets/PeakMeter.h"
+
 #include <QPushButton>
 
 class FxPanel;
 
-namespace Audio {
+namespace audio {
 class LocalInputNode;
 }
+
+class LooperWindow;
 
 class LocalTrackView : public BaseTrackView
 {
     Q_OBJECT
 
 public:
-    LocalTrackView(Controller::MainController *mainController, int channelIndex);
+    struct PreviewOnly {};
+    explicit LocalTrackView(PreviewOnly);
+    LocalTrackView(controller::MainController *mainController, int channelIndex);
 
-    void setInitialValues(float initialGain, BaseTrackView::Boost boostValue, float initialPan, bool muted, bool stereoInverted);
+    void setInitialValues(float initialGain, int boostDb, float initialPan, bool muted, bool stereoInverted);
 
     virtual ~LocalTrackView();
+
+    void enableLopperButton(bool enabled);
+
+    void updateStyleSheet() override;
 
     void closeAllPlugins();
 
     void detachMainController();
 
-    inline int getInputIndex() const
-    {
-        return getTrackID();
-    }
+    int getInputIndex() const;
 
-    Audio::LocalInputNode *getInputNode() const;
+    audio::LocalInputNode *getInputNode() const;
 
-    virtual void setUnlightStatus(bool unlighted);
+    virtual void setActivatedStatus(bool unlighted) override;
 
-    virtual void setPeakMetersOnlyMode(bool peakMetersOnly, bool runningInMiniMode);
-    void togglePeakMetersOnlyMode(bool runninsInMiniMode);
+    virtual void setPeakMetersOnlyMode(bool peakMetersOnly);
+    void togglePeakMetersOnlyMode();
 
-    inline bool isShowingPeakMetersOnly() const { return peakMetersOnly; }
+    bool isShowingPeakMetersOnly() const;
 
-    QSize sizeHint() const;
+    QSize sizeHint() const override;
 
     virtual void reset();
 
     void mute(bool b);
     void solo(bool b);
-    void initializeBoostButtons(Boost boostValue);
 
-    void useSmallSpacingInLayouts(bool useSmallSpacing);
-    inline bool isUsingSmallSpacingInLayouts() const { return usingSmallSpacing; }
+    void setTintColor(const QColor &color) override;
+
+signals:
+    void openLooperEditor(uint trackIndex);
 
 protected:
-    Audio::LocalInputNode *inputNode;
-    QPushButton *buttonStereoInversion;
+    audio::LocalInputNode *inputNode;
 
-    void refreshStyleSheet() override;
+    QPushButton *buttonStereoInversion;
+    QPushButton *buttonLooper;
+
+    bool peakMetersOnly;
 
     virtual void setupMetersLayout();
 
+    void bindThisViewWithTrackNodeSignals() override;
+
+    void translateUI() override;
+
 private:
-    bool usingSmallSpacing;
     QPushButton *createStereoInversionButton();
+    QPushButton *createLooperButton();
 
     bool inputIsUsedByThisTrack(int inputIndexInAudioDevice) const;
-    bool peakMetersOnly;
     void deleteWidget(QWidget *widget);
+
+    class LooperIconFactory;
+
+    static LooperIconFactory looperIconFactory;
 
 private slots:
     void setStereoInversion(bool stereoInverted);
+    void updateLooperButtonIcon();
 
 };
+
+
+inline bool LocalTrackView::isShowingPeakMetersOnly() const
+{
+    return peakMetersOnly;
+}
+
+inline int LocalTrackView::getInputIndex() const
+{
+    return getTrackID();
+}
 
 #endif

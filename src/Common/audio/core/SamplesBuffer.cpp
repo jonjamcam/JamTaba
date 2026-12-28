@@ -2,53 +2,70 @@
 #include <QDebug>
 #include <cmath>
 #include <algorithm>
+#include <cstring>
 
-using namespace Audio;
-// +++++++++++++++++=
-
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+using audio::SamplesBuffer;
+using audio::AudioPeak;
 
 const SamplesBuffer SamplesBuffer::ZERO_BUFFER(1, 0);
 
 SamplesBuffer::SamplesBuffer(unsigned int channels) :
-    channels(channels),
-    frameLenght(0),
-    rmsRunningSum(0.0f),
-    rmsWindowSize(13230) //300 ms in 44100 KHz
+    SamplesBuffer(channels, 0)
 {
-    if (channels == 0)
-        qCritical() << "AudioSamplesBuffer::channels == 0";
-    for (unsigned int c = 0; c < channels; ++c)
-        samples.push_back(std::vector<float>());
 
-    squaredSums[0] = squaredSums[1] = 0.0f;
-    lastRmsValues[0] = lastRmsValues[1] = 0.0f;
-    summedSamples = 0;
 }
 
 SamplesBuffer::SamplesBuffer(unsigned int channels, unsigned int frameLenght) :
     channels(channels),
     frameLenght(frameLenght),
     rmsRunningSum(0.0f),
-    rmsWindowSize(13230) //300 ms in 44100 KHz
+    summedSamples(0),
+    rmsWindowSize(13230) // 300 ms in 44100 KHz
 {
     for (unsigned int c = 0; c < channels; ++c)
-        samples.push_back(std::vector<float>(frameLenght));
+        samples.emplace_back(frameLenght);
+
+    squaredSums[0] = squaredSums[1] = 0.0f;
+    lastRmsValues[0] = lastRmsValues[1] = 0.0f;
+    summedSamples = 0;
 }
 
 SamplesBuffer::SamplesBuffer(const SamplesBuffer &other) :
-    channels(other.channels),
-    frameLenght(other.frameLenght),
-    samples(other.samples),
-    rmsRunningSum(other.rmsRunningSum),
-    rmsWindowSize(other.rmsWindowSize)
+      channels(other.channels),
+      frameLenght(other.frameLenght),
+      rmsRunningSum(other.rmsRunningSum),
+      summedSamples(other.summedSamples),
+      rmsWindowSize(other.rmsWindowSize),
+      samples(other.samples)
 {
     // qWarning() << "Samples Buffer copy constructor!";
+    squaredSums[0] = other.squaredSums[0];
+    squaredSums[1] = other.squaredSums[1];
+
+    lastRmsValues[0] = other.lastRmsValues[0];
+    lastRmsValues[1] = other.lastRmsValues[1];
 }
 
-SamplesBuffer::~SamplesBuffer()
+SamplesBuffer &SamplesBuffer::operator=(const SamplesBuffer &other)
 {
+    this->channels = other.channels;
+    this->frameLenght = other.frameLenght;
+    this->rmsRunningSum = other.rmsRunningSum;
+    this->rmsWindowSize = other.rmsWindowSize;
+    this->summedSamples = other.summedSamples;
+
+    squaredSums[0] = other.squaredSums[0];
+    squaredSums[1] = other.squaredSums[1];
+
+    lastRmsValues[0] = other.lastRmsValues[0];
+    lastRmsValues[1] = other.lastRmsValues[1];
+
+    this->samples = other.samples;
+
+    return *this;
 }
+
+SamplesBuffer::~SamplesBuffer() = default;
 
 void SamplesBuffer::setRmsWindowSize(int samples)
 {
@@ -58,7 +75,7 @@ void SamplesBuffer::setRmsWindowSize(int samples)
 void SamplesBuffer::invertStereo()
 {
     if (channels != 2)
-        return; //trying invert a non stereo buffer
+        return; // trying invert a non stereo buffer
 
     std::iter_swap(samples.begin(), samples.begin() + 1); // swap first and second channels
 }
@@ -69,8 +86,6 @@ void SamplesBuffer::discardFirstSamples(unsigned int samplesToDiscard)
     int toCopy = frameLenght - toDiscard;
     uint newFrameLenght = frameLenght - toDiscard;
     for (uint c = 0; c < channels; ++c) {
-        //std::rotate(samples[c].begin(), samples[c].begin() + toDiscard, samples[c].end());
-         //samples[c].erase(samples[c].begin(), samples[c].begin() + toDiscard);
         std::copy_n(samples[c].begin() + toDiscard, toCopy, samples[c].begin());
     }
     setFrameLenght(newFrameLenght);
@@ -86,16 +101,17 @@ void SamplesBuffer::append(const SamplesBuffer &other)
 
 float *SamplesBuffer::getSamplesArray(unsigned int channel) const
 {
-    if (channel > samples.size())
-        channel = 0;
+    Q_ASSERT(channel < samples.size());
+
     return const_cast<float *>(&(samples[channel][0]));
 }
 
 void SamplesBuffer::applyGain(float gainFactor, float boostFactor)
 {
+    const float scaleFactor = gainFactor * boostFactor;
     for (unsigned int c = 0; c < channels; ++c) {
         for (unsigned int i = 0; i < frameLenght; ++i)
-            samples[c][i] *= (gainFactor * boostFactor);
+            samples[c][i] *= scaleFactor;
     }
 }
 
@@ -147,47 +163,58 @@ void SamplesBuffer::applyGain(float gainFactor, float leftGain, float rightGain,
             samples[0][i] *= finalLeftGain;
             samples[1][i] *= finalRightGain;
         }
-    } else {
+    }
+    else {
         applyGain(gainFactor, boostFactor);
     }
 }
 
 void SamplesBuffer::zero()
 {
-    for (unsigned int c = 0; c < channels; ++c)
-        std::fill(samples[c].begin(), samples[c].end(), (float)0);
+    if (!frameLenght)
+        return;
+
+    const uint bytesToProcess = frameLenght * sizeof(float);
+    for (unsigned int c = 0; c < channels; ++c) {
+        Q_ASSERT(samples[c].size() >= frameLenght);
+        memset(&(samples[c][0]), 0, bytesToProcess);
+    }
 }
 
 AudioPeak SamplesBuffer::computePeak()
 {
-    float abs; //max peak absolute value
+    float abs; // max peak absolute value
     float maxPeaks[2] = {0};// left and right peaks
-    for (unsigned int c = 0; c < channels; ++c) {
+	unsigned maxChan = qMin(2u, static_cast<unsigned>(channels)); // don't loop and mul/add twice if only one channel
+
+    for (unsigned int c = 0; c < maxChan; ++c) {
         float maxPeak = 0;
+		const std::vector<float>& chanSamples = samples[c]; // optimize costly stl vector access out of the inner loop
         for (unsigned int i = 0; i < frameLenght; ++i) {
+            // max peak
+            abs = chanSamples[i]; // access inner std:svector array only once, use it for square value below
+			if(abs<0) abs = -abs; // std::fabs is very slow, just negate if needed
 
-            //max peak
-            abs = std::fabs(samples[c][i]);
-            if (abs > maxPeak)
-                maxPeak = abs;
-            maxPeaks[c] = maxPeak;
+            if (abs > maxPeak) maxPeak = abs;
 
-            //rms running squared sum
-            squaredSums[c] += samples[c][i] * samples[c][i]; // squaring every sample and summing
+            // rms running squared sum
+            squaredSums[c] += abs * abs; // squaring every sample and summing
         }
+		maxPeaks[c] = maxPeak;
         summedSamples += frameLenght;
     }
+
     if (isMono()) {
         maxPeaks[1] = maxPeaks[0];
         squaredSums[1] = squaredSums[0];
     }
 
-    //time to compute new rms values?
+    // time to compute new rms values?
     if (summedSamples >= rmsWindowSize) {
         lastRmsValues[0] = std::sqrt(squaredSums[0]/summedSamples);
         lastRmsValues[1] = std::sqrt(squaredSums[1]/summedSamples);
 
-        squaredSums[0] = squaredSums[1] = 0.0f; //reinitialize the rms running sum
+        squaredSums[0] = squaredSums[1] = 0.0f; // reinitialize the rms running sum
         summedSamples = 0;
     }
 
@@ -201,49 +228,58 @@ int SamplesBuffer::computeRmsWindowSize(int sampleRate, int windowTimeInMs)
 
 void SamplesBuffer::add(const SamplesBuffer &buffer, int internalWriteOffset)
 {
-    unsigned int framesToProcess = std::min((int)frameLenght, buffer.getFrameLenght());
+	const uint framesToProcess = std::min(static_cast<uint>(frameLenght), buffer.getFrameLenght());
+
     if (buffer.channels >= channels) {
         for (unsigned int c = 0; c < channels; ++c) {
-            for (unsigned int s = 0; s < framesToProcess; ++s)
-                samples[c][s + internalWriteOffset] += buffer.samples[c][s];
+	        auto& chanSamples = samples[c]; // save costly loop access to vector sub float array
+			const auto& bufChanSamples = buffer.samples[c]; // save costly loop access to vector sub float array
+
+            for (unsigned int s = 0; s < framesToProcess; ++s) {
+                Q_ASSERT(s + internalWriteOffset < chanSamples.size());
+                chanSamples[s + internalWriteOffset] += bufChanSamples[s];
+            }
         }
-    } else {// samples is stereo and buffer is mono
+    }
+    else { // samples is stereo and buffer is mono
+	    auto& chanSamples0 = samples[0]; // save costly loop access to vector sub float array
+	    auto& chanSamples1 = samples[1]; // save costly loop access to vector sub float array
+		const auto& bufChanSamples0 = buffer.samples[0]; // save costly loop access to vector sub float array
+
         for (unsigned int s = 0; s < framesToProcess; ++s) {
-            samples[0][s + internalWriteOffset] += buffer.samples[0][s];
-            samples[1][s + internalWriteOffset] += buffer.samples[0][s];
+            Q_ASSERT(s + internalWriteOffset < chanSamples0.size());
+            Q_ASSERT(s + internalWriteOffset < chanSamples1.size());
+	        const auto monoBufferSampleAtIndex  = bufChanSamples0[s];
+            chanSamples0[s + internalWriteOffset] += monoBufferSampleAtIndex;
+            chanSamples1[s + internalWriteOffset] += monoBufferSampleAtIndex;
         }
     }
 }
 
-void SamplesBuffer::add(unsigned int channel, float *samples, int samplesToAdd)
+void SamplesBuffer::add(uint channel, float *samples, uint samplesToAdd)
 {
-    if (channel < channels) {
-        void *dest = &(this->samples[channel][0]);
-        memcpy(dest, samples, std::min((int)frameLenght, samplesToAdd) * sizeof(float));
-    } else {
-        qWarning() << "wrong channel " << channel;
-    }
+    Q_ASSERT(channel < channels && channels == this->samples.size());
+    Q_ASSERT(samplesToAdd <= frameLenght && samplesToAdd <= this->samples[channel].size());
+
+    void *dest = &(this->samples[channel][0]);
+    const uint bytesToCopy = std::min(static_cast<uint>(frameLenght), samplesToAdd) * sizeof(float);
+    memcpy(dest, samples, bytesToCopy);
 }
 
-void SamplesBuffer::add(int channel, int sampleIndex, float sampleValue)
+void SamplesBuffer::add(uint channel, uint sampleIndex, float sampleValue)
 {
-    if (channelIsValid(channel) && sampleIndexIsValid(sampleIndex))
-        samples[channel][sampleIndex] += sampleValue;
-    else
-        qWarning() << "channel ("<<channel<<") or sampleIndex ("<<sampleIndex<<") invalid";
+    Q_ASSERT(channel < channels && channels == samples.size());
+    Q_ASSERT(sampleIndex < samples[channel].size());
+
+    samples[channel][sampleIndex] += sampleValue;
 }
 
-void SamplesBuffer::set(int channel, int sampleIndex, float sampleValue)
+void SamplesBuffer::set(uint channel, uint sampleIndex, float sampleValue)
 {
-    if (channelIsValid(channel) && sampleIndexIsValid(sampleIndex))
-        samples[channel][sampleIndex] = sampleValue;
-    else
-        qWarning() << "channel ("<<channel<<") or sampleIndex ("<<sampleIndex<<") invalid";
-}
+    Q_ASSERT(channel < channels && channels <= samples.size());
+    Q_ASSERT(sampleIndex < samples[channel].size());
 
-int SamplesBuffer::getFrameLenght() const
-{
-    return this->frameLenght;
+    samples[channel][sampleIndex] = sampleValue;
 }
 
 void SamplesBuffer::setToMono()
@@ -259,8 +295,10 @@ void SamplesBuffer::setToStereo()
         for (uint c = 0; c < channelsToAdd; ++c)
             samples.push_back(std::vector<float>(frameLenght));
     }
+
     for (unsigned int c = 0; c < samples.size(); ++c)
         samples[c].resize(frameLenght);
+
     this->channels = 2;
 }
 
@@ -269,11 +307,12 @@ void SamplesBuffer::set(const SamplesBuffer &buffer)
     set(buffer, 0, std::min(buffer.frameLenght, frameLenght), 0);
 }
 
-float SamplesBuffer::get(int channel, int sampleIndex) const
+float SamplesBuffer::get(uint channel, uint sampleIndex) const
 {
-    if (!channelIsValid(channel) || !sampleIndexIsValid(sampleIndex))
-        return 0;
-    return samples[channel][sampleIndex ];
+    Q_ASSERT(channel < channels);
+    Q_ASSERT(sampleIndex < samples[channel].capacity());
+
+    return samples[channel][sampleIndex];
 }
 
 void SamplesBuffer::setFrameLenght(unsigned int newFrameLenght)
@@ -290,52 +329,60 @@ void SamplesBuffer::setFrameLenght(unsigned int newFrameLenght)
 
 void SamplesBuffer::set(const SamplesBuffer &buffer, int bufferChannelOffset, int channelsToCopy)
 {
-    if (buffer.channels <= 0 || channels <= 0)
+    if (buffer.channels == 0 || channels == 0)
         return;
-    int framesToCopy = std::min(buffer.getFrameLenght(), (int)frameLenght);
-    int channelsToProcess = std::min(channelsToCopy, std::min(buffer.getChannels(), (int)channels));
-    if (channelsToProcess + bufferChannelOffset <= buffer.getChannels()) {// avoid invalid channel index
-        int bytesToCopy = framesToCopy * sizeof(float);
-        for (int c = 0; c < channelsToProcess; ++c)
-            memcpy((void *)getSamplesArray(c), buffer.getSamplesArray(
-                       c + bufferChannelOffset), bytesToCopy);
+
+    int framesToCopy = std::min(buffer.getFrameLenght(), frameLenght);
+    int channelsToProcess = std::min(channelsToCopy, std::min(buffer.getChannels(), static_cast<int>(channels)));
+
+    if (channelsToProcess + bufferChannelOffset > buffer.getChannels())
+        return; // avoid crash acessing invalid memory
+
+    int bytesToCopy = framesToCopy * sizeof(float);
+    for (int c = 0; c < channelsToProcess; ++c) {
+        memcpy((void *)getSamplesArray(c), buffer.getSamplesArray(c + bufferChannelOffset), bytesToCopy);
     }
 }
 
-void SamplesBuffer::set(const SamplesBuffer &buffer, unsigned int bufferOffset,
-                        unsigned int samplesToCopy, unsigned int internalOffset)
+void SamplesBuffer::set(const SamplesBuffer &buffer, uint bufferOffset, uint samplesToCopy, uint internalOffset)
 {
-    if (buffer.channels <= 0 || channels <= 0)
+    if (buffer.channels == 0 || channels == 0)
         return;
 
     unsigned int framesToProcess = std::min(samplesToCopy, buffer.getFrameLenght() - bufferOffset);
-    if (framesToProcess > buffer.frameLenght)// não processa mais samples do que a quantidade existente em buffer
-        framesToProcess = buffer.frameLenght;
-    if ((int)(internalOffset + framesToProcess) > this->getFrameLenght())
+    if (framesToProcess + bufferOffset > buffer.frameLenght) // fixing bug in some built-in metronome sounds
+        return ;
+
+    if ((uint)(internalOffset + framesToProcess) > this->getFrameLenght())
         framesToProcess = (internalOffset + framesToProcess) - this->getFrameLenght();
+
+    const uint bytesToProcess = framesToProcess * sizeof(float);
+    if (!bytesToProcess)
+        return;
 
     if (channels == buffer.channels) {// channels number are equal
         for (unsigned int c = 0; c < channels; ++c) {
-            for (unsigned int s = 0; s < framesToProcess; ++s)
-                samples[c][s + internalOffset] = buffer.samples[c][s + bufferOffset];
+            std::memcpy(&(samples[c][internalOffset]), &(buffer.samples[c][bufferOffset]), bytesToProcess);
         }
-    } else {// different number of channels
-        if (!isMono()) {// copy every &buffer samples to LR in this buffer
+    }
+    else { // different number of channels
+        if (!isMono()) { // copy every &buffer samples to LR in this buffer
             if (!buffer.isMono()) {
                 int channelsToCopy = qMin(channels, buffer.channels);
                 for (int c = 0; c < channelsToCopy; ++c) {
-                    for (unsigned int s = 0; s < framesToProcess; ++s)
-                        samples[c][s + internalOffset] = buffer.samples[c][s + bufferOffset];
+                    Q_ASSERT(internalOffset < samples[c].size());
+                    Q_ASSERT(bufferOffset < buffer.samples[c].size());
+                    Q_ASSERT(bufferOffset + framesToProcess < buffer.samples[c].size());
+                    Q_ASSERT(internalOffset + framesToProcess < samples[c].size());
+                    std::memcpy(&(samples[c][internalOffset]), &(buffer.samples[c][bufferOffset]), bytesToProcess);
                 }
             } else {
-                for (unsigned int s = 0; s < framesToProcess; ++s) {
-                    samples[0][s + internalOffset] = buffer.samples[0][s + bufferOffset];
-                    samples[1][s + internalOffset] = buffer.samples[0][s + bufferOffset];
-                }
+                std::memcpy(&(samples[0][internalOffset]), &(buffer.samples[0][bufferOffset]), bytesToProcess);
+                std::memcpy(&(samples[1][internalOffset]), &(buffer.samples[0][bufferOffset]), bytesToProcess);
             }
-        } else {// this buffer is mono, but the buffer in parameter is not! Mix down the stereo samples in one mono sample value.
+        } else { // this buffer is mono, but the buffer in parameter is not! Mix down the stereo samples in one mono sample value.
             for (unsigned int s = 0; s < framesToProcess; ++s) {
-                int index = s + bufferOffset;
+                const int index = s + bufferOffset;
                 float v = (buffer.samples[0][index] + buffer.samples[1][index])/2.0f;
                 samples[0][s + internalOffset] = v;
             }

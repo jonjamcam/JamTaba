@@ -7,17 +7,24 @@
 #include "Configurator.h"
 #include "CacheHeader.h"
 
-using namespace Persistence;
+using persistence::CacheEntry;
+using persistence::UsersDataCache;
+using persistence::UsersDataCacheHeader;
 
-const quint32 UsersDataCacheHeader::REVISION = 2; // added low cut in revision 2
+/**
+   - Added 3 low cut states (off, normal and drastic) in revision 3
+   - Added instrument index in revision 4
+*/
+const quint32 UsersDataCacheHeader::REVISION = 4;
 
 const bool CacheEntry::DEFAULT_MUTED = false;
-const bool CacheEntry::DEFAULT_LOW_CUT = false;
+const quint8 CacheEntry::DEFAULT_LOW_CUT_STATE = 0; // OFF state is default
 const float CacheEntry::DEFAULT_GAIN = 1.0f;
 const float CacheEntry::DEFAULT_PAN = 0.0f;
 const float CacheEntry::DEFAULT_BOOST = 1.0f;
 const float CacheEntry::PAN_MAX = 4.0f;
 const float CacheEntry::PAN_MIN = -4.0f;
+const qint8 CacheEntry::DEFAULT_INSTRUMENT_INDEX = -1;
 
 // well formed address is an acceptable.
 // no need to validate the number within 8 bits.
@@ -34,17 +41,20 @@ QDataStream &operator<<(QDataStream &stream, const CacheEntry &entry)
            << entry.getGain()
            << entry.getPan()
            << entry.getBoost()
-           << entry.isLowCutActivated();
+           << entry.getLowCutState()
+           << entry.getInstrumentIndex();
 }
 
 QDataStream &operator>>(QDataStream &stream, CacheEntry &entry)
 {
     QString userIp, userName;
     quint8 channelID;
-    bool muted, lowCutActivated;
+    bool muted;
+    int lowCutState;
     float gain, pan, boost;
+    int instrumentIndex;
 
-    stream >> userIp >> userName >> channelID >> muted >> gain >> pan >> boost >> lowCutActivated;
+    stream >> userIp >> userName >> channelID >> muted >> gain >> pan >> boost >> lowCutState >> instrumentIndex;
 
     entry.setUserIP(userIp);
     entry.setUserName(userName);
@@ -53,12 +63,14 @@ QDataStream &operator>>(QDataStream &stream, CacheEntry &entry)
     entry.setGain(gain);
     entry.setPan(pan);
     entry.setBoost(boost);
-    entry.setLowCutActivated(lowCutActivated);
+    entry.setLowCutState(lowCutState);
+    entry.setInstrumentIndex(instrumentIndex);
 
     return stream;
 }
 
 // +++++++++++++++++++++++++++++++++++++++
+
 CacheEntry::CacheEntry(const QString &userIp, const QString &userName, quint8 channelID)
 {
     setUserIP(userIp);
@@ -68,12 +80,23 @@ CacheEntry::CacheEntry(const QString &userIp, const QString &userName, quint8 ch
     setGain(DEFAULT_GAIN);
     setPan(DEFAULT_PAN);
     setBoost(DEFAULT_BOOST);
-    setLowCutActivated(DEFAULT_LOW_CUT);
+    setLowCutState(DEFAULT_LOW_CUT_STATE);
+    setInstrumentIndex(DEFAULT_INSTRUMENT_INDEX);
 }
 
-void CacheEntry::setLowCutActivated(bool activated)
+void CacheEntry::setInstrumentIndex(qint8 index)
 {
-    this->lowCutActivated = activated;
+    instrumentIndex = index;
+}
+
+bool CacheEntry::hasValidInstrumentIndex() const
+{
+    return instrumentIndex >= 0;
+}
+
+void CacheEntry::setLowCutState(quint8 state)
+{
+    this->lowCutState = state;
 }
 
 void CacheEntry::setUserIP(const QString &userIp)
@@ -117,12 +140,12 @@ void CacheEntry::setGain(float gain)
     this->gain = gain;
 }
 
-UsersDataCache::UsersDataCache(const QDir &cacheDir)
-    :CACHE_FILE_NAME("tracks_cache.bin"),
-     cacheDir(cacheDir)
+UsersDataCache::UsersDataCache(const QDir &cacheDir) :
+    CACHE_FILE_NAME("tracks_cache.bin"),
+    cacheDir(cacheDir)
 {
-    //check if the tracks_cache_bin file is in the old dir and copy the file to the 'cache' dir.
-    //This piece of code will be deleted in future versions.
+    // check if the tracks_cache_bin file is in the old dir and copy the file to the 'cache' dir.
+    // This piece of code will be deleted in future versions.
     QDir baseDir = QStandardPaths::writableLocation(QStandardPaths::DataLocation);
     QFile oldCacheFile(baseDir.absoluteFilePath(CACHE_FILE_NAME));
     if (oldCacheFile.exists()) {
@@ -147,14 +170,14 @@ CacheEntry UsersDataCache::getUserCacheEntry(const QString &userIp, const QStrin
     QString userUniqueKey = getUserUniqueKey(userIp, userName, channelID);
     if (cacheEntries.contains(userUniqueKey))
         return cacheEntries[userUniqueKey];
-    return CacheEntry(userIp, userName, channelID);// return a entry using default values for pan, gain, mute, etc.
+
+    return CacheEntry(userIp, userName, channelID); // return a entry using default values for pan, gain, mute, etc.
 }
 
 void UsersDataCache::updateUserCacheEntry(CacheEntry entry)
 {
-    QString userKey
-        = getUserUniqueKey(entry.getUserIP(), entry.getUserName(), entry.getChannelID());
-    cacheEntries.insert(userKey, entry);// replace the last value or insert
+    QString userKey = getUserUniqueKey(entry.getUserIP(), entry.getUserName(), entry.getChannelID());
+    cacheEntries.insert(userKey, entry); // replace the last value or insert
 }
 
 QString UsersDataCache::getUserUniqueKey(const QString &userIp, const QString &userName,
@@ -199,7 +222,7 @@ void UsersDataCache::writeCacheEntriesToFile()
 
         qCDebug(jtCache) << cacheEntries.size() << " items stored in tracks cache file!";
     } else {
-        qCCritical(jtCache) << "Can't open the tracks cache file in"
+        qCritical() << "Can't open the tracks cache file in"
                             << QFileInfo(cacheFile).absoluteFilePath();
     }
 }

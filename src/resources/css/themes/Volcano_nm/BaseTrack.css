@@ -13,9 +13,6 @@
     color: rgb(50,50,50);
 }
 
-#buttonBoostMinus12,
-#buttonBoostPlus12,
-#buttonBoostZero,
 #soloButton,
 #muteButton,
 QPushButton#buttonStereoInversion
@@ -25,34 +22,11 @@ QPushButton#buttonStereoInversion
     stop: 1.0 #FFB301);
 }
 
-
-#buttonBoostMinus12,
-#buttonBoostPlus12,
-#buttonBoostZero
-{
-   padding: 1px;
-   padding-top: 3px;
-   padding-bottom: 3px;
-   border-radius: 2px;
-}
-
 QPushButton#buttonStereoInversion:checked
 {
     background-color: #B35925;
 }
 
-#buttonBoostMinus12:checked,
-#buttonBoostPlus12:checked,
-#buttonBoostZero:checked
-{
-    background-color: #B35925;
-    color: rgba(0, 0, 0, 160);
-    border-radius: 2px;
-}
-
-#buttonBoostMinus12:hover,
-#buttonBoostPlus12:hover,
-#buttonBoostZero:hover,
 #soloButton:hover,
 #muteButton:hover
 {
@@ -68,15 +42,6 @@ QPushButton#buttonStereoInversion:hover
     border-radius: 2px;
 }
 
-#buttonBoostMinus12:hover:checked,
-#buttonBoostPlus12:hover:checked,
-#buttonBoostZero:hover:checked
-{
-    background-color: #e56318;
-    border-radius: 2px;
-    border-color: rgb(20, 20, 20)
-}
-
 QPushButton#buttonStereoInversion:hover:checked
 {
     background-color: #e56318;
@@ -84,26 +49,23 @@ QPushButton#buttonStereoInversion:hover:checked
 }
 
 /* button colors when the track is NOT xmiting */
-BaseTrackView[unlighted="true"] #buttonBoostMinus12,
-BaseTrackView[unlighted="true"] #buttonBoostZero,
-BaseTrackView[unlighted="true"] #buttonBoostPlus12,
 BaseTrackView[unlighted="true"] #soloButton,
 BaseTrackView[unlighted="true"] #muteButton,
-BaseTrackView[unlighted="true"] QPushButton#buttonStereoInversion
+BaseTrackView[unlighted="true"] QPushButton#buttonStereoInversion,
+BaseTrackView[unlighted="true"] BoostSpinBox
 {
     background-color: rgba(0, 0, 0, 30);
     border: none;
 }
 
-#buttonBoostZero:checked
+BaseTrackView[unlighted="true"] #muteButton:checked,
+BaseTrackView[unlighted="true"] #soloButton:checked
 {
-    border-bottom: none;
-    border-top: none;
-    border-style: solid;
-    border-color: rgba(0, 0, 0, 60);
+    color: rgb(220, 220, 220);
 }
 
-#soloButton, #muteButton
+#soloButton,
+#muteButton
 {
     border: 1px outset #68300F;
 }
@@ -134,36 +96,18 @@ BaseTrackView[unlighted="true"] QPushButton#buttonStereoInversion
     border-color: rgb(45, 45, 45);
 }
 
-BaseTrackView[unlighted="true"] #buttonStereoInversion:hover:checked,
-BaseTrackView[unlighted="true"] #buttonBoostZero:hover:checked
+BaseTrackView[unlighted="true"] #buttonStereoInversion:hover:checked
 {
     background-color: #e56318;
 }
 
-/* Small Label used to show max peak below peak meters
--------------------------------------------------------*/
-BaseTrackView #peaksDbLabel
-{
-    border: 1px solid rgba(0, 0, 0, 8);
-    background-color: rgba(0, 0, 0, 6);
-}
-
-BaseTrackView[unlighted="true"] #peaksDbLabel
-{
-   border: none;
-   background-color: rgba(0, 0, 0, 10);
-}
-
-
 BaseTrackView
 {
-background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-stop: 0.0 #FFD470,
-stop: 0.15 #FDE09B,
-stop: 0.9 #FDE5A9,
-stop: 1.0 #EF820D);
+    background: none;
 
     border: none; /*1px solid rgb(61, 61, 61);*/
+    border-right: 1px solid rgba(0, 0, 0, 20);
+    border-left: 1px solid rgba(0, 0, 0, 20);
     font-size: 8px;
 }
 
@@ -172,10 +116,12 @@ stop: 1.0 #EF820D);
 /* Setting colors when the track is 'not transmiting'
 -----------------------------------------------------*/
 BaseTrackView[unlighted="true"] #panSlider::handle,         /* pan slider handle */
-BaseTrackView[unlighted="true"] QSlider::handle:vertical    /* track fader handle */
+BaseTrackView[unlighted="true"] QSlider::handle:vertical,    /* track fader handle */
+#panSlider::handle:disabled,
+QSlider::handle:vertical:disabled
 {
-background: rgb(179, 89, 37);
-Border: none;
+    background: rgba(179, 89, 37, 180);
+    border: 1px outset rgba(137, 69, 29, 200);
 }
 
 BaseTrackView[unlighted="true"],                            /* the track */
@@ -197,19 +143,19 @@ BaseTrackView[unlighted="true"] #levelSlider::handle:hover
     background-color: rgb(217, 157, 116);
 }
 
-PeakMeter
-{
-    background-color: rgba(0, 0, 0, 6);
-    border: none;
-}
-
-
 /* TrackGroup - used as container for subchannels
 ---------------------------------------------------*/
 
 TrackGroupView
 {
     border: none;
+    border-radius: 3px;
+
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+    stop: 0.0 #FFD470,
+    stop: 0.15 #FDE09B,
+    stop: 0.9 #FDE5A9,
+    stop: 1.0 #EF820D);
 }
 
 TrackGroupView #topPanel                                /* topPanel is used to show channel name */

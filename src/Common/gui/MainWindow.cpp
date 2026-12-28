@@ -1,92 +1,658 @@
+#include "RoomAvatarHover.h"
 #include "MainWindow.h"
-#include "PreferencesDialog.h"
+#include "Vst3RoomPage.h"
+#include <QTabBar>
+#include <QAction>
+#include "LooperWindow.h"
 #include "LocalTrackView.h"
-#include "audio/core/LocalInputNode.h"
+#include "LocalTrackGroupView.h"
 #include "NinjamRoomWindow.h"
-#include "Highligther.h"
+#include "ninjam/client/Service.h"
+#include "ninjam/client/ServerInfo.h"
+#include "UserNameDialog.h"
+#include "JamRoomViewPanel.h"
+#include "widgets/MapWidget.h"
+#include "widgets/ChatTabWidget.h"
+#include "PreferencesDialog.h"
 #include "PrivateServerDialog.h"
+#include "PrivateServerWindow.h"
+#include "chords/ChordsPanel.h"
+#include "chords/ChatChordsProgressionParser.h"
+#include "chords/ChordProgressionCreationDialog.h"
+#include "widgets/BlinkableButton.h"
+#include "InactivityDetector.h"
+#include "IconFactory.h"
+#include "ThemeLoader.h"
+#include "Highligther.h"
 #include "NinjamController.h"
+#include "MainController.h"
 #include "Utils.h" // TODO refactoring to AudioUtils.h and use namespace
 #include "GuiUtils.h"
-#include "UserNameDialog.h"
+#include "BusyDialog.h"
+#include "UsersColorsPool.h"
+#include "screensaver/ScreensaverBlocker.h"
 #include "log/Logging.h"
-#include "JamRoomViewPanel.h"
-#include "ChordsPanel.h"
-#include "MapWidget.h"
+#include "audio/core/LocalInputNode.h"
+#include "audio/RoomStreamerNode.h"
+#include "performance/PerformanceMonitor.h"
+#include "video/VideoFrameGrabber.h"
+#include "chat/NinjamChatMessageParser.h"
+#include "loginserver/MainChat.h"
+#include "TextEditorModifier.h"
+#include "widgets/InstrumentsMenu.h"
+#include <QFocusEvent>
+#include <QKeyEvent>
+#include <QTextDocument>
+#include "ninjam/client/Types.h"
+
+// to get versions
+#include "libavutil/avutil.h"
+#include "vorbis/codec.h"
+#include "miniupnpc.h"
 
 #include <QDesktopWidget>
 #include <QDesktopServices>
+#include <QProcess>
 #include <QRect>
-#include "MainController.h"
-#include "ThemeLoader.h"
-// #include "performance/PerformanceMonitor.h"
+#include <QDateTime>
+#include <QImage>
+#include <QCameraInfo>
+#include <QSignalBlocker>
+#include "video/CameraPreference.h"
+#include <QToolTip>
+#include <QHelpEvent>
+#include <QHoverEvent>
+#include <QCursor>
+#include <QPointer>
+#include <QScrollBar>
+#include <QClipboard>
+#include <QSet>
+#include <QMenu>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QTcpSocket>
+#include <QtEndian>
+#include <QActionGroup>
+#include <QScopedValueRollback>
 
-using namespace Audio;
-using namespace Persistence;
-using namespace Controller;
-using namespace Ninjam;
-using namespace Persistence;
-
-const QSize MainWindow::MINI_MODE_MIN_SIZE = QSize(800, 600);
-const QSize MainWindow::FULL_VIEW_MODE_MIN_SIZE = QSize(1180, 720);
-const int MainWindow::MINI_MODE_MAX_LOCAL_TRACKS_WIDTH = 185;
+const QSize MainWindow::MAIN_WINDOW_MIN_SIZE = QSize(1100, 695);
 const QString MainWindow::NIGHT_MODE_SUFFIX = "_nm";
 
-// const int MainWindow::PERFORMANCE_MONITOR_REFRESH_TIME = 200;//in miliseconds
+const quint8 MainWindow::DEFAULT_REFRESH_RATE = 30; // in Hertz
+const quint8 MainWindow::MAX_REFRESH_RATE = 60; // in Hertz
+const quint8 MainWindow::MIN_REFRESH_RATE = 10; // in Hertz
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-MainWindow::MainWindow(Controller::MainController *mainController, QWidget *parent) :
+const quint32 MainWindow::DEFAULT_NETWORK_USAGE_UPDATE_PERIOD = 4000; // 4 seconds
+
+const int MainWindow::PERFORMANCE_MONITOR_REFRESH_TIME = 200; //in miliseconds
+
+const QString MainWindow::JAMTABA_CHAT_BOT_NAME("JamTaba");
+
+using persistence::LocalInputTrackSettings;
+using persistence::Channel;
+using persistence::SubChannel;
+using persistence::Preset;
+using login::LoginService;
+using login::MainChat;
+using controller::MainController;
+using controller::NinjamController;
+using audio::ChannelRange;
+using audio::AbstractMp3Streamer;
+
+MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     QMainWindow(parent),
-    busyDialog(0),
     mainController(mainController),
+    camera(nullptr),
+    videoFrameGrabber(nullptr),
+    cameraView(nullptr),
+    cameraCombo(nullptr),
+    cameraLayout(nullptr),
+    bottomCollapsed(false),
+    busyDialog(new BusyDialog()),
+    bpmVotingExpirationTimer(nullptr),
+    bpiVotingExpiratonTimer(nullptr),
+    buttonCollapseLocalChannels(nullptr),
+    buttonCollapseChat(nullptr),
+    buttonCollapseBottomArea(nullptr),
+    performanceMonitorLabel(nullptr),
+    xmitInactivityDetector(nullptr),
+    screensaverBlocker(new ScreensaverBlocker()),
+    usersColorsPool(new UsersColorsPool()),
+    mainChat(new MainChat()),
     ninjamWindow(nullptr),
     roomToJump(nullptr),
-    fullViewMode(true),
-    chordsPanel(nullptr)
-    // lastPerformanceMonitorUpdate(0)
+    performanceMonitor(new PerformanceMonitor()),
+    lastPerformanceMonitorUpdate(0)
 {
-    qCInfo(jtGUI) << "Creating MainWindow...";
+    qCDebug(jtGUI) << "Creating MainWindow...";
 
     ui.setupUi(this);
 
-    setWindowTitle("JamTaba " + QApplication::applicationVersion());
+    setWindowTitle(QString("Jamtaba Classic (%1 bits)").arg(QSysInfo::WordSize));
 
     initializeLoginService();
     initializeMainTabWidget();
+    setupMainTabCornerWidgets();
+    initializeCollapseButtons();
     initializeViewMenu();
-    initializeMasterFader();
+    if (!mainController->property("vst3ExternalMaster").toBool())
+        initializeMasterFader();
     initializeLanguageMenu();
     initializeTranslator();
     initializeThemeMenu();
     initializeMeteringOptions();
+    const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "Jamtaba Classic", "VideoSupport");
+    mainController->getNinjamService()->setVideoSupportEnabled(videoSettings.value(client, true).toBool());
+    if (!videoSupportEnabled())
+        updateLocalTrackLayout();
+    else
+        initializeCameraWidget();
     setupWidgets();
     setupSignals();
 
-    qCInfo(jtGUI) << "MainWindow created!";
+    setNetworkUsageUpdatePeriod(MainWindow::DEFAULT_NETWORK_USAGE_UPDATE_PERIOD);
+
+    ChatPanel::setFontSizeOffset(mainController->getChatFontSizeOffset());
+
+    qCDebug(jtGUI) << "MainWindow created!";
+
+}
+
+void MainWindow::setNetworkUsageUpdatePeriod(quint32 periodInMilliseconds)
+{
+    networkUsageUpdatePeriod = periodInMilliseconds;
+
+    NinjamTrackView::setNetworkUsageUpdatePeriod(periodInMilliseconds);
+}
+
+void MainWindow::setupMainTabCornerWidgets()
+{
+    QWidget *frame = new QWidget();
+    frame->setObjectName(QStringLiteral("right-corner"));
+    QHBoxLayout *frameLayout = new QHBoxLayout();
+    frameLayout->setContentsMargins(0, 0, 0, 0);
+    frameLayout->setSpacing(2);
+    frame->setLayout(frameLayout);
+
+    buttonCollapseBottomArea = new QPushButton(QIcon(":/images/collapse_bottom.png"), "");
+    buttonCollapseChat = new QPushButton(QIcon(":/images/collapse_right.png"), "");
+    buttonCollapseLocalChannels = new QPushButton(QIcon(":/images/collapse_left.png"), "");
+
+    buttonCollapseBottomArea->setCheckable(true);
+    buttonCollapseChat->setCheckable(true);
+    buttonCollapseLocalChannels->setCheckable(true);
+
+    buttonCollapseBottomArea->setObjectName(QStringLiteral("buttonCollapseBottom"));
+    buttonCollapseChat->setObjectName(QStringLiteral("buttonCollapseChat"));
+    buttonCollapseLocalChannels->setObjectName(QStringLiteral("buttonCollapseLocalTracks"));
+
+    performanceMonitorLabel = new QLabel();
+    performanceMonitorLabel->setObjectName(QStringLiteral("labelPerformanceMonitor"));
+
+#ifndef Q_OS_WIN
+    performanceMonitorLabel->setVisible(false); // showing RAM monitor in windows only
+#endif
+
+    transmitTransferRateLabel = new QLabel(this);
+    transmitTransferRateLabel->setObjectName(QStringLiteral("transmitTransferRateLabel"));
+    transmitTransferRateLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    transmitTransferRateLabel->setAlignment(Qt::AlignCenter);
+
+    transmitIcon = new QLabel(this);
+    transmitIcon->setObjectName("transmitIcon");
+    transmitIcon->setPixmap(IconFactory::createTransmitPixmap(tintColor));
+
+    receiveTransferRateLabel = new QLabel(this);
+    receiveTransferRateLabel->setObjectName(QStringLiteral("receiveTransferRateLabel"));
+    receiveTransferRateLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    receiveTransferRateLabel->setAlignment(Qt::AlignCenter);
+
+    receiveIcon = new QLabel(this);
+    receiveIcon->setObjectName("receiveIcon");
+    receiveIcon->setPixmap(IconFactory::createReceivePixmap(tintColor));
+
+    auto transferRateLayout = new QHBoxLayout();
+    transferRateLayout->setContentsMargins(0, 0, 0, 0);
+    transferRateLayout->setSpacing(0);
+    transferRateLayout->addWidget(transmitIcon);
+    transferRateLayout->addWidget(transmitTransferRateLabel, 1);
+    transferRateLayout->addWidget(receiveIcon);
+    transferRateLayout->addWidget(receiveTransferRateLabel, 1);
+
+    auto* directoryLabel=new QLabel(frame);
+    directoryLabel->setObjectName("roomDirectoryStamp");
+    recordingIndicator = new QLabel(frame);
+    recordingIndicator->setObjectName("recordingIndicator");
+    recordingIndicator->setAccessibleName(tr("Recording"));
+    recordingIndicator->hide();
+    frameLayout->addWidget(recordingIndicator);
+    frameLayout->addWidget(directoryLabel);
+    frameLayout->addSpacing(6);
+    frameLayout->addLayout(transferRateLayout);
+    frameLayout->addSpacing(6);
+    frameLayout->addWidget(performanceMonitorLabel);
+    frameLayout->addSpacing(6);
+    frameLayout->addWidget(buttonCollapseLocalChannels);
+    frameLayout->addWidget(buttonCollapseBottomArea);
+    frameLayout->addWidget(buttonCollapseChat);
+
+    ui.contentTabWidget->setCornerWidget(frame);
+}
+
+void MainWindow::setCameraComboVisibility(bool show)
+{
+    if (!cameraCombo)
+        return;
+
+    if (show) {
+        cameraCombo->clear();
+        auto cameras = QCameraInfo::availableCameras();
+        for (auto cameraInfo : cameras) {
+            cameraCombo->addItem(cameraInfo.description(), cameraInfo.deviceName());
+        }
+    }
+    else {
+        cameraCombo->clear();
+    }
+
+    cameraCombo->setVisible(show && cameraCombo->count() > 0);
+    if (videoChannelLabel) videoChannelLabel->setVisible(show && !ui.localControlsCollapseButton->isChecked());
+
+    if (ui.localControlsCollapseButton->isChecked()) {
+        cameraCombo->setVisible(false);
+    }
+}
+
+void MainWindow::initializeCamera(const QString &cameraDeviceName)
+{
+    if (!videoSupportEnabled()) return;
+    if (camera) {
+        camera->unload();
+        camera->deleteLater();
+    }
+
+    preferredCameraName = cameraDeviceName.isEmpty() ? QCameraInfo::defaultCamera().deviceName() : cameraDeviceName;
+
+    camera = new QCamera(preferredCameraName.toUtf8(), this);
+
+    auto source = camera;
+    connect(camera, static_cast<void(QCamera::*)(QCamera::Error)>(&QCamera::error), this, [this, source]()
+    {
+        if (!mainController || source != camera) return;
+        const auto message = source->errorString();
+        QTimer::singleShot(0, this, [this, source, message] {
+            if (!mainController || source != camera) return;
+            if (mainController->property("vst3ExternalMaster").toBool())
+                releaseCameraPreview();
+            else
+                cameraView->activate(false);
+            showMessageBox(tr("Camera"), message, QMessageBox::Warning);
+        });
+    });
+
+    if (videoFrameGrabber)
+        camera->setViewfinder(videoFrameGrabber);
+
+    camera->start();
+
+    // setting resolution after start to fix #944 - https://github.com/elieserdejesus/JamTaba/issues/944
+    QList<QSize> resolutions = camera->supportedViewfinderResolutions();
+    if (!resolutions.isEmpty()) {
+        QCameraViewfinderSettings settings;
+        QSize bestResolution = getBestCameraResolution(resolutions);
+        settings.setResolution(bestResolution);
+        camera->setViewfinderSettings(settings);
+        qDebug() << "Setting camera viewFinder resolution to " << camera->viewfinderSettings().resolution();
+
+        //getBestSupportedFrameRate();
+
+        if (!previewOnly) mainController->setVideoProperties(bestResolution);
+    }
+    else {
+        qCritical() << "Camera resolutions list is empty!";
+        if (!previewOnly) mainController->setVideoProperties(MainController::MAX_VIDEO_SIZE);
+    }
+
+    setCameraComboVisibility(camera->state() == QCamera::ActiveState);
+    if (mainController->property("vst3ExternalMaster").toBool() && camera->state() == QCamera::ActiveState)
+        cameraPreference::remember(QStringLiteral("VST3"), preferredCameraName);
+#ifdef JAMTABA_STANDALONE
+    if (camera->state() == QCamera::ActiveState)
+        cameraPreference::remember(QStringLiteral("Standalone"), preferredCameraName);
+#endif
+
+    // adjust selected camera in combo
+    for(int i = 0 ; i < cameraCombo->count(); i++) {
+        if (cameraCombo->itemData(i) == preferredCameraName) {
+            cameraCombo->setCurrentIndex(i);
+            break;
+        }
+    }
+}
+
+QSize MainWindow::getBestCameraResolution(const QList<QSize> resolutions) const
+{
+    auto bestResolution = MainController::MAX_VIDEO_SIZE;
+
+    if (!resolutions.isEmpty()) {
+        auto lowestResolution = resolutions.first();
+        if (lowestResolution.width() > MainController::MAX_VIDEO_SIZE.width()) { // using the lowest resolution in big resolution cams
+            bestResolution = lowestResolution;
+        }
+        else { // pick the first resolution where width < 320
+            for (int i = resolutions.size() - 1; i >= 0;  --i) {
+                if (resolutions.at(i).width() <= MainController::MAX_VIDEO_SIZE.width()) {
+                    bestResolution = resolutions.at(i);
+                    break;
+                }
+            }
+            //bestResolution = resolutions.first();
+        }
+    }
+
+    return bestResolution;
+}
+
+bool MainWindow::videoSupportEnabled() const
+{
+    return mainController && mainController->getNinjamService()->videoSupportEnabled();
+}
+
+bool MainWindow::canChangeVideoSupport() const
+{
+    return mainController && !mainController->isPlayingInNinjamRoom()
+        && mainController->getNinjamService()->isOffline()
+        && !ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage");
+}
+
+void MainWindow::placeBottomPanel(QWidget* panel)
+{
+    // Without video, the mixer footer extends under the local tracks too.
+    const int firstColumn = videoSupportEnabled() ? 1 : 0;
+    ui.gridLayout->addWidget(panel, 1, firstColumn, 1, 3 - firstColumn);
+}
+
+void MainWindow::updateLocalTrackLayout()
+{
+    ui.gridLayout->removeWidget(ui.leftPanel);
+    ui.gridLayout->removeWidget(ui.bottomPanel);
+    ui.gridLayout->addWidget(ui.leftPanel, 0, 0, videoSupportEnabled() ? 2 : 1, 1);
+    placeBottomPanel(ui.bottomPanel);
+}
+
+void MainWindow::setVideoSupportEnabled(bool enabled)
+{
+    if (!canChangeVideoSupport() || enabled == videoSupportEnabled())
+        return;
+
+    const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "Jamtaba Classic", "VideoSupport");
+    videoSettings.setValue(client, enabled);
+    mainController->getNinjamService()->setVideoSupportEnabled(enabled);
+    updateLocalTrackLayout();
+    if (!enabled && cameraView)
+        releaseCameraPreview();
+    if (enabled && !cameraView)
+        initializeCameraWidget();
+    if (cameraView) {
+        cameraView->setEnabled(enabled);
+        cameraView->setVisible(enabled);
+    }
+}
+
+void MainWindow::releaseCameraPreview()
+{
+    QSignalBlocker quiet(cameraView);
+    cameraView->activate(false);
+    if (previewOnly) emit hostCameraChanged(false);
+    previewOnly = false;
+    if (camera) {
+        camera->unload();
+        camera->deleteLater();
+        camera = nullptr;
+    }
+    if (videoFrameGrabber) {
+        videoFrameGrabber->deleteLater();
+        videoFrameGrabber = nullptr;
+    }
+    setCameraComboVisibility(false);
+}
+
+void MainWindow::setVstCameraPreviewEnabled(bool enabled)
+{
+    if (!videoSupportEnabled()) return;
+    if (!cameraView || !mainController || !mainController->property("vst3ExternalMaster").toBool())
+        return;
+
+    cameraView->setEnabled(enabled);
+    if (!enabled) {
+        // Releasing the device for the room panel or host is not a user toggle.
+        releaseCameraPreview();
+        return;
+    }
+
+    if (cameraView->isActivated() || !isVisible())
+        return;
+    const auto saved = cameraPreference::device(QStringLiteral("VST3"));
+    if (saved.isEmpty())
+        return;
+    for (const auto &info : QCameraInfo::availableCameras()) {
+        if (info.deviceName() != saved)
+            continue;
+        preferredCameraName = saved;
+        cameraView->activate(true);
+        break;
+    }
+}
+
+void MainWindow::changeCameraStatus(bool activated)
+{
+    if (!videoSupportEnabled()) return;
+    const bool hostPreview = mainController->property("vst3ExternalMaster").toBool();
+    if (!activated) {
+#ifdef JAMTABA_STANDALONE
+        cameraPreference::remember(QStringLiteral("Standalone"), QString());
+#endif
+        if (hostPreview) {
+            cameraPreference::remember(QStringLiteral("VST3"), QString());
+        } else {
+            mainController->finishVideoUpload();
+        }
+        releaseCameraPreview();
+        if (!hostPreview)
+            updateChannelsNames();
+        return;
+    }
+
+    auto *secondInput = hostPreview ? ui.localTracksWidget->findChild<QAction*>("secondInputState") : nullptr;
+    const bool replacesAudio = hostPreview ? (secondInput && secondInput->isChecked())
+                                           : localGroupChannels.size() > 1;
+    if (replacesAudio) {
+        // Keep the camera off while the dialog processes events, including room joins.
+        {
+            QSignalBlocker quiet(cameraView);
+            cameraView->activate(false);
+        }
+        QPointer<MainWindow> window(this);
+        const auto answer = QMessageBox::question(this, tr("Video"),
+            tr("Second channel will be deleted. Are you sure?"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (!window || !cameraView || !cameraView->isEnabled())
+            return;
+        if (answer != QMessageBox::Yes) {
+            if (hostPreview)
+                cameraPreference::remember(QStringLiteral("VST3"), QString());
+#ifdef JAMTABA_STANDALONE
+            else
+                cameraPreference::remember(QStringLiteral("Standalone"), QString());
+#endif
+            return;
+        }
+        QSignalBlocker quiet(cameraView);
+        cameraView->activate(true);
+    }
+
+    previewOnly = hostPreview;
+    auto service = hostPreview ? nullptr : mainController->getNinjamService();
+    auto server = service ? service->getCurrentServer() : nullptr;
+    if (server && server->getMaxChannels() < 2) {
+        cameraView->activate(false);
+        showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
+        return;
+    }
+
+    if (!videoFrameGrabber) {
+        videoFrameGrabber = new CameraFrameGrabber(this);
+
+        connect(videoFrameGrabber, &CameraFrameGrabber::frameAvailable, this, [this](const QImage &frame) {
+
+            if (videoSupportEnabled() && (previewOnly || !mainController->isPlayingInNinjamRoom())) {
+                if (cameraView)
+                    cameraView->setCurrentFrame(frame);
+                if (previewOnly && cameraView && cameraView->isActivated())
+                    emit hostCameraFrame(frame);
+            }
+
+        });
+    }
+
+    initializeCamera(preferredCameraName);
+
+    if (!camera || camera->state() != QCamera::ActiveState) {
+        if (hostPreview)
+            releaseCameraPreview();
+        else
+            cameraView->activate(false);
+    } else if (hostPreview) {
+        auto *state = ui.localTracksWidget->findChild<QAction*>("secondInputState");
+        if (state && state->isChecked()) {
+            state->setChecked(false);
+            auto prefs = property("roomPrefs").toMap();
+            prefs["dualSend"] = false;
+            setProperty("roomPrefs", prefs);
+            if (saveRoomPrefs) saveRoomPrefs(prefs);
+        }
+        emit hostCameraChanged(true);
+    } else {
+        // Older clients decode video exclusively on the second wire channel.
+        if (localGroupChannels.size() > 1) {
+            while (localGroupChannels.size() > 1)
+                removeChannelsGroup(localGroupChannels.size() - 1);
+        } else if (server) {
+            updateChannelsNames();
+        }
+    }
+}
+
+void MainWindow::selectNewCamera(int cameraIndex)
+{
+    if (!videoSupportEnabled()) return;
+    QString cameraDeviceName = cameraCombo->itemData(cameraIndex).toString();
+    initializeCamera(cameraDeviceName);
+    if (!camera || camera->state() != QCamera::ActiveState)
+        cameraView->activate(false);
+}
+
+void MainWindow::initializeCameraWidget()
+{
+    auto cameras = QCameraInfo::availableCameras();
+
+    if (!cameras.isEmpty()) {
+
+        if (!cameraView) {
+            QIcon webcamIcon = IconFactory::createWebcamIcon(tintColor);
+            cameraView = new VideoWidget(this, webcamIcon, false);
+            cameraView->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+            cameraView->setMaximumHeight(136);
+
+            connect(cameraView, &VideoWidget::statusChanged, this, &MainWindow::changeCameraStatus);
+        }
+
+        if (!cameraLayout) {
+            cameraLayout = new QVBoxLayout();
+
+            cameraCombo = new QComboBox();
+            cameraCombo->setObjectName(QStringLiteral("cameraCombo"));
+            connect(cameraCombo, SIGNAL(activated(int)), this, SLOT(selectNewCamera(int)));
+            cameraCombo->setVisible(false);
+            cameraCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+            cameraCombo->setAccessibleName(tr("Camera"));
+            cameraView->setToolTip(tr("Camera on shares video in the room and replaces audio channel 2."));
+            videoChannelLabel = new QWidget(this);
+            auto *videoTitle = new QHBoxLayout(videoChannelLabel);
+            videoTitle->setContentsMargins(0,0,0,0);
+            auto *videoIcon = new QLabel(videoChannelLabel);
+            videoIcon->setPixmap(IconFactory::getInstrumentIcons().value(int(InstrumentIndex::Video)).pixmap(20,20));
+            videoTitle->addWidget(videoIcon);
+            videoTitle->addWidget(new QLabel(tr("2 - Video"), videoChannelLabel));
+            videoChannelLabel->hide();
+            cameraLayout->addWidget(videoChannelLabel, 0, Qt::AlignCenter);
+            cameraLayout->addWidget(cameraView, 1, Qt::AlignHCenter);
+            cameraLayout->addWidget(cameraCombo);
+            auto leftPanelLayout = static_cast<QVBoxLayout *>(ui.leftPanel->layout());
+            leftPanelLayout->addLayout(cameraLayout);
+            leftPanelLayout->setAlignment(cameraLayout, Qt::AlignCenter);
+        }
+    }
+}
+
+QCamera::FrameRateRange MainWindow::getBestSupportedFrameRate() const
+{
+    return QCamera::FrameRateRange();
+}
+
+bool MainWindow::cameraIsActivated() const
+{
+    return !previewOnly && cameraView && cameraView->isActivated();
+}
+
+QImage MainWindow::pickCameraFrame() const
+{
+    if (videoFrameGrabber && cameraView) {
+        auto frame = videoFrameGrabber->grab();
+        cameraView->setCurrentFrame(frame);
+
+        // scale the grabed frame if is bigger than MAX_VIDEO_SIZE. This is necessary because some cameras
+        // have only big resolutions, and we have problems sensing big resolution videos to ninjam servers.
+
+        if (frame.width() > MainController::MAX_VIDEO_SIZE.width())
+            return frame.scaled(mainController->getVideoResolution(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+        return frame;
+    }
+
+    return QImage();
 }
 
 void MainWindow::initializeMeteringOptions()
 {
-    const Persistence::Settings &settings = mainController->getSettings();
-    AudioMeter::setPaintMaxPeakMarker(settings.isShowingMaxPeaks());
+    const auto &settings = mainController->getSettings();
+    AudioSlider::setPaintMaxPeakMarker(settings.isShowingMaxPeaks());
     quint8 meterOption = settings.getMeterOption();
     switch (meterOption) {
     case 0:
-        AudioMeter::paintPeaksAndRms();
+        AudioSlider::paintPeaksAndRms();
         break;
     case 1:
-        AudioMeter::paintPeaksOnly();
+        AudioSlider::paintPeaksOnly();
         break;
     case 2:
-        AudioMeter::paintRmsOnly();
+        AudioSlider::paintRmsOnly();
         break;
     }
 }
 
 void MainWindow::initializeTranslator()
 {
-    // always install the translator
-    QApplication::instance()->installTranslator(&translator);
+    // always install the translators (one for Jamtaba strings and another for Qt strings)
+    qApp->installTranslator(&jamtabaTranslator);
+    qApp->installTranslator(&qtTranslator);
 
     // remember the last selected language
     QString localeName = mainController->getSettings().getTranslation();
@@ -99,21 +665,32 @@ void MainWindow::setLanguage(QAction *languageMenuAction)
     loadTranslationFile(locale);
     mainController->setTranslationLanguage(locale);
     updatePublicRoomsListLayout();
+
+    ui.chatTabWidget->setPreferredTranslationLanguage(locale);
+
     if (mainController->isPlayingInNinjamRoom()) {
-        ninjamWindow->getChatPanel()->setPreferredTranslationLanguage(locale);
         ninjamWindow->updateGeoLocations();
     }
 }
 
-void MainWindow::updateNightModeInWorldMaps()
+void MainWindow::handleThemeChanged()
 {
     QString themeName = mainController->getTheme();
     MapWidget::setNightMode(MainWindow::themeCanUseNightModeWorldMaps(themeName));
+
+    ui.masterFader->updateStyleSheet();
+
+    for (auto groupChannels : localGroupChannels) {
+        for (auto trackView : groupChannels->getTracks<LocalTrackView *>()) {
+            trackView->updateStyleSheet();
+        }
+    }
+
 }
 
 void MainWindow::setTheme(const QString &themeName)
 {
-    if(!mainController->setTheme(themeName)) {
+    if (!mainController->setTheme(themeName)) {
         QString errorMessage = tr("Error loading the theme %1").arg(themeName);
         QMessageBox::critical(this, tr("Error!"), errorMessage);
     }
@@ -121,8 +698,8 @@ void MainWindow::setTheme(const QString &themeName)
 
 void MainWindow::changeTheme(QAction *action)
 {
-    QString themeName = action->data().toString();
-    setTheme(themeName);
+    if (action->data().isValid())
+        setTheme(action->data().toString());
 }
 
 bool MainWindow::themeCanUseNightModeWorldMaps(const QString &themeName)
@@ -138,6 +715,32 @@ QString MainWindow::getStripedThemeName(const QString &fullThemeName)
     return fullThemeName;
 }
 
+void MainWindow::setTintColor(const QColor &color)
+{
+    this->tintColor = color;
+
+    ui.localControlsCollapseButton->setIcon(IconFactory::createLocalControlsIcon(color));
+
+    for(auto group : this->localGroupChannels) {
+        group->setTintColor(color);
+    }
+
+    if (cameraView)
+        cameraView->setIcon(IconFactory::createWebcamIcon(color));
+
+    if (ninjamWindow)
+        ninjamWindow->setTintColor(color);
+
+    for (auto looperWindow : looperWindows)
+        looperWindow->setTintColor(color);
+
+    ui.chatTabWidget->setChatsTintColor(color);
+
+    // network usage icons
+    transmitIcon->setPixmap(IconFactory::createTransmitPixmap(color));
+    receiveIcon->setPixmap(IconFactory::createReceivePixmap(color));
+}
+
 void MainWindow::initializeThemeMenu()
 {
     connect(ui.menuTheme, &QMenu::triggered, this, &MainWindow::changeTheme);
@@ -145,21 +748,53 @@ void MainWindow::initializeThemeMenu()
 
     // create a menu action for each theme
     QString themesDir = Configurator::getInstance()->getThemesDir().absolutePath();
-    QStringList themes = Theme::Loader::getAvailableThemes(themesDir);
-    foreach (const QString &themeDir, themes) {
-        QString themeName = QFileInfo(themeDir).baseName();
+    auto themes = theme::Loader::getAvailableThemes(themesDir);
+    for (const auto &themeName : themes) {
         QAction *action = ui.menuTheme->addAction(getStripedThemeName(themeName));
-         action->setData(themeName);
+        action->setData(themeName);
     }
+    ui.menuTheme->addSeparator();
+    QString editor = QCoreApplication::applicationDirPath() + "/Jamtaba2-ThemeEditor";
+#ifdef Q_OS_WIN
+    editor += ".exe";
+    if (!QFileInfo::exists(editor))
+        editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba Classic/Standalone/Jamtaba2-ThemeEditor.exe";
+#elif defined(Q_OS_MAC)
+    if (!QFileInfo::exists(editor))
+        editor = "/Applications/Jamtaba2.app/Contents/MacOS/Jamtaba2-ThemeEditor";
+#endif
+    if (QFileInfo(editor).isExecutable()) {
+        auto* edit = ui.menuTheme->addAction(tr("Theme editor…"));
+        edit->setObjectName("openThemeEditor");
+        connect(edit, &QAction::triggered, this, [this, editor, themesDir] {
+            QString selected = mainController->getTheme();
+            for (auto* item : ui.menuTheme->actions())
+                if (item->isChecked() && item->data().isValid()) selected = item->data().toString();
+            if (!QProcess::startDetached(editor, QStringList{themesDir, selected}))
+                QMessageBox::warning(this, tr("Themes"), tr("Could not start the theme editor."));
+        });
+    }
+    auto *openFolder = ui.menuTheme->addAction(tr("Open themes folder"));
+    connect(openFolder, &QAction::triggered, this, [this, themesDir] {
+        if (!QDir().mkpath(themesDir) || !QDesktopServices::openUrl(QUrl::fromLocalFile(themesDir)))
+            QMessageBox::warning(this, tr("Themes"), tr("Could not open %1").arg(themesDir));
+    });
 }
 
 void MainWindow::translateThemeMenu()
 {
-    foreach (QAction *action, ui.menuTheme->actions()) {
+    for (QAction *action : ui.menuTheme->actions()) {
+        if (action->isSeparator()) continue;
+        if (!action->data().isValid()) {
+            action->setText(action->objectName() == "openThemeEditor" ? tr("Theme editor…") : tr("Open themes folder"));
+            continue;
+        }
         QString themeName = getStripedThemeName(action->data().toString()); // use themeName as default text
         QString translatedName = getTranslatedThemeName(themeName);
+
         if (translatedName != themeName) // maybe we don't have a translation entry for the theme ...
             themeName = translatedName + " (" + themeName + ")";
+
         action->setText(themeName);
     }
 }
@@ -171,76 +806,149 @@ QString MainWindow::getTranslatedThemeName(const QString &themeName)
     translatedNames.insert("Flat",    tr("Flat"));
     translatedNames.insert("Rounded", tr("Rounded"));
     translatedNames.insert("Volcano", tr("Volcano"));
+    translatedNames.insert("Ice",     tr("Ice"));
+    translatedNames.insert("Game",    tr("Game"));
+    translatedNames.insert("Navy",    tr("Navy"));
 
     if (translatedNames.contains(themeName))
         return translatedNames[themeName];
 
-    return themeName; //returning the original name if we have not a translate entry in the map
+    return themeName; // returning the original name if we have not a translate entry in the map
 }
 
 void MainWindow::loadTranslationFile(const QString &locale)
 {
-    translator.load(locale, ":/tr");
+    if( !jamtabaTranslator.load(locale, ":/tr"))
+        qWarning() << "Can't load the Jamtaba translation for " << locale;
+
+    if (locale != "en") { // avoid load en Qt translation (this file is obviously missing)
+        QString fileName = "qtbase_" + locale;
+        if (!qtTranslator.load(fileName, ":/qt_tr"))
+            qWarning() << "Can't load Qt translation for " << locale;
+    }
 }
 
-// ++++++++++++++++++++++++=
 void MainWindow::initializeLanguageMenu()
 {
     // create a menu action for each translation resource
     QDir translationsDir(":/tr");
     if (translationsDir.exists()) {
         QStringList locales = translationsDir.entryList();
-        foreach (const QString &translationFile, locales) {
-            QLocale loc(translationFile);
-            QString nativeLanguageName = Gui::capitalize(loc.nativeLanguageName());
-            QString englishLanguageName
-                = Gui::capitalize(QLocale::languageToString(loc.language()));                         // QLocale::languageToString is returning capitalized String, but just to be shure (Qt can change in future) I'm using capitalize here too.
-            QAction *action = ui.menuLanguage->addAction(
-                nativeLanguageName + " (" + englishLanguageName + ")");
+        for (auto translationFile : locales) {
+            QLocale loc(translationFile.section('.', 0, 0));
+            QString nativeLanguageName = gui::capitalize(loc.nativeLanguageName());
+            QString englishLanguageName = gui::capitalize(QLocale::languageToString(loc.language())); // QLocale::languageToString is returning capitalized String, but just to be shure (Qt can change in future) I'm using capitalize here too.
+
+            QString actionText = nativeLanguageName + " (" + englishLanguageName + ")";
+            auto actions = ui.menuLanguage->actions();
+            QAction *before = actions.isEmpty() ? nullptr : actions.first();
+            while (before && before->text() < actionText) { // sorting the language menu entries
+                actions.removeFirst();
+                before = actions.isEmpty() ? nullptr : actions.first();
+            }
+            QAction *action = new QAction(actionText, ui.menuLanguage);
             action->setData(translationFile); // using the locale (pt_BR, ja_JP) as data
+            ui.menuLanguage->insertAction(before, action);
         }
     } else {
         qCritical() << "translations dir not exist! Can't create the Language menu!";
     }
 }
 
-// ++++++++++++++++++++++++=
+void MainWindow::initializeGuiRefreshTimer()
+{
+    quint8 refreshRate = mainController->getSettings().getMeterRefreshRate();
+    if (refreshRate < MIN_REFRESH_RATE)
+        refreshRate = MIN_REFRESH_RATE;
+    else if (refreshRate > MAX_REFRESH_RATE)
+        refreshRate = MAX_REFRESH_RATE;
+
+    timerID = startTimer(1000/refreshRate); // timer used to animate audio peaks, midi activity, public room wave audio plot, etc.
+}
+
 void MainWindow::initialize()
 {
-    timerID = startTimer(1000/50);// timer used to animate audio peaks, midi activity, public room wave audio plot, etc.
+    // initialize text modifier here to avoid a pure virtual method call in constructor
+    TextEditorModifier *textEditorModifier = createTextEditorModifier();
+    if (textEditorModifier) {
+        bool finishEditorPressingReturnKey = true;
+        textEditorModifier->modify(ui.userNameLineEdit, finishEditorPressingReturnKey);
+    }
+
+    initializeGuiRefreshTimer();
 
     if (qApp->styleSheet().isEmpty()) { // allow custom stylesheet via app arguments
         QString themeName = mainController->getTheme();
         QString themesDir = Configurator::getInstance()->getThemesDir().absolutePath();
-        if(!Theme::Loader::canLoad(themesDir, themeName))
-            themeName = "Flat"; // fallback to Flat theme
+        if(!theme::Loader::canLoad(themesDir, themeName))
+            themeName = "Navy_nm"; // fallback to Navy theme
         setTheme(themeName);
     }
 
     showBusyDialog(tr("Loading rooms list ..."));
 
     doWindowInitialization();
+#ifdef JAMTABA_STANDALONE
+    const auto savedCamera = cameraPreference::device(QStringLiteral("Standalone"));
+    if (cameraView && !savedCamera.isEmpty()) {
+        for (const auto &info : QCameraInfo::availableCameras()) {
+            if (info.deviceName() != savedCamera) continue;
+            preferredCameraName = savedCamera;
+            cameraView->activate(true);
+            break;
+        }
+    }
+#endif
+
+    auto localChannels = getLocalChannels<LocalTrackGroupView *>();
+    Q_ASSERT(!localChannels.isEmpty());
+    auto firstChannelXmitButton = localChannels.first()->getXmitButton();
+    uint intervalsBeforeInactivityWarning = mainController->getSettings().getIntervalsBeforeInactivityWarning();
+    xmitInactivityDetector = new InactivityDetector(this, firstChannelXmitButton, intervalsBeforeInactivityWarning);
+
+    // remember collapse status
+    auto settings = mainController->getSettings();
+
+    if (settings.isRememberingLocalChannels())
+        showPeakMetersOnlyInLocalControls(settings.isLocalChannelsCollapsed());
+
+    if (settings.isRememberingBottomSection())
+        setBottomCollapsedStatus(settings.isBottomSectionCollapsed());
+
+    auto publicChatActivated = settings.publicChatIsActivated();
+    createMainChat(publicChatActivated);
+
 }
 
 void MainWindow::doWindowInitialization()
 {
     initializeLocalInputChannels(); // create the local tracks, load plugins, etc.
-
-    // set window mode: mini mode or full view mode
-    setFullViewStatus(mainController->getSettings().windowsWasFullViewMode());
+    initializeWindowSize();
 }
 
-// ++++++++++++++++++++++++=
 void MainWindow::showPeakMetersOnlyInLocalControls(bool showPeakMetersOnly)
 {
-    foreach (LocalTrackGroupView *channel, localGroupChannels)
+    for (LocalTrackGroupView *channel : localGroupChannels) {
         channel->setPeakMeterMode(showPeakMetersOnly);
+    }
 
     ui.localControlsCollapseButton->setChecked(showPeakMetersOnly);
+
+    if (cameraView) {
+        videoChannelLabel->setVisible(!showPeakMetersOnly && cameraView->isActivated());
+        cameraCombo->setVisible(cameraView->isActivated() && cameraCombo->count() > 0);
+        
+        if (showPeakMetersOnly) {
+            cameraCombo->setVisible(false);
+        }
+    }
+    
     updateLocalInputChannelsGeometry();
 
     ui.userNamePanel->setVisible(!showPeakMetersOnly);
     ui.labelYourControls->setVisible(!showPeakMetersOnly);
+
+    mainController->setLocalChannelsCollapsed(showPeakMetersOnly);
 }
 
 void MainWindow::updateLocalInputChannelsGeometry()
@@ -251,70 +959,81 @@ void MainWindow::updateLocalInputChannelsGeometry()
     int minWidth = ui.localTracksWidget->sizeHint().width();
     minWidth += 12;
     int maxWidth = minWidth;
-    bool showingPeakMeterOnly = localGroupChannels.first()->isShowingPeakMeterOnly();
-    Qt::ScrollBarPolicy scrollPolicy = Qt::ScrollBarAlwaysOff;
 
-    // limit the local inputs widget in mini mode
-    if (!showingPeakMeterOnly && isRunningInMiniMode()) {
-        if (minWidth > MINI_MODE_MAX_LOCAL_TRACKS_WIDTH) {
-            minWidth = maxWidth = MINI_MODE_MAX_LOCAL_TRACKS_WIDTH;
-            scrollPolicy = Qt::ScrollBarAlwaysOn;
-        }
-    }
     ui.leftPanel->setMaximumWidth(maxWidth);
     ui.leftPanel->setMinimumWidth(minWidth);
-    ui.scrollArea->setHorizontalScrollBarPolicy(scrollPolicy);
-
-    if (isRunningInMiniMode() && localGroupChannels.count() > 1) {
-        foreach (LocalTrackGroupView *trackGroup, localGroupChannels)
-            trackGroup->setToNarrow();
-    }
 }
 
-void MainWindow::toggleLocalInputsCollapseStatus()
+void MainWindow::setBottomCollapsedStatus(bool collapsed)
 {
-    bool isShowingPeakMetersOnly = localGroupChannels.first()->isShowingPeakMeterOnly();
-    showPeakMetersOnlyInLocalControls(!isShowingPeakMetersOnly);// toggle
+    bottomCollapsed = collapsed;
+
+    collapseBottomArea(collapsed);
+
+    updateCollapseButtons();
+
+    mainController->setBottomSectionCollapsed(collapsed); // store in settings
 }
 
-// ++++++++++++++++++++++++=
-Persistence::LocalInputTrackSettings MainWindow::getInputsSettings() const
+void MainWindow::toggleBottomAreaCollapseStatus()
+{
+    setBottomCollapsedStatus(!bottomCollapsed);
+}
+
+void MainWindow::toggleLocalTracksCollapseStatus()
+{
+    if (localGroupChannels.isEmpty())
+        return;
+
+    bool isShowingPeakMetersOnly = localGroupChannels.first()->isShowingPeakMeterOnly();
+    showPeakMetersOnlyInLocalControls(!isShowingPeakMetersOnly); // toggle
+
+    updateCollapseButtons();
+}
+
+persistence::LocalInputTrackSettings MainWindow::getInputsSettings() const
 {
     LocalInputTrackSettings settings;
-    foreach (LocalTrackGroupView *trackGroupView, localGroupChannels) {
-        Channel channel(trackGroupView->getGroupName());
-        foreach (LocalTrackView *trackView, trackGroupView->getTracks<LocalTrackView *>()) {
-            LocalInputNode *inputNode = trackView->getInputNode();
+    for (auto trackGroupView : localGroupChannels) {
+        Channel channel(trackGroupView->getInstrumentIcon());
+        channel.instrumentName = trackGroupView->customInstrumentName();
+        int subchannelsCount = 0;
+        for (auto trackView : trackGroupView->getTracks<LocalTrackView *>()) {
+            auto inputNode = trackView->getInputNode();
             ChannelRange inputNodeRange = inputNode->getAudioInputRange();
             int firstInput = inputNodeRange.getFirstChannel();
             int channels = inputNodeRange.getChannels();
             int midiDevice = inputNode->getMidiDeviceIndex();
             int midiChannel = inputNode->getMidiChannelIndex();
             float gain = Utils::poweredGainToLinear(inputNode->getGain());
-            float boost = Utils::linearToDb(inputNode->getBoost());
+            int boost = qRound(Utils::linearToDb(inputNode->getBoost()));
             float pan = inputNode->getPan();
             bool muted = inputNode->isMuted();
             bool stereoInverted = inputNode->isStereoInverted();
             qint8 transpose = inputNode->getTranspose();
             quint8 lowerNote = inputNode->getMidiLowerNote();
             quint8 higherNote = inputNode->getMidiHigherNote();
+            bool routindMidiInput = subchannelsCount > 0 && inputNode->isRoutingMidiInput(); // midi routing is not allowed in first subchannel
 
-            Subchannel sub(firstInput, channels, midiDevice, midiChannel, gain, boost, pan, muted, stereoInverted,
-                           transpose, lowerNote, higherNote);
+            SubChannel sub(firstInput, channels, midiDevice, midiChannel, gain, boost, pan, muted, stereoInverted,
+                                                                    transpose, lowerNote, higherNote, routindMidiInput);
             channel.subChannels.append(sub);
+
+            subchannelsCount++;
         }
         settings.channels.append(channel);
     }
     return settings;
 }
 
-// ++++++++++++++++++++++++=
 void MainWindow::stopCurrentRoomStream()
 {
     if (mainController->isPlayingRoomStream()) {
-        long long roomID = mainController->getCurrentStreamingRoomID();
+        QString roomID = mainController->getCurrentStreamingRoomID();
+
         if (roomViewPanels[roomID])
             roomViewPanels[roomID]->clear(true);
+
         mainController->stopRoomStream();
     }
 }
@@ -325,23 +1044,35 @@ void MainWindow::showMessageBox(const QString &title, const QString &text, QMess
     messageBox->setWindowTitle(title);
     messageBox->setText(text);
     messageBox->setIcon(icon);
+    messageBox->setWindowIcon(this->windowIcon());
     messageBox->setAttribute(Qt::WA_DeleteOnClose, true);
     messageBox->show();
+    messageBox->exec();
 }
 
 void MainWindow::handlePublicRoomStreamError(const QString &msg)
 {
     stopCurrentRoomStream();
+    if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Listen"),
+            tr("Could not play this stream. You can enter another MP3 URL in Preferences > Listen."),
+            QMessageBox::Ok, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowModality(Qt::NonModal);
+        box->show();
+        return;
+    }
     showMessageBox(tr("Error!"), msg, QMessageBox::Critical);
 }
 
-// ++++++++++++++++++++++++=
-
 void MainWindow::removeChannelsGroup(int channelIndex)
 {
-    if (localGroupChannels.size() > 1) {// the first channel group can't be removed
+    if (localGroupChannels.size() > 1) { // the first channel group can't be removed
         if (channelIndex >= 0 && channelIndex < localGroupChannels.size()) {
-            LocalTrackGroupView *channel = localGroupChannels.at(channelIndex);
+            auto channel = localGroupChannels.at(channelIndex);
+            if (cameraIsActivated())
+                mainController->finishVideoUpload();
+            mainController->finishAudioUpload(channelIndex);
             ui.localTracksLayout->removeWidget(channel);
             localGroupChannels.removeAt(channelIndex);
 
@@ -350,7 +1081,11 @@ void MainWindow::removeChannelsGroup(int channelIndex)
             channel->deleteLater();
 
             // TODO Refactoring: emit a signal 'localChannel removed' and catch this signal in NinjamController
-            mainController->sendRemovedChannelMessage(channelIndex);
+            if (cameraIsActivated())
+                updateChannelsNames();
+            else
+                mainController->sendRemovedChannelMessage(channelIndex);
+
             update();
         }
         updateLocalInputChannelsGeometry();
@@ -363,41 +1098,53 @@ void MainWindow::highlightChannelGroup(int index) const
         Highligther::getInstance()->highlight(localGroupChannels.at(index));
 }
 
-void MainWindow::addChannelsGroup(const QString &name)
+void MainWindow::addChannelsGroup(int instrumentIndex)
 {
     int channelIndex = localGroupChannels.size();
-    addLocalChannel(channelIndex, name, true);
+    if (cameraIsActivated()) return;
+    addLocalChannel(channelIndex, instrumentIndex, true);
 
     if (mainController->isPlayingInNinjamRoom()) {
-        mainController->sendNewChannelsNames(getChannelsNames());
+        mainController->sendNewChannelsNames(getChannelsMetadata());
 
         // create an encoder for this channel in next interval
-        mainController->getNinjamController()->scheduleEncoderChangeForChannel(channelIndex);
+        bool voiceChannelActivated = mainController->isVoiceChatActivated(channelIndex);
+        auto ninjamController = mainController->getNinjamController();
+        ninjamController->scheduleEncoderChangeForChannel(channelIndex, voiceChannelActivated);
+
     }
     updateLocalInputChannelsGeometry();
 }
 
-// ++++++++++++++++++++++++=
-void MainWindow::initializeMainTabWidget()
+void MainWindow::removeTabCloseButton(QTabWidget *tabWidget, int buttonIndex)
 {
-    // the rooms list tab bar is not closable
-    QWidget *tabBar = nullptr;
-    tabBar = ui.contentTabWidget->tabBar()->tabButton(0, QTabBar::RightSide);// try get the tabBar in right side (Windows)
-    if (!tabBar)// try get the tabBar in left side (MAC OSX)
-        tabBar = ui.contentTabWidget->tabBar()->tabButton(0, QTabBar::LeftSide);
+    if (!tabWidget)
+        return;
+
+    auto tabBar = tabWidget->tabBar()->tabButton(buttonIndex, QTabBar::RightSide);
+
+    if (!tabBar) // try get the tabBar in left side (MAC OSX)
+        tabBar = tabWidget->tabBar()->tabButton(buttonIndex, QTabBar::LeftSide);
+
     if (tabBar) {
         tabBar->resize(0, 0);
         tabBar->hide();
     }
-
-    connect(ui.contentTabWidget, SIGNAL(tabCloseRequested(int)), this, SLOT(closeTab(int)));
-    connect(ui.contentTabWidget, SIGNAL(tabBarClicked(int)), this, SLOT(changeTab(int)));
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++
+void MainWindow::initializeMainTabWidget()
+{
+    // the rooms list tab bar is not closable
+
+    removeTabCloseButton(ui.contentTabWidget, 0);
+
+    connect(ui.contentTabWidget, &QTabWidget::tabCloseRequested, this, &MainWindow::closeContentTab);
+    connect(ui.contentTabWidget, &QTabWidget::tabBarClicked, this, &MainWindow::changeTab);
+}
+
 void MainWindow::updateChannelsNames()
 {
-    mainController->sendNewChannelsNames(getChannelsNames());
+    mainController->sendNewChannelsNames(getChannelsMetadata());
 }
 
 // This is a factory method and is overrided in derived classes to create more specific instances.
@@ -406,65 +1153,111 @@ LocalTrackGroupView *MainWindow::createLocalTrackGroupView(int channelGroupIndex
     return new LocalTrackGroupView(channelGroupIndex, this);
 }
 
-// ++++++++++++++++++=
-LocalTrackGroupView *MainWindow::addLocalChannel(int channelGroupIndex, const QString &channelName,
+LocalTrackGroupView *MainWindow::addLocalChannel(int channelGroupIndex, int instrumentIndex,
                                                  bool createFirstSubchannel)
 {
-    LocalTrackGroupView *localChannel = createLocalTrackGroupView(channelGroupIndex);
+    auto localChannel = createLocalTrackGroupView(channelGroupIndex);
 
-    QObject::connect(localChannel, SIGNAL(nameChanged()), this, SLOT(updateChannelsNames()));
+    connect(localChannel, &LocalTrackGroupView::instrumentIconChanged, this, &MainWindow::updateChannelsNames);
 
-    QObject::connect(localChannel, SIGNAL(trackAdded()), this,
-                     SLOT(updateLocalInputChannelsGeometry()));
+    connect(localChannel, &LocalTrackGroupView::trackAdded, this, &MainWindow::updateLocalInputChannelsGeometry);
 
-    QObject::connect(localChannel, SIGNAL(trackRemoved()), this,
-                     SLOT(updateLocalInputChannelsGeometry()));
+    connect(localChannel, &LocalTrackGroupView::trackRemoved, this, &MainWindow::updateLocalInputChannelsGeometry);
 
-    if (!localGroupChannels.isEmpty())// the second channel?
+    if (!localGroupChannels.isEmpty()) // the second channel?
         localChannel->setPreparingStatus(localGroupChannels.at(0)->isPreparingToTransmit());
 
     localGroupChannels.append(localChannel);
 
-    localChannel->setGroupName(channelName);
+    localChannel->setInstrumentIcon(instrumentIndex);
+#ifdef JAMTABA_STANDALONE
+    if (mainController->isPlayingInNinjamRoom())
+        localChannel->setInstrumentEditingEnabled(false);
+#endif
     ui.localTracksLayout->addWidget(localChannel);
 
-    if (createFirstSubchannel)
-        localChannel->addTrackView(channelGroupIndex);
+    if (createFirstSubchannel) {
+         localChannel->addTrackView(channelGroupIndex);
+    }
 
-    localChannel->useSmallSpacingInLayouts(isRunningInMiniMode());
+    localChannel->setTintColor(tintColor);
 
     ui.localTracksWidget->updateGeometry();
 
     return localChannel;
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void MainWindow::loadPreset(const Preset &preset)
 {
     if (preset.isValid()) {
         removeAllInputLocalTracks();
         initializeLocalInputChannels(preset.inputTrackSettings);
+
+        //set all loaded channels xmit to ON
+        for (auto  trackGroupView :  localGroupChannels ) {
+            mainController->setTransmitingStatus(trackGroupView->getChannelIndex(), true);
+        }
+
         QApplication::processEvents();
     }
 }
 
 void MainWindow::removeAllInputLocalTracks()
 {
+    mainController->removeAllInputTracks();
+
     while (!localGroupChannels.isEmpty()) {
-        LocalTrackGroupView *view = localGroupChannels.first();
+        auto view = localGroupChannels.first();
         ui.localTracksLayout->removeWidget(view);
         view->deleteLater();
         localGroupChannels.pop_front();
     }
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // this function is overrided in MainWindowStandalone to load input selections and plugins
-void MainWindow::initializeLocalSubChannel(LocalTrackView *localTrackView,
-                                           const Subchannel &subChannel)
+void MainWindow::initializeLocalSubChannel(LocalTrackView *localTrackView, const SubChannel &subChannel)
 {
-    BaseTrackView::Boost boostValue = BaseTrackView::intToBoostValue(subChannel.boost);
-    localTrackView->setInitialValues(subChannel.gain, boostValue, subChannel.pan, subChannel.muted, subChannel.stereoInverted);
+    localTrackView->setInitialValues(subChannel.gain, subChannel.boost, subChannel.pan, subChannel.muted, subChannel.stereoInverted);
+}
+
+void MainWindow::openLooperWindow(uint trackID)
+{
+    Q_ASSERT(mainController);
+
+     auto inputTrack = mainController->getInputTrack(trackID);
+     if (inputTrack) {
+        auto looperWindow = looperWindows[trackID];
+        if (!looperWindow) {
+            looperWindow = new LooperWindow(this, mainController);
+            looperWindows.insert(trackID, looperWindow);
+            configureLooperOutput(looperWindow, trackID);
+            looperWindow->setTintColor(getTintColor());
+        }
+
+        looperWindow->setLooper(inputTrack->getLooper());
+
+        auto channel = localGroupChannels.at(inputTrack->getChanneGroupIndex());
+        Q_ASSERT(channel);
+
+        int subchannelInternalIndex = channel->getSubchannelInternalIndex(trackID);
+        QString channelName = channel->getChannelGroupName();
+        if (channelName.isEmpty())
+            channelName = tr("Channel %1").arg(QString::number(channel->getChannelIndex() + 1));
+        else
+            channelName = tr("Channel %1").arg(channelName);
+
+        QString subchannelName("Subchannel " + QString::number(subchannelInternalIndex + 1));
+        QString windowTitle("Looper - " + channelName + " (" + subchannelName + ")");
+        looperWindow->setWindowTitle(windowTitle);
+
+        looperWindow->raise();
+        looperWindow->show();
+        looperWindow->activateWindow();
+
+     }
+     else {
+         qCritical() << "inputTrack or ninjamControler are null";
+     }
 }
 
 void MainWindow::initializeLocalInputChannels()
@@ -474,69 +1267,117 @@ void MainWindow::initializeLocalInputChannels()
 
 void MainWindow::initializeLocalInputChannels(const LocalInputTrackSettings &inputsSettings)
 {
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    QApplication::processEvents();
+    QApplication::setOverrideCursor(Qt::WaitCursor); // this line was hanging/freezing in Mac
 
-    qCInfo(jtGUI) << "Initializing local inputs...";
     int channelIndex = 0;
-    foreach (const Persistence::Channel &channel, inputsSettings.channels) {
-        qCInfo(jtGUI) << "\tCreating channel "<< channel.name;
+    for (const auto &channel : inputsSettings.channels) {
+
+        // just a temporary workaround to https://github.com/elieserdejesus/JamTaba/issues/1104
+        if(channelIndex > 0 && (cameraIsActivated() || channel.instrumentIndex == static_cast<int>(InstrumentIndex::Video)))
+            continue; // skip this channel, it's a video channel used in the last session
+
+        qCDebug(jtGUI) << "\tCreating channel "<< channelIndex;
         bool createFirstSubChannel = channel.subChannels.isEmpty();
-        LocalTrackGroupView *channelView = addLocalChannel(channelIndex, channel.name,
-                                                           createFirstSubChannel);
-        foreach (const Persistence::Subchannel &subChannel, channel.subChannels) {
-            qCInfo(jtGUI) << "\t\tCreating sub-channel ";
-            LocalTrackView *subChannelView = channelView->addTrackView(channelIndex);
+        auto channelView = addLocalChannel(channelIndex, channel.instrumentIndex, createFirstSubChannel);
+#ifdef JAMTABA_STANDALONE
+        channelView->setCustomInstrumentName(channel.instrumentName);
+#endif
+        for (const auto &subChannel : channel.subChannels) {
+            qCDebug(jtGUI) << "\t\tCreating sub-channel ";
+            auto subChannelView = channelView->addTrackView(channelIndex);
             initializeLocalSubChannel(subChannelView, subChannel);
         }
+
         channelIndex++;
     }
-    if (channelIndex == 0)// no channels in settings file or no settings file...
-        addLocalChannel(0, "", true); // create a channel using an empty name
+    if (channelIndex == 0) // no channels in settings file or no settings file...
+        addLocalChannel(0, -1, true); // create a channel using an empty instrument icon
 
-    qCInfo(jtGUI) << "Initializing local inputs done!";
+    qCDebug(jtGUI) << "Initializing local inputs done!";
 
     QApplication::restoreOverrideCursor();
 }
 
 void MainWindow::initializeLoginService()
 {
-    Login::LoginService *loginService = this->mainController->getLoginService();
+    auto loginService = this->mainController->getLoginService();
 
-    connect(loginService, SIGNAL(roomsListAvailable(QList<Login::RoomInfo>)), this,
-            SLOT(refreshPublicRoomsList(const QList<Login::RoomInfo> &)));
+    auto updateStamp=[this,loginService]{
+        if(auto* label=ui.contentTabWidget->findChild<QLabel*>("roomDirectoryStamp")){
+            label->setText(loginService->directoryStamp());
+            label->setVisible(!label->text().isEmpty());
+            label->setToolTip(tr("Last successful room list refresh"));
+        }
+    };
+    connect(loginService,&LoginService::directoryStampChanged,this,updateStamp);
+    connect(loginService,&LoginService::roomsListAvailable,this,updateStamp);
+    QTimer::singleShot(0,this,updateStamp);
 
-    connect(loginService, SIGNAL(incompatibilityWithServerDetected()), this,
-            SLOT(handleIncompatiblity()));
+    // A VST editor may attach after the first directory request.
+    auto notifyFallback = [this, loginService] {
+        if (!isVisible() || !loginService->takeFallbackNotice()) return;
+        auto* box = new QDialog(this, Qt::Tool);
+        box->setWindowTitle(tr("JamTaba room list"));
+        auto* layout = new QVBoxLayout(box);
+        auto* message = new QLabel(tr("Ninbot is unavailable. Switching to the Cockos room list. Retrying Ninbot every 30 seconds."), box);
+        message->setWordWrap(true);
+        message->setMinimumWidth(300);
+        layout->addWidget(message);
+        QTimer::singleShot(5000, box, &QDialog::close);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowModality(Qt::NonModal);
+        box->setAttribute(Qt::WA_ShowWithoutActivating);
+        connect(loginService, &LoginService::directoryFallbackChanged, box,
+                [box](bool active) { if (!active) box->close(); });
+        box->show();
+    };
+    connect(loginService, &LoginService::directoryFallbackChanged, this,
+            [notifyFallback](bool active) { if (active) notifyFallback(); });
+    connect(loginService, &LoginService::roomsListAvailable, this, notifyFallback);
+    QTimer::singleShot(0, this, notifyFallback);
 
-    connect(loginService, SIGNAL(newVersionAvailableForDownload()), this,
-            SLOT(showNewVersionAvailableMessage()));
+    connect(loginService, &LoginService::roomsListAvailable, this, &MainWindow::refreshPublicRoomsList);
 
-    connect(loginService, SIGNAL(errorWhenConnectingToServer(QString)), this,
-            SLOT(handleServerConnectionError(QString)));
+    connect(loginService, &LoginService::newVersionAvailableForDownload, this, &MainWindow::showNewVersionAvailableMessage);
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-void MainWindow::closeTab(int index)
+void MainWindow::closeContentTab(int index)
 {
-    if (index > 0) {// the first tab is not closable
-        showBusyDialog(tr("disconnecting ..."));
-        if (mainController->getNinjamController()->isRunning())
-            mainController->stopNinjamController();
+    auto* tab = ui.contentTabWidget->widget(index);
+    if (tab && tab->objectName() == QStringLiteral("vst3RoomPage")) {
+        auto* page = static_cast<vst3room::RoomPage*>(tab);
+        page->leaveButton()->click();
+        return;
+    }
+    if (index > 0) { // the first tab (rooms to play) is not closeable
+        if (index == 1) { // jam tab
+            showBusyDialog(tr("disconnecting ..."));
+            if (mainController->isPlayingInNinjamRoom())
+                mainController->stopNinjamController();
+        }
+        else if (index == 2) { // chords tab
+            auto chordsPanel = ui.contentTabWidget->widget(2);
+            if (chordsPanel) {
+                ui.contentTabWidget->removeTab(2);
+                chordsPanel->deleteLater();
+            }
+        }
     }
 }
 
 void MainWindow::changeTab(int index)
 {
-    if (index > 0) {// click in room tab?
-        if (mainController->isPlayingInNinjamRoom() && mainController->isPlayingRoomStream())
+    if (index == 1) { // click in jam tab?
+        if (mainController->isPlayingInNinjamRoom() && mainController->isPlayingRoomStream()) {
             stopCurrentRoomStream();
-    } else {// click in the public rooms tab?
-        updatePublicRoomsListLayout();
+        }
+    } else {
+        if (index == 0) { // click in the public rooms tab?
+            updatePublicRoomsListLayout();
+        }
     }
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void MainWindow::showBusyDialog()
 {
     showBusyDialog("");
@@ -544,167 +1385,1160 @@ void MainWindow::showBusyDialog()
 
 void MainWindow::showBusyDialog(const QString &message)
 {
-    busyDialog.setParent(this);
+    busyDialog->setParent(this);
+    busyDialog->show(message);
     centerBusyDialog();
-    busyDialog.show(message);
+
 }
 
 void MainWindow::hideBusyDialog()
 {
-    busyDialog.hide();
+    busyDialog->hide();
 }
 
 void MainWindow::centerBusyDialog()
 {
-    if (!busyDialog.parentWidget())
+    if (!busyDialog->parentWidget())
         return;
-    QSize parentSize = busyDialog.parentWidget()->size();
-    QSize busyDialogSize = busyDialog.size();
+
+    QSize parentSize = busyDialog->parentWidget()->size();
+    QSize busyDialogSize = busyDialog->size();
     int newX = parentSize.width()/2 - busyDialogSize.width()/2;
-    int newY = parentSize.height()/2;// - busyDialogSize.height()/2;
-    busyDialog.move(newX, newY);
+    int newY = parentSize.height()/2;
+    busyDialog->move(newX, newY);
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-bool MainWindow::jamRoomLessThan(const Login::RoomInfo &r1, const Login::RoomInfo &r2)
+bool MainWindow::jamRoomLessThan(const login::RoomInfo &r1, const login::RoomInfo &r2)
 {
-    return r1.getNonBotUsersCount() > r2.getNonBotUsersCount();
-}
+    if(r1.isPrivateServer()!=r2.isPrivateServer())
+        return r1.isPrivateServer();
 
-void MainWindow::handleIncompatiblity()
-{
-    hideBusyDialog();
-    QString text = tr("Your Jamtaba version is not compatible with previous versions!");
-    QMessageBox::warning(this, tr("Server : Compatibility problem"), text);
-    close();
+    return r1.activityCount() > r2.activityCount();
 }
 
 void MainWindow::detachMainController()
 {
+    //if (videoFrameGrabber) { // necessary to avoid crash VST host when Jamtaba is removed
+        //disconnect(videoFrameGrabber, &CameraFrameGrabber::frameAvailable, this, nullptr);
+    //}
+
+    if (camera) { // necessary to avoid crash VST host when Jamtaba is removed
+        camera->unload();
+    }
+
     mainController = nullptr;
 }
 
-void MainWindow::handleServerConnectionError(const QString &errorMsg)
+QString MainWindow::sanitizeLatestVersionDetails(const QString &details)
 {
-    hideBusyDialog();
-    QMessageBox::warning(this, tr("Error!"),
-                         tr("Error connecting with Jamtaba server!\n") + errorMsg);
-    close();
+    QString newDetails(details);
+
+    newDetails
+        .replace(QChar('\r'), "")
+        .replace(QChar('\n'), "<br>")
+        .replace(QString("["), QString("[<b>"))
+        .replace(QString("]"), QString("</b>]"));
+
+    return newDetails;
 }
 
-void MainWindow::showNewVersionAvailableMessage()
+void MainWindow::showNewVersionAvailableMessage(const QString &versionTag, const QString &publicationDate, const QString &latestVersionDetails)
 {
     hideBusyDialog();
-    QString text
-        =
-            tr(
-                "A new Jamtaba version is available for download! Please use the <a href='http://www.jamtaba.com'>new version</a>!");
+    QString text = tr("A new Jamtaba version is available for download! Please use the <a href='http://www.jamtaba.com'>new version</a>!");
+
+    auto locale = QLocale::system();
+    auto dateFormat = locale.dateTimeFormat(QLocale::FormatType::ShortFormat);
+    auto formatedDate = locale.toString(QDateTime::fromString(publicationDate, Qt::ISODate), dateFormat);
+
+    if (!latestVersionDetails.isEmpty()) {
+        text += "<br><br>";
+        text += QString("<b>%1</b> (release date: %2)<br>").arg(versionTag).arg(formatedDate);
+        text += MainWindow::sanitizeLatestVersionDetails(latestVersionDetails);
+    }
+
     QMessageBox::information(this, tr("New Jamtaba version available!"), text);
 }
 
-JamRoomViewPanel *MainWindow::createJamRoomViewPanel(const Login::RoomInfo &roomInfo)
+// User-initiated, read-only check of the NINJAM greeting. Never send a login.
+static void openRoomCheck(QWidget* parent, const QString& address, const QString& host,
+                          quint16 port, const QString& details)
 {
-    JamRoomViewPanel *newJamRoomView = new JamRoomViewPanel(roomInfo, mainController);
+    auto* dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QObject::tr("Room details"));
+    auto* layout = new QVBoxLayout(dialog);
+    auto label = [dialog, layout](const QString& text) {
+        auto* line = new QLabel(dialog);
+        line->setTextFormat(Qt::PlainText);
+        line->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        line->setWordWrap(true);
+        line->setText(text);
+        layout->addWidget(line);
+        return line;
+    };
+    label(address);
+    label(details);
+    auto* status = label(QObject::tr("Check the server without joining or sending audio."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    auto* check = buttons->addButton(QObject::tr("Check connection"), QDialogButtonBox::ActionRole);
+    check->setAutoDefault(false);
+    check->setEnabled(!host.isEmpty() && port != 0);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    QObject::connect(check, &QPushButton::clicked, dialog, [dialog, check, status, host, port] {
+        check->setEnabled(false);
+        status->setText(QObject::tr("Waiting for a NINJAM greeting..."));
+        auto* socket = new QTcpSocket(dialog);
+        socket->setReadBufferSize(21);
+        auto finish = [socket, status, check](const QString& message) {
+            if (socket->property("finished").toBool()) return;
+            socket->setProperty("finished", true);
+            socket->abort();
+            socket->deleteLater();
+            status->setText(message);
+            check->setEnabled(true);
+        };
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, finish] {
+            // Five-byte frame header, eight challenge bytes, capabilities and version.
+            const auto data = socket->peek(21);
+            if (data.size() < 5) return;
+            const auto size = qFromLittleEndian<quint32>(data.constData() + 1);
+            if (data.at(0) != 0 || size < 16 || size > 1048576)
+                return finish(QObject::tr("Unexpected server greeting."));
+            if (data.size() < 21) return;
+            const auto version = qFromLittleEndian<quint32>(data.constData() + 17);
+            if ((version >> 16) != 2)
+                return finish(QObject::tr("Unrecognized NINJAM protocol version."));
+            finish(QObject::tr("NINJAM server responded. You have not joined."));
+        });
+        QObject::connect(socket, &QAbstractSocket::errorOccurred, socket,
+                         [socket, finish](QAbstractSocket::SocketError) {
+            finish(QObject::tr("Connection failed. %1").arg(socket->errorString()));
+        });
+        QTimer::singleShot(8000, socket, [finish] { finish(QObject::tr("Connection timed out.")); });
+        socket->connectToHost(host, port);
+    });
+    dialog->resize(390, dialog->sizeHint().height());
+    dialog->show();
+}
 
-    connect(newJamRoomView, SIGNAL(startingListeningTheRoom(Login::RoomInfo)), this,
-            SLOT(playPublicRoomStream(Login::RoomInfo)));
+void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QString& password)
+{
+    if(!mainController || room.getName().isEmpty() || room.getPort()<1 || room.getPort()>65535)return;
+    auto* tabs = ui.contentTabWidget;
+    if (auto* current = tabs->findChild<QWidget*>("vst3RoomPage")) {
+        tabs->setCurrentWidget(current);
+        return;
+    }
+    name=name.trimmed().replace(' ', '_');
+    static const QRegularExpression validName(QStringLiteral("^[a-zA-Z0-9_-]{1,16}\\z"));
+    if (!validName.match(name).hasMatch()) {
+        QMessageBox::information(this, tr("Room entry"),
+            tr("Enter a name under Your Controls using 1 to 16 letters, numbers, underscores or hyphens."));
+        ui.userNameLineEdit->setFocus();
+        ui.userNameLineEdit->selectAll();
+        return;
+    }
+    stopCurrentRoomStream();
+    auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
+        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password,videoSupportEnabled());
+    page->transferRates=[this](bool visible,qint64 upload,qint64 download){
+        if(visible)updateTransferRates(upload,download);
+        showTransferRates(visible);
+    };
+    connect(page,&QObject::destroyed,this,[this]{showTransferRates(false);});
+    page->setProperty("vst3Remember",property("vst3Remember"));
+    connect(this, &MainWindow::hostRecordingChanged, page, &vst3room::RoomPage::setRecording);
+    connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
+    connect(this, &MainWindow::hostCameraFrame, page, &vst3room::RoomPage::submitCameraFrame);
+    page->savePrefs=[this](const QVariantMap& prefs){
+        setProperty("roomPrefs",prefs);
+        if(saveRoomPrefs) saveRoomPrefs(prefs);
+    };
+    page->linkInput(0,ui.localTracksWidget->findChild<QWidget*>("firstInputStrip"));
+    if(auto* strip=ui.localTracksWidget->findChild<QWidget*>("secondInputStrip")){
+        page->linkInput(1,strip);
 
-    connect(newJamRoomView, SIGNAL(finishingListeningTheRoom(Login::RoomInfo)), this,
-            SLOT(stopPublicRoomStream(Login::RoomInfo)));
+        auto* state=ui.localTracksWidget->findChild<QAction*>("secondInputState");
+        if(state)page->reflectDual=[state](bool on){state->setChecked(on);};
+    }
+    page->setCameraEnabled(cameraView && cameraView->isActivated());
+    if (auto* directory = mainController->getLoginService()) {
+        const QPointer<LoginService> source(directory);
+        page->directoryRoomState = [source](bool joined) { if (source) source->setInJamRoom(joined); };
+        const auto key = room.getUniqueName();
+        auto location = [source,key](const QString& musician,bool flag) -> QString {
+            if(!source) return {};
+            for(const auto& info:source->cachedPublicRooms()) {
+                if(info.getUniqueName()!=key) continue;
+                QString country;
+                int matches=0;
+                for(const auto& user:info.getUsers()) if(user.getName()==musician) {
+                    ++matches;
+                    country=flag?user.getLocation().countryCode:user.getLocation().countryName;
+                }
+                if(matches==1) return country;
+            }
+            return {};
+        };
+        page->country=[location](const QString& n){return location(n,false);};
+        page->flagCode=[location](const QString& n){return location(n,true);};
+        page->attachPicture = [source,key](QWidget* group, QWidget* name, const QString& musician) {
+            if (!source) return;
+            auto* hover = new RoomAvatarHover(group, name, [source,key,musician] {
+                return source ? source->roomAvatar(key,musician) : login::ProfileAvatar{};
+            });
+            hover->bind(source);
+        };
+        // Refreshing the directory must not recreate the mixer controls every minute.
+        connect(directory, &LoginService::roomsListAvailable, page, [page] { page->refreshLocations(); });
+    }
+    // Keep one master, including its existing gain and metering connections.
+    auto* footer=page->roomBottom;
+    placeBottomPanel(footer);
+    connect(page,&QObject::destroyed,footer,&QObject::deleteLater);
+    connect(buttonCollapseBottomArea,&QPushButton::clicked,page,[page,tabs](bool expanded){
+        if(tabs->currentWidget()==page)page->foldButton->setChecked(!expanded);
+    });
+    connect(page->foldButton,&QPushButton::toggled,page,[this](bool hidden){
+        buttonCollapseBottomArea->setChecked(!hidden);
+    });
+    auto placeMaster=[this,page,tabs] {
+        const bool inRoom=tabs->currentWidget()==page;
+        page->roomBottom->setVisible(inRoom);
+        ui.masterTitleLabel->setVisible(inRoom || !property("vst3MasterHidden").toBool());
+        buttonCollapseBottomArea->setChecked(inRoom ? !page->foldButton->isChecked() : !ui.masterTitleLabel->isHidden());
+        if(inRoom) {
+            page->masterDock->addWidget(ui.masterControlsPanel,0,Qt::AlignCenter);
+            ui.bottomPanel->hide();
+        } else {
+            ui.bottomPanelLayout->addWidget(ui.masterControlsPanel,0,0,1,1,Qt::AlignCenter);
+            ui.bottomPanel->show();
+        }
+        ui.masterControlsPanel->show();
+    };
+    connect(tabs,&QTabWidget::currentChanged,page,[placeMaster](int){placeMaster();});
+    placeMaster();
+    page->bindTransmit(
+        [this]{ return mainController->getEncodingQuality(); });
+    // Share the lobby's right column and its saved collapse state.
+    auto* sidebar=page->roomSidebar;
+    ui.gridLayout->addWidget(sidebar,0,2);
+    auto showChat=[this,tabs,page,sidebar](bool collapsed) {
+        const bool room=tabs->currentWidget()==page && !collapsed;
+        sidebar->setVisible(room);
+        ui.chatTabWidget->setVisible(!room);
+    };
+    connect(ui.chatTabWidget,&ChatTabWidget::collapsedChanged,page,showChat);
+    connect(tabs,&QTabWidget::currentChanged,page,[this,showChat](int){
+        showChat(ui.chatTabWidget->property("collapsed").toBool());
+    });
+    showChat(ui.chatTabWidget->property("collapsed").toBool());
+    connect(page,&QObject::destroyed,sidebar,&QObject::deleteLater);
+    ui.userNameLineEdit->setReadOnly(true);
+    connect(page->leaveButton(), &QPushButton::clicked, this, [this,page,sidebar] {
+        sidebar->hide();
+        page->roomBottom->hide();
+        ui.gridLayout->removeWidget(page->roomBottom);
+        page->roomBottom->setParent(page);
+        ui.gridLayout->removeWidget(sidebar);
+        sidebar->setParent(page);
+        ui.chatTabWidget->show();
+        buttonCollapseChat->show();
+        ui.userNameLineEdit->setReadOnly(false);
+        updatePublicRoomsListLayout();
+    });
+}
 
-    connect(newJamRoomView, SIGNAL(enteringInTheRoom(Login::RoomInfo)), this,
-            SLOT(tryEnterInRoom(Login::RoomInfo)));
+void MainWindow::showVstPrivateJoin(const login::RoomInfo* room)
+{
+    if(!mainController)return;
+    if(auto* current=ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage")){
+        ui.contentTabWidget->setCurrentWidget(current);
+        QMessageBox::information(this,tr("Private server"),tr("Leave the current room before joining another server."));
+        return;
+    }
+    if(auto* existing=findChild<PrivateServerDialog*>("vstPrivateJoin")){
+        existing->raise();existing->activateWindow();return;
+    }
+    auto* dialog=new PrivateServerDialog(ui.centralWidget,mainController);
+    dialog->setObjectName("vstPrivateJoin");
+    auto* host=dialog->findChild<QComboBox*>("comboBoxServers");
+    auto* port=dialog->findChild<QLineEdit*>("textFieldPort");
+    auto* name=dialog->findChild<QLineEdit*>("textFieldUserName");
+    auto* pass=dialog->findChild<QLineEdit*>("textFieldPassword");
+    auto* ok=dialog->findChild<QPushButton*>("okButton");
+    if(!host || !port || !name || !pass || !ok){dialog->deleteLater();return;}
+    pass->clear();
+    if(room)host->setEditText(room->getName());
+    else if(property("lastVstHost").isValid())host->setEditText(property("lastVstHost").toString());
+    port->setText(QString::number(room?room->getPort():property("lastVstPort").toInt()>0?property("lastVstPort").toInt():2049));
+    name->setText(room && !room->getPreferredUserName().isEmpty()?room->getPreferredUserName():ui.userNameLineEdit->text());
+    auto validate=[host,port,name,ok]{
+        const auto address=host->currentText().trimmed();
+        const int n=port->text().toInt();
+        const auto user=name->text().trimmed().replace(' ','_');
+        const bool valid=!address.isEmpty() && !address.contains(QRegularExpression(QStringLiteral("[\\\\/\\s@]")))
+            && (address.count(':')!=1) && n>0 && n<=65535
+            && QRegularExpression(QStringLiteral("^[a-zA-Z0-9_-]{1,16}$")).match(user).hasMatch();
+        ok->setEnabled(valid);
+    };
+    host->setToolTip(tr("Server name or IP address. Enter the port separately."));
+    connect(host,&QComboBox::currentTextChanged,dialog,validate);
+    connect(name,&QLineEdit::textChanged,dialog,validate);
+    connect(port,&QLineEdit::textChanged,dialog,validate);
+    validate();
+    connect(dialog,&PrivateServerDialog::connectionAccepted,this,&MainWindow::connectInPrivateServer);
+    centerDialog(dialog);
+    dialog->open();
+}
+
+JamRoomViewPanel *MainWindow::createJamRoomViewPanel(const login::RoomInfo &roomInfo)
+{
+    auto newJamRoomView = new JamRoomViewPanel(roomInfo, mainController);
+
+    connect(newJamRoomView, &JamRoomViewPanel::startingListeningTheRoom, this, &MainWindow::playPublicRoomStream);
+
+    connect(newJamRoomView, &JamRoomViewPanel::finishingListeningTheRoom, this, &MainWindow::stopPublicRoomStream);
+
+    if (!ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+        connect(newJamRoomView, SIGNAL(enteringInTheRoom(login::RoomInfo)), this, SLOT(tryEnterInRoom(login::RoomInfo)));
+    } else {
+        connect(newJamRoomView, &JamRoomViewPanel::enteringInTheRoom, this,
+                [this](const login::RoomInfo& room) {
+            if(room.isPrivateServer()){showVstPrivateJoin(&room);return;}
+            if(!room.isFull())openVstRoom(room,ui.userNameLineEdit->text(),QString());
+        });
+    }
+
+    {
+        // A newly created map must never fall back to standalone underMouse().
+        // PreviewMapHelp alone decides which map can show the full legend.
+        if (ui.allRoomsContent->property("vst3RoomBrowser").toBool()) {
+            for (auto* map : newJamRoomView->findChildren<MapWidget*>())
+                map->setProperty("vst3LegendHover", false);
+        }
+        // QScrollArea intercepts context menu events sent to its viewport.
+        auto targets = newJamRoomView->findChildren<QWidget*>();
+        targets.prepend(newJamRoomView);
+        for (auto* target : targets) {
+            target->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(target, &QWidget::customContextMenuRequested, this,
+                    [this, target, room = newJamRoomView](const QPoint& pos) {
+                const auto global = target->mapToGlobal(pos);
+                const auto info = room->getRoomInfo();
+                QString host = info.getName();
+                if (host.contains(':') && !host.startsWith('[')) host = "[" + host + "]";
+                const QString address = host + ":" + QString::number(info.getPort());
+                auto* menu = new QMenu(this);
+                connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                auto* details = menu->addAction(tr("Room details..."));
+                QObject::connect(details, &QAction::triggered, this, [this, info, address] {
+                    QStringList names = info.cockosPlayers;
+                    for (const auto& user : info.getUsers())
+                        if (!ninjam::client::Service::isBotName(user.getName())) names << user.getName();
+                    QStringList lines;
+                    if (info.isPrivateServer()) lines << tr("Private server");
+                    else if (info.getMaxUsers() < 0 && info.cockosCapacity < 0)
+                        lines << tr("Player count unavailable");
+                    else lines << tr("Players: %1").arg(info.activityCount());
+                    if (!names.isEmpty()) lines << names;
+                    if (info.getBpm() > 0 && info.getBpi() > 0)
+                        lines << tr("%1 BPM, %2 BPI").arg(info.getBpm()).arg(info.getBpi());
+                    if (info.hasListenOverride()) lines << tr("Custom Listen URL");
+                    else if (info.hasCachedStream()) lines << tr("Saved Ninbot Listen URL");
+                    else if (info.hasStream()) lines << tr("Directory Listen URL");
+                    openRoomCheck(this, address, info.getName(), info.getPort(), lines.join("\n"));
+                });
+                if (!info.isPrivateServer()) {
+                    if (auto* action = findChild<QAction*>("vst3EditListenUrl")) {
+                        auto* edit = menu->addAction(tr("Edit Listen URL..."));
+                        connect(edit, &QAction::triggered, action, [action, info] {
+                            action->setData(info.getUniqueName().toLower());
+                            action->trigger();
+                        });
+                    }
+                }
+                auto* copy = menu->addAction(tr("Copy room address"));
+                connect(copy, &QAction::triggered, this, [address] {
+                    QApplication::clipboard()->setText(address);
+                });
+                if (auto* directory = mainController->getLoginService()) {
+                    menu->addSeparator();
+                    menu->addAction(directory->directoryStatus())->setEnabled(false);
+                    auto* refresh = menu->addAction(tr("Refresh room list"));
+                    refresh->setEnabled(!directory->refreshingRooms());
+                    connect(refresh, &QAction::triggered, directory, &LoginService::refreshRoomList);
+                }
+                menu->popup(global);
+            });
+        }
+    }
 
     return newJamRoomView;
 }
 
-bool MainWindow::canUseTwoColumnLayout() const
+void MainWindow::restorePreviewRooms(const QList<login::RoomInfo> &rooms)
 {
-    if (isFullScreen() || isMaximized())
-        return true;
-
-    if (mainController->isPlayingInNinjamRoom())
-        return false;
-    else
-        return fullViewMode;// if is in mini mode (!fullViewMode) we are using just 1 collumn layout
-
-    return true;
+    refreshPublicRoomsList(rooms);
 }
 
-void MainWindow::refreshPublicRoomsList(const QList<Login::RoomInfo> &publicRooms)
+void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
+    std::function<void(const QString&, bool)> saveLayout)
 {
-    if (publicRooms.isEmpty())
+    ui.allRoomsContent->setProperty("vst3RoomBrowser", true);
+    showTransferRates(false);
+
+    // Match initializeWindowSize without showing a separate top-level window.
+    ui.tabLayout->setContentsMargins(6, 6, 6, 6);
+    ui.allRoomsContent->layout()->setSpacing(6);
+
+    // Disable whole subtrees so room refreshes cannot re-enable Listen or Enter.
+    // Local input trial only. The normal commit also announces the name to chat.
+    disconnect(ui.userNameLineEdit, &UserNameLineEdit::editingFinished, this, &MainWindow::updateUserName);
+    ui.scrollArea->setEnabled(false);
+    // Keep this preview group outside the live channel list. addTrackView()
+    // normally registers a new input, but the VST3 bridge already owns one.
+    class PreviewGroup final : public LocalTrackGroupView {
+    public:
+        LocalTrackView* strip;
+        explicit PreviewGroup(MainWindow* window) : LocalTrackGroupView(0, window) {
+            setEnabled(false);
+            strip = new LocalTrackView(LocalTrackView::PreviewOnly{});
+            tracksLayout->addWidget(strip);
+        }
+        QWidget* options=nullptr;
+        void addOptions(QWidget* widget){
+            options=widget;
+            auto* grid=static_cast<QGridLayout*>(layout());
+            auto* tx=findChild<QPushButton*>("xmitButton");
+            grid->removeWidget(tx);
+            grid->removeItem(tracksLayout);
+            grid->setRowStretch(1,0);
+            grid->addLayout(tracksLayout,2,0);
+            grid->setRowStretch(2,1);
+            grid->addWidget(widget,3,0);
+            grid->addWidget(tx,4,0);
+        }
+    };
+    auto previewGroup = new PreviewGroup(this);
+    ui.localTracksLayout->addWidget(previewGroup);
+
+    auto* arrow = ui.localControlsCollapseButton;
+    auto* extra=new PreviewGroup(this);
+    ui.localTracksLayout->addWidget(extra);
+    previewGroup->setObjectName("firstInputStrip");
+    extra->setObjectName("secondInputStrip");
+
+    auto roomPage=[this]{
+        return static_cast<vst3room::RoomPage*>(ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage"));
+    };
+    auto lobbySave=[this,roomPage](QString key,QVariant value){
+        if(roomPage())return;
+        auto prefs=property("roomPrefs").toMap();
+        prefs.insert(key,value);setProperty("roomPrefs",prefs);
+        if(saveRoomPrefs)saveRoomPrefs(prefs);
+    };
+
+    auto* state=new QAction(previewGroup);
+    state->setObjectName("secondInputState");
+    state->setCheckable(true);
+    const auto initial=property("roomPrefs").toMap();
+    state->setChecked(initial.value("dualSend").toBool());
+    for(auto* group:{previewGroup,extra}){
+    const bool second=group==extra;
+    if (auto* tx=group->findChild<QPushButton*>("xmitButton")) {
+        QObject::disconnect(tx,SIGNAL(toggled(bool)),group,nullptr);
+        tx->setChecked(true);
+        tx->setToolTip(tr("Transmit this REAPER input. Music waits for the next interval. Voice starts immediately."));
+    }
+    // Enable the fader, pan and local M/S buttons. The remaining controls
+    // have no live track bindings and must stay disabled.
+    if (auto* level = group->findChild<AudioSlider*>("levelSlider")) {
+        for (auto* child : group->findChildren<QWidget*>()) {
+            if (child != level && !child->isAncestorOf(level))
+                child->setEnabled(false);
+        }
+        for (QWidget* w = level; w && w != group; w = w->parentWidget())
+            w->setEnabled(true);
+        if (auto* pan = group->findChild<PanSlider*>("panSlider"))
+            pan->setEnabled(true);
+        for (const char* name : {"muteButton", "soloButton", "xmitButton"}) {
+            if (auto* button = group->findChild<QPushButton*>(name))
+                button->setEnabled(true);
+        }
+        group->setEnabled(true);
+        ui.scrollArea->setEnabled(true);
+    }
+    auto* options=new QWidget;
+    options->setObjectName("stripInputPanel");
+    options->setAttribute(Qt::WA_StyledBackground);
+    group->addOptions(options);
+    auto* stack=new QVBoxLayout(options);
+    stack->setContentsMargins(2,0,2,0);
+    stack->setSpacing(2);
+    const QString key=second?"secondName":"channel";
+    const QString sourceKey=second?"local1_source":"local0_source";
+    auto* field=new QLineEdit(initial.value(key,second?"Channel 2":"REAPER").toString());
+    field->setObjectName("stripName");
+    field->setMaxLength(31);
+    field->setAlignment(Qt::AlignCenter);
+    field->setFixedWidth(98);
+    auto* route=new QComboBox;
+    route->setObjectName("stripRoute");
+    route->addItems({tr("Stereo 1/2"),tr("Mono 1 (L)"),tr("Mono 2 (R)"),tr("Mono 1+2"),tr("Stereo 3/4"),tr("Mono 3 (L)"),tr("Mono 4 (R)"),tr("Mono 3+4"),
+                    tr("Stereo 5/6"),tr("Mono 5 (L)"),tr("Mono 6 (R)"),tr("Mono 5+6"),
+                    tr("Stereo 7/8"),tr("Mono 7 (L)"),tr("Mono 8 (R)"),tr("Mono 7+8")});
+    route->setCurrentIndex(qBound(0,initial.value(sourceKey,second?4:0).toInt(),15));
+    route->setMinimumWidth(98);
+    route->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    route->setToolTip(tr("REAPER input pins. Map track channels 1–8 to the four stereo buses in the pin connector."));
+    if(auto* bus=static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>())){
+        const int index=second?1:0;
+        bus->local[index].source=route->currentIndex();
+        connect(route,QOverload<int>::of(&QComboBox::currentIndexChanged),route,[bus,index](int source){
+            bus->local[index].source=source;
+        });
+    }
+    if (auto* light = group->findChild<QPushButton*>("faderPeakIndicator")) {
+        light->setAccessibleName(second ? tr("Input 2 peak indicator") : tr("Input 1 peak indicator"));
+        light->setEnabled(true);
+    }
+        // Keep the bound channel name separate from uncommitted keystrokes.
+    field->setParent(group);
+    field->hide();
+    if(auto* icon=group->findChild<InstrumentsButton*>("instrumentsButton")){
+        auto* editor=group->createInstrumentNameEditor();
+        auto updateTip=[this,field,icon]{
+            icon->setProperty("channelName",field->text());
+            icon->setToolTip(Qt::convertFromPlainText(field->text()+"\n"+tr("Click to select an instrument. Right-click to edit the channel name.")));
+        };
+        updateTip();
+        connect(field,&QLineEdit::textChanged,icon,[icon,updateTip](const QString& name){
+            updateTip();
+            const auto index=static_cast<InstrumentIndex>(icon->getSelectedIcon());
+            if(index!=InstrumentIndex::JamTabaIcon && instrumentIndexToString(index)!=name)
+                icon->setInstrumentIcon(quint8(InstrumentIndex::JamTabaIcon));
+        });
+        auto editName=[editor,field,icon]{
+            if(!icon->isEnabled())return;
+            editor->setText(field->text());
+            editor->show();
+            editor->setFocus(Qt::OtherFocusReason);
+            editor->selectAll();
+        };
+        icon->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(icon,&QWidget::customContextMenuRequested,editor,editName);
+        connect(icon,&InstrumentsButton::iconChanged,field,[field](quint8 index){
+            const auto name=instrumentIndexToString(static_cast<InstrumentIndex>(index));
+            if(name.isEmpty())return;
+            field->setText(name);
+            field->editingFinished();
+        });
+        connect(editor,&QLineEdit::editingFinished,editor,[editor,icon,field]{
+            if(editor->isHidden())return;
+            auto name=editor->text().simplified();
+            const bool changed=editor->isModified();
+            editor->setModified(false);
+            editor->hide();
+            if(!changed || name.isEmpty())return;
+            while(name.toUtf8().size()>31)name.chop(1);
+            if(!name.isEmpty() && name.at(name.size()-1).isHighSurrogate())name.chop(1);
+            icon->setInstrumentIcon(quint8(InstrumentIndex::JamTabaIcon));
+            field->setText(name);
+            field->editingFinished();
+        });
+    }
+    stack->addWidget(route);
+    connect(field,&QLineEdit::editingFinished,this,[lobbySave,key,field]{lobbySave(key,field->text().simplified());});
+    connect(route,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[lobbySave,sourceKey](int n){lobbySave(sourceKey,n);});
+    if(auto* mic=group->findChild<QPushButton*>("voiceChatButton")){
+        // The standalone slot addresses a native track group. These are host inputs.
+        QObject::disconnect(mic,SIGNAL(toggled(bool)),group,nullptr);
+        for(QWidget* w=mic;w && w!=group;w=w->parentWidget())w->setEnabled(true);
+        mic->show();
+        mic->setAccessibleName(tr("Voice mode for input %1").arg(second?2:1));
+        mic->setToolTip(tr("Voice mode: stream this REAPER input with low delay and reduced quality. Transmit controls sending."));
+        mic->setStyleSheet("QPushButton#voiceChatButton:checked { background-color:#ad3838; border:1px solid #ff9999; }");
+    }
+    if(auto* gear=group->findChild<QPushButton*>("toolButton")){
+        QObject::disconnect(gear,SIGNAL(clicked(bool)),group,nullptr);
+        for(QWidget* w=gear;w && w!=group;w=w->parentWidget())w->setEnabled(true);
+        gear->setToolTip(tr("Add or remove channel 2 and configure local sends"));
+        auto* menu=new QMenu(gear);
+        auto* toggle=menu->addAction(tr("Add channel"));
+        menu->addSeparator();
+        auto* edit=menu->addAction(tr("Local channels..."));
+        connect(menu,&QMenu::aboutToShow,menu,[this,state,toggle,edit,roomPage]{
+            toggle->setText(state->isChecked()?tr("Remove channel 2"):tr("Add channel"));
+            auto* page=roomPage();
+            // Preview setup disables all actions after constructing both strip menus.
+            toggle->setEnabled(!(cameraView && cameraView->isActivated()) && (!page || (page->toggleInput && page->toggleInput->isEnabled())));
+            edit->setEnabled(!page || page->editInputs);
+        });
+        connect(toggle,&QAction::triggered,this,[roomPage,state,lobbySave]{
+            if(auto* page=roomPage()){
+                if(page->toggleInput)page->toggleInput->click();
+            }else{
+
+                state->setChecked(!state->isChecked());
+                lobbySave("dualSend",state->isChecked());
+            }
+        });
+        connect(edit,&QAction::triggered,this,[this,roomPage,state,previewGroup,extra]{
+            if(auto* page=roomPage()){
+                if(auto* dialog=page->editInputs){
+                    dialog->show();dialog->raise();dialog->activateWindow();
+                }
+                return;
+            }
+            auto* dialog=new QDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setObjectName("roomSettingsDialog");
+            dialog->setWindowTitle(tr("Local channels"));
+            auto* grid=new QGridLayout(dialog);
+            auto* dual=new QCheckBox(tr("Use channel 2"));
+            dual->setChecked(state->isChecked());
+            dual->setEnabled(!(cameraView && cameraView->isActivated()));
+            grid->addWidget(dual,0,0,1,6);
+            int col=0;
+            for(const auto& title:{tr("Channel"),tr("Name"),tr("Input"),tr("Volume"),tr("Pan"),tr("Mute")})
+                grid->addWidget(new QLabel(title),1,col++);
+            const auto prefs=property("roomPrefs").toMap();
+            struct Row {
+                QLineEdit *name,*stripName;
+                QComboBox *source,*stripSource;
+                QSpinBox *volume,*pan;
+                QCheckBox* mute;
+            };
+            QVector<Row> rows;
+            for(auto* strip:{previewGroup,extra}){
+                const int i=rows.size();
+                const auto prefix=QStringLiteral("local%1_").arg(i);
+                Row r{};
+                r.stripName=strip->findChild<QLineEdit*>("stripName");
+                r.stripSource=strip->findChild<QComboBox*>("stripRoute");
+                r.name=new QLineEdit(r.stripName->text());
+                r.name->setMaxLength(31);
+                r.source=new QComboBox;
+                for(int n=0;n<r.stripSource->count();++n)
+                    r.source->addItem(r.stripSource->itemText(n));
+                r.source->setCurrentIndex(r.stripSource->currentIndex());
+                r.volume=new QSpinBox;
+                r.volume->setRange(0,150);r.volume->setSuffix("%");
+                r.volume->setValue(prefs.value(prefix+"volume",100).toInt());
+                r.pan=new QSpinBox;
+                r.pan->setRange(-100,100);
+                r.pan->setValue(prefs.value(prefix+"pan",0).toInt());
+                r.mute=new QCheckBox;
+                r.mute->setChecked(prefs.value(prefix+"mute",false).toBool());
+                col=0;
+                for(auto* w:QList<QWidget*>{new QLabel(QString::number(i+1)),r.name,r.source,r.volume,r.pan,r.mute}){
+                    grid->addWidget(w,i+2,col++);
+                    if(i){
+                        w->setEnabled(dual->isChecked());
+                        connect(dual,&QCheckBox::toggled,w,&QWidget::setEnabled);
+                    }
+                }
+                rows.append(r);
+            }
+            auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+            grid->addWidget(buttons,4,0,1,6);
+            connect(buttons,&QDialogButtonBox::rejected,dialog,&QDialog::reject);
+            connect(buttons,&QDialogButtonBox::accepted,dialog,&QDialog::accept);
+            connect(dialog,&QDialog::accepted,this,[this,roomPage,rows,state,dual]{
+                if(roomPage())return;
+                auto settings=property("roomPrefs").toMap();
+                settings["dualSend"]=dual->isChecked() && !(cameraView && cameraView->isActivated());
+                for(int i=0;i<rows.size();++i){
+                    const auto& r=rows.at(i);
+                    const auto prefix=QStringLiteral("local%1_").arg(i);
+                    const QString name=r.name->text().simplified();
+                    r.stripName->setText(name);
+                    r.stripSource->setCurrentIndex(r.source->currentIndex());
+                    settings[i?"secondName":"channel"]=name;
+                    settings[prefix+"source"]=r.source->currentIndex();
+                    settings[prefix+"volume"]=r.volume->value();
+                    settings[prefix+"pan"]=r.pan->value();
+                    settings[prefix+"mute"]=r.mute->isChecked();
+                }
+                state->setChecked(settings.value("dualSend").toBool());
+                setProperty("roomPrefs",settings);
+                if(saveRoomPrefs)saveRoomPrefs(settings);
+            });
+            dialog->open();
+        });
+        connect(gear,&QPushButton::clicked,menu,[gear,menu]{menu->popup(gear->mapToGlobal(QPoint(0,gear->height())));});
+    }
+    }
+    disconnect(arrow, &QPushButton::clicked, this, &MainWindow::toggleLocalTracksCollapseStatus);
+    arrow->setEnabled(true);
+    arrow->setFocusPolicy(Qt::NoFocus);
+    auto setCompact = [this, previewGroup, arrow, state, extra](bool compact) {
+        arrow->setChecked(compact);
+        buttonCollapseLocalChannels->setChecked(!compact);
+        ui.userNamePanel->setVisible(!compact);
+        ui.labelYourControls->setVisible(!compact);
+        if (videoChannelLabel) videoChannelLabel->setVisible(!compact && cameraView->isActivated());
+        if (cameraCombo)
+            cameraCombo->setVisible(!compact && cameraView->isActivated() && cameraCombo->count() > 0);
+        extra->setVisible(state->isChecked());
+        for (auto* group : {previewGroup, extra}) {
+            group->setPeakMeterMode(compact);
+            // Preview strips are outside the native track list. Keep the mic
+            // above the meter in both modes, as LocalTrackGroupView does.
+            group->strip->setPeakMetersOnlyMode(compact);
+            group->options->setVisible(!compact);
+            if (auto* meter = group->findChild<AudioSlider*>("levelSlider"))
+                meter->setAttribute(Qt::WA_TransparentForMouseEvents, compact);
+
+            // Refresh both columns before measuring, including a newly shown input.
+            for (QWidget* w = group->strip; w && w != ui.localTracksWidget; w = w->parentWidget()) {
+                if (auto* nested = w->layout()) {
+                    nested->invalidate();
+                    nested->activate();
+                }
+            }
+        }
+        ui.localTracksLayout->invalidate();
+        ui.localTracksLayout->activate();
+        ui.localTracksWidget->updateGeometry();
+        ui.leftPanel->setProperty("vst3CompactInputs", compact);
+        ui.leftPanel->setFixedWidth(ui.localTracksWidget->sizeHint().width() + 12);
+    };
+    // Older previews could hide the entire strip. Restore those as compact.
+    ui.leftPanel->show();
+    setCompact(!controlsVisible || property("vst3CompactInputs").toBool());
+    connect(state,&QAction::toggled,this,[this,setCompact](bool){setCompact(ui.leftPanel->property("vst3CompactInputs").toBool());});
+    if (!controlsVisible && saveLayout) {
+        saveLayout("vst3CompactInputs", true);
+        saveLayout("vst3ShowControls", true);
+    }
+    connect(arrow, &QPushButton::clicked, this, [setCompact, saveLayout](bool compact) {
+        setCompact(compact);
+        if (saveLayout) saveLayout("vst3CompactInputs", compact);
+    });
+
+    ui.userNameLineEdit->setReadOnly(false);
+    updateUserNameLineEditToolTip();
+    ui.userNameLineEdit->setFocusPolicy(Qt::ClickFocus);
+    ui.bottomPanel->setEnabled(false);
+    ui.menuBar->setEnabled(false);
+    for (auto action : findChildren<QAction *>())
+        action->setEnabled(false);
+    ui.contentTabWidget->tabBar()->setEnabled(true);
+    ui.contentTabWidget->setFocusPolicy(Qt::NoFocus);
+    ui.allRoomsScroll->setFocusPolicy(Qt::NoFocus);
+    if (auto* streamer = mainController->getRoomStreamer())
+        connect(streamer, &AbstractMp3Streamer::error, this, &MainWindow::handlePublicRoomStreamError, Qt::UniqueConnection);
+    ui.allRoomsContent->setEnabled(true);
+    ui.allRoomsContent->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+
+    // Keep wheel events on the viewport. Relay only hover help to the
+    // original marker handler, using coordinates after scrolling.
+    class PreviewMapHelp final : public QObject {
+        bool forwarding = false;
+    public:
+        QPointer<MapWidget> hovered;
+        QWidget* viewport;
+        QWidget* editor;
+        PreviewMapHelp(QWidget* view, QWidget* owner) : QObject(view), viewport(view), editor(owner) {
+            viewport->setAttribute(Qt::WA_Hover);
+            viewport->installEventFilter(this);
+            editor->installEventFilter(this);
+        }
+        void track(const QPoint& pos) {
+            MapWidget* hit = nullptr;
+            if (viewport->rect().contains(pos)) {
+                const auto global = viewport->mapToGlobal(pos);
+
+                for (auto* map : viewport->findChildren<MapWidget*>()) {
+                    if (map->isVisible() && map->rect().contains(map->mapFromGlobal(global))) {
+                        hit = map;
+                        break;
+                    }
+                }
+            }
+            if (hovered && hovered != hit) {
+                hovered->setProperty("profilePoint", QVariant());
+                hovered->setProperty("vst3LegendHover", false);
+                hovered->update();
+            }
+            hovered = hit;
+            if (hit) {
+                hit->setProperty("profilePoint", hit->mapFromGlobal(viewport->mapToGlobal(pos)));
+                hit->setProperty("vst3LegendHover", editor->property("vst3MapCountryList").toBool());
+                hit->update();
+            }
+        }
+        void refresh() {
+            track(viewport->underMouse() ? viewport->mapFromGlobal(QCursor::pos()) : QPoint(-1, -1));
+        }
+        bool eventFilter(QObject* target, QEvent* event) override {
+            if (target == editor) {
+                if (event->type() == QEvent::DynamicPropertyChange &&
+                    static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "vst3MapCountryList")
+                    QTimer::singleShot(0, this, [this] { refresh(); });
+                return false;
+            }
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::HoverEnter)
+                track(static_cast<QHoverEvent*>(event)->pos());
+            else if (event->type() == QEvent::HoverLeave || event->type() == QEvent::Leave || event->type() == QEvent::Hide)
+                track(QPoint(-1, -1));
+            else if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
+                QTimer::singleShot(0, this, [this] { refresh(); });
+            if (forwarding || event->type() != QEvent::ToolTip) return false;
+            const auto global = static_cast<QHelpEvent*>(event)->globalPos();
+            for (auto* map : target->findChildren<MapWidget*>()) {
+                if (!map->isVisible()) continue;
+                const auto pos = map->mapFromGlobal(global);
+                if (!map->rect().contains(pos)) continue;
+                QScopedValueRollback<bool> guard(forwarding, true);
+                QHelpEvent help(QEvent::ToolTip, pos, global);
+                QCoreApplication::sendEvent(map, &help);
+                event->setAccepted(help.isAccepted());
+                return true;
+            }
+            return false;
+        }
+    };
+    auto* viewport = ui.allRoomsScroll->viewport();
+    auto* mapHelp = new PreviewMapHelp(viewport, this);
+    for (auto* bar : {ui.allRoomsScroll->verticalScrollBar(), ui.allRoomsScroll->horizontalScrollBar()})
+        connect(bar, &QScrollBar::valueChanged, mapHelp, [mapHelp] { mapHelp->refresh(); });
+    auto corner = ui.contentTabWidget->cornerWidget();
+    for (auto button : corner->findChildren<QPushButton *>()) {
+        button->setEnabled(false);
+        button->hide();
+    }
+    // Construct only the original widgets. MainWindow::createMainChat also
+    // connects the live service, which is outside this offline layout preview.
+    disconnect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged,
+               this, &MainWindow::chatCollapseChanged);
+    auto chatPanel = ui.chatTabWidget->createMainChat(nullptr);
+    chatPanel->setTopicMessage(tr("Public chat (offline preview)"));
+    chatPanel->setEnabled(false);
+    buttonCollapseChat->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseChat->setEnabled(true);
+    buttonCollapseChat->show();
+    // Match standalone browsing. Only the title collapses. Keep the
+    // existing master fader and its meter in the same layout.
+    disconnect(buttonCollapseBottomArea, &QPushButton::clicked,
+               this, &MainWindow::toggleBottomAreaCollapseStatus);
+    buttonCollapseBottomArea->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseBottomArea->setEnabled(true);
+    buttonCollapseBottomArea->show();
+    ui.masterControlsLayout->removeWidget(ui.masterFader);
+    ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
+    auto setMasterExpanded = [this](bool expanded) {
+        setProperty("vst3MasterHidden", !expanded);
+        ui.masterTitleLabel->setVisible(expanded);
+        buttonCollapseBottomArea->setChecked(expanded);
+    };
+    // Keep Build 31's saved collapse choice.
+    setMasterExpanded(!property("vst3MasterHidden").toBool());
+    connect(buttonCollapseBottomArea, &QPushButton::clicked, this,
+            [this,setMasterExpanded, saveLayout](bool expanded) {
+        if(ui.contentTabWidget->currentWidget() && ui.contentTabWidget->currentWidget()->objectName()=="vst3RoomPage")return;
+        setMasterExpanded(expanded);
+        if (saveLayout) saveLayout("vst3MasterHidden", !expanded);
+    });
+
+    auto updateChatButton = [this](bool collapsed) {
+        buttonCollapseChat->setChecked(!collapsed);
+    };
+    ui.chatTabWidget->collapse(collapsed);
+    updateChatButton(collapsed);
+    connect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged, this,
+            [saveLayout, updateChatButton](bool hidden) {
+        updateChatButton(hidden);
+        if (saveLayout) saveLayout("vst3ChatCollapsed", hidden);
+    });
+
+    // Both controls share the triangle's compact mode and persistence.
+    disconnect(buttonCollapseLocalChannels, &QPushButton::clicked,
+               this, &MainWindow::toggleLocalTracksCollapseStatus);
+    buttonCollapseLocalChannels->setCheckable(true);
+    buttonCollapseLocalChannels->setChecked(!arrow->isChecked());
+    buttonCollapseLocalChannels->setFocusPolicy(Qt::NoFocus);
+    buttonCollapseLocalChannels->setEnabled(true);
+    buttonCollapseLocalChannels->show();
+    buttonCollapseLocalChannels->setText(QString());
+    translateCollapseButtonsToolTips();
+    buttonCollapseLocalChannels->setAccessibleName(tr("Local channels"));
+    connect(buttonCollapseLocalChannels, &QPushButton::clicked, arrow, &QPushButton::click);
+    // Use only bundled catalogs. Never write standalone controller settings.
+    disconnect(ui.menuLanguage, &QMenu::triggered, this, &MainWindow::setLanguage);
+    auto* languages = new QActionGroup(ui.menuLanguage);
+    languages->setObjectName("vst3Languages");
+    languages->setExclusive(true);
+    QAction* english = nullptr;
+    QAction* selected = nullptr;
+    for (auto* item : ui.menuLanguage->actions()) {
+        const QString file = item->data().toString();
+        if (!file.endsWith(".qm")) continue;
+        item->setEnabled(true);
+        item->setCheckable(true);
+        languages->addAction(item);
+        if (file == "en.qm") english = item;
+        if (file == property("vst3Language").toString()) selected = item;
+    }
+    auto applyLanguage = [this, chatPanel](QAction* item) {
+        if (!item) return;
+        const auto file = item->data().toString();
+        if (!jamtabaTranslator.load(":/tr/" + file)) {
+            qWarning() << "Cannot load bundled translation" << file;
+            return;
+        }
+        item->setChecked(true);
+        setProperty("vst3Language", file);
+        ui.retranslateUi(this);
+        translateCollapseButtonsToolTips();
+        updateUserNameLineEditToolTip();
+        ui.chatTabWidget->retranslateUi();
+        chatPanel->setTopicMessage(QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
+    };
+    applyLanguage(selected ? selected : english);
+    connect(languages, &QActionGroup::triggered, this, applyLanguage);
+
+}
+
+bool MainWindow::canUseTwoColumnLayoutInPublicRooms() const
+{
+    return ui.contentTabWidget->width() >= 860;
+}
+
+QList<login::RoomInfo> MainWindow::loadPrivateServersFromJson(const QFileInfo &privateServersFile)
+{
+    QList<login::RoomInfo> privateServers;
+
+    QFile jsonFile(privateServersFile.absoluteFilePath());
+
+    if (jsonFile.exists() && jsonFile.open(QFile::ReadOnly)) {
+        auto root = QJsonDocument::fromJson(jsonFile.readAll()).object();
+        if (root.contains("servers")) {
+            auto serversArray = root["servers"].toArray();
+            for (int i = 0; i < serversArray.size(); ++i) {
+                auto serverJson = serversArray[i].toObject();
+                if (serverJson.contains("server_name") && serverJson.contains("server_max_users")) {
+                    auto serverName = serverJson["server_name"].toString("Error");
+                    auto serverMaxUsers = serverJson["server_max_users"].toInt(8);
+
+                    auto indexOfSeparator = serverName.indexOf(":");
+                    if (indexOfSeparator > 0) {
+                        auto name = serverName.left(indexOfSeparator);
+                        auto port = serverName.right(serverName.length() - (indexOfSeparator + 1)).toInt();
+                        auto userName = serverJson["user_name"].toString(mainController->getUserName());
+                        auto userPass = serverJson["user_pass"].toString(QString());
+                        RoomInfo privateServer(name, port, serverMaxUsers);
+                        privateServer.setPreferredUserCredentials(userName, userPass);
+                        privateServers.append(privateServer);
+                    }
+                }
+            }
+        }
+    }
+    else {
+        if (!jsonFile.exists()) {
+            qDebug() << "The private servers json file not found!";
+        }
+        else {
+            qDebug() << "Error opening private server json file: " << jsonFile.errorString();
+        }
+    }
+
+    return privateServers;
+}
+
+int MainWindow::restoreCachedPublicRooms()
+{
+    if (!mainController)
+        return 0;
+    auto service = mainController->getLoginService();
+    if (!service)
+        return 0;
+    const auto rooms = service->cachedPublicRooms();
+    if (!rooms.isEmpty())
+        refreshPublicRoomsList(rooms);
+    return rooms.size();
+}
+
+void MainWindow::refreshPublicRoomsList(const QList<login::RoomInfo> &publicRooms)
+{
+    auto privateServersFilePath = Configurator::getInstance()->getPrivateServersFilePath();
+
+    QFileInfo privateServersFileInfo(privateServersFilePath);
+
+    if (publicRooms.isEmpty() && !privateServersFileInfo.exists())
         return;
 
     hideBusyDialog();
 
-    QList<Login::RoomInfo> sortedRooms(publicRooms);
+    QList<login::RoomInfo> sortedRooms(publicRooms);
+    const auto overrides = property("vst3ListenUrls").toMap();
+    for (auto& room : sortedRooms) {
+        const auto url = overrides.value(room.getUniqueName().toLower()).toString();
+        if (!url.isEmpty()) room.setListenOverride(url);
+    }
     qSort(sortedRooms.begin(), sortedRooms.end(), jamRoomLessThan);
 
-    int index = 0;
-    foreach (const Login::RoomInfo &roomInfo, sortedRooms) {
-        if (roomInfo.getType() == Login::RoomTYPE::NINJAM) {// skipping other rooms at moment
-            bool twoCollumns = canUseTwoColumnLayout();
-            int rowIndex = twoCollumns ? (index / 2) : (index);
-            int collumnIndex = twoCollumns ? (index % 2) : 0;
-            JamRoomViewPanel *roomViewPanel = roomViewPanels[roomInfo.getID()];
-            if (roomViewPanel) {
-                roomViewPanel->refresh(roomInfo);
-                // check if is playing a public room stream but this room is empty now
-                if (mainController->isPlayingRoomStream()) {
-                    if (roomInfo.isEmpty()
-                        && mainController->getCurrentStreamingRoomID() == roomInfo.getID())
-                        stopCurrentRoomStream();
-                }
-                ui.allRoomsContent->layout()->removeWidget(roomViewPanel); // the widget is removed but added again
-            } else {
-                roomViewPanel = createJamRoomViewPanel(roomInfo);
-                roomViewPanels.insert(roomInfo.getID(), roomViewPanel);
-            }
-            QGridLayout *layout = dynamic_cast<QGridLayout *>(ui.allRoomsContent->layout());
-            layout->addWidget(roomViewPanel, rowIndex, collumnIndex);
-            index++;
+    // put the private servers (if available) at the first positions
+    int totalPrivateServers = 0;
+    if (privateServersFileInfo.exists()) {
+        auto privateServers = loadPrivateServersFromJson(privateServersFileInfo);
+        for (int i = 0; i < privateServers.size(); ++i) {
+            sortedRooms.insert(0, privateServers[i]);
         }
+        totalPrivateServers = privateServers.size();
+    }
+
+    int index = 0;
+    bool twoCollumns = canUseTwoColumnLayoutInPublicRooms();
+    auto* grid = static_cast<QGridLayout*>(ui.allRoomsContent->layout());
+    // Discard only our temporary column layouts. Qt keeps the room widgets
+    // parented to allRoomsContent for reuse on refresh or resize.
+    for (int i = grid->count() - 1; i >= 0; --i) {
+        auto* column = grid->itemAt(i)->layout();
+        if (column && column->objectName() == "vst3RoomColumn")
+            delete grid->takeAt(i);
+    }
+    // The backup directory and Ninbot may list different rooms.
+    if (!publicRooms.isEmpty()) {
+        QSet<QString> currentIds;
+        for (const auto& room : sortedRooms)
+            currentIds.insert(room.getUniqueName());
+        for (const auto& id : roomViewPanels.keys()) {
+            if (currentIds.contains(id)) continue;
+            if (mainController->isPlayingRoomStream() && mainController->getCurrentStreamingRoomID() == id)
+                stopCurrentRoomStream();
+            if (auto* old = roomViewPanels.take(id)) {
+                grid->removeWidget(old);
+                old->hide();
+                old->deleteLater();
+            }
+        }
+    }
+    QVBoxLayout* columns[2] = {nullptr, nullptr};
+    int heights[2] = {0, 0};
+    if (twoCollumns) {
+        for (int i = 1; i < sortedRooms.size(); i += 2) {
+            const auto& left = sortedRooms.at(i - 1);
+            const auto& right = sortedRooms.at(i);
+            if (left.isPrivateServer() || right.isPrivateServer() || left.isEmpty() == right.isEmpty())
+                continue;
+            for (int c = 0; c < 2; ++c) {
+                columns[c] = new QVBoxLayout();
+                columns[c]->setObjectName("vst3RoomColumn");
+                columns[c]->setSpacing(grid->verticalSpacing());
+                grid->addLayout(columns[c], 0, c);
+            }
+            break;
+        }
+    }
+    for (const auto &roomInfo : sortedRooms) {
+        int rowIndex = twoCollumns ? (index / 2) : (index);
+        int collumnIndex = twoCollumns ? (index % 2) : 0;
+        auto roomViewPanel = roomViewPanels[roomInfo.getUniqueName()];
+        if (roomViewPanel) {
+            roomViewPanel->refresh(roomInfo);
+            // check if is playing a public room stream but this room is empty now
+            if (mainController->isPlayingRoomStream()) {
+                if (roomInfo.isEmpty() && mainController->getCurrentStreamingRoomID() == roomInfo.getUniqueName()) {
+                    stopCurrentRoomStream();
+                }
+            }
+            ui.allRoomsContent->layout()->removeWidget(roomViewPanel); // the widget is removed but added again
+        } else {
+            roomViewPanel = createJamRoomViewPanel(roomInfo);
+            roomViewPanels.insert(roomInfo.getUniqueName(), roomViewPanel);
+        }
+        {
+            if (auto* enter = roomViewPanel->findChild<QPushButton*>("buttonEnter")) {
+                const bool full = roomInfo.cockosCapacity >= 0
+                    ? roomInfo.activityCount() >= roomInfo.cockosCapacity : roomInfo.isFull();
+                enter->setEnabled(roomInfo.isPrivateServer() || !full);
+                enter->setToolTip(roomInfo.isPrivateServer() ? tr("Join private server...") :
+                    full ? tr("Room full") : tr("Join public room"));
+            }
+            if (auto* listen = roomViewPanel->findChild<QPushButton*>("buttonListen")) {
+                listen->setToolTip(roomInfo.isEmpty() ? tr("No players in this room") :
+                    (roomInfo.hasListenOverride() ? tr("Listen using your custom URL") : roomInfo.hasCachedStream() ? tr("Listen using the saved Ninbot URL") : tr("Listen")));
+            }
+        }
+        if (columns[0]) {
+            // Keep maps in their original order, then fill the shorter side.
+            int c = collumnIndex;
+            if (roomInfo.isEmpty() && !roomInfo.isPrivateServer())
+                c = heights[0] <= heights[1] ? 0 : 1;
+            columns[c]->addWidget(roomViewPanel);
+            heights[c] += static_cast<QWidget*>(roomViewPanel)->sizeHint().height() + columns[c]->spacing();
+        } else {
+            grid->addWidget(roomViewPanel, rowIndex, collumnIndex);
+        }
+
+        index++;
+    }
+    if (columns[0]) {
+        columns[0]->addStretch(1);
+        columns[1]->addStretch(1);
     }
 
     if (mainController->isPlayingInNinjamRoom())
         this->ninjamWindow->updateGeoLocations();
+
     /** updating country flag and country names after refresh the public rooms list. This is necessary because the call to webservice used to get country codes and  country names is not synchronous. So, if country code and name are not cached we receive these data from the webservice after some seconds.*/
 }
 
-// +++++++++++++++++++++++++++++++++++++
-void MainWindow::playPublicRoomStream(const Login::RoomInfo &roomInfo)
+void MainWindow::playPublicRoomStream(const login::RoomInfo &roomInfo)
 {
+    if (roomInfo.isEmpty()) return;
     // clear all plots
-    foreach (JamRoomViewPanel *viewPanel, this->roomViewPanels.values())
-        viewPanel->clear(roomInfo.getID() != viewPanel->getRoomInfo().getID());
+    for (auto viewPanel : this->roomViewPanels.values())
+        viewPanel->clear(roomInfo.getUniqueName() != viewPanel->getRoomInfo().getUniqueName());
 
-    if (roomInfo.hasStream())// just in case...
+    if (roomInfo.hasStream()) // just in case...
         mainController->playRoomStream(roomInfo);
 }
 
-void MainWindow::stopPublicRoomStream(const Login::RoomInfo &roomInfo)
+void MainWindow::stopPublicRoomStream(const login::RoomInfo &roomInfo)
 {
     Q_UNUSED(roomInfo)
     stopCurrentRoomStream();
 }
 
-QStringList MainWindow::getChannelsNames() const
+QList<ninjam::client::ChannelMetadata> MainWindow::getChannelsMetadata() const
 {
-    QStringList channelsNames;
-    foreach (LocalTrackGroupView *channel, localGroupChannels)
-        channelsNames.append(channel->getGroupName());
-    return channelsNames;
+    QList<ninjam::client::ChannelMetadata> channelsMetadata;
+
+    for (auto channelGroup : localGroupChannels) {
+        ninjam::client::ChannelMetadata channelData;
+        channelData.name = channelGroup->getChannelGroupName();
+        channelData.voiceChatActivated = mainController->isVoiceChatActivated(channelGroup->getChannelIndex());
+        channelsMetadata.append(channelData);
+    }
+
+    // Authentication supplies the server limit. Advertise video only after that.
+    auto service = mainController->getNinjamService();
+    auto server = service ? service->getCurrentServer() : nullptr;
+    if (cameraIsActivated() && server && channelsMetadata.size() == 1 && server->getMaxChannels() >= 2) {
+        ninjam::client::ChannelMetadata video{};
+        video.name = QStringLiteral("Video");
+        channelsMetadata.append(video);
+    }
+    return channelsMetadata;
 }
 
 // user trying enter in a room
-void MainWindow::tryEnterInRoom(const Login::RoomInfo &roomInfo, const QString &password)
+void MainWindow::tryEnterInRoom(const login::RoomInfo &roomInfo, const QString &password)
 {
     // stop room stream before enter in a room
     if (mainController->isPlayingRoomStream()) {
-        long long roomID = mainController->getCurrentStreamingRoomID();
+        auto roomID = mainController->getCurrentStreamingRoomID();
+
         if (roomViewPanels[roomID])
             roomViewPanels[roomID]->clear(true);
+
         mainController->stopRoomStream();
     }
 
@@ -727,70 +2561,703 @@ void MainWindow::tryEnterInRoom(const Login::RoomInfo &roomInfo, const QString &
 
     if (mainController->isPlayingInNinjamRoom()) {
         // store the room to jump and wait for disconnectedFromServer event to connect in this new room
-        roomToJump.reset(new Login::RoomInfo(roomInfo));
+        roomToJump.reset(new login::RoomInfo(roomInfo));
         passwordToJump = password;
 
-        mainController->stopNinjamController();// disconnect from current ninjam server
-    } else if (mainController->userNameWasChoosed()) {
+        mainController->stopNinjamController(); // disconnect from current ninjam server
+    }
+    else if (mainController->userNameWasChoosed()) {
         showBusyDialog(tr("Connecting with %1 ... ").arg(roomInfo.getName()));
-        mainController->enterInRoom(roomInfo, getChannelsNames(), password);
+        mainController->enterInRoom(roomInfo, getChannelsMetadata(), password);
     }
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-void MainWindow::enterInRoom(const Login::RoomInfo &roomInfo)
+void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
 {
     qCDebug(jtGUI) << "hidding busy dialog...";
     hideBusyDialog();
 
-    // lock the user name field, user name can't be changed when jamming
-    setUserNameReadOnlyStatus(true);
+    if (cameraIsActivated()) {
+        auto service = mainController->getNinjamService();
+        if (service && service->getCurrentServer() && service->getCurrentServer()->getMaxChannels() >= 2 && localGroupChannels.size() == 1)
+            service->sendNewChannelsListToServer(getChannelsMetadata());
+        else {
+            cameraView->activate(false);
+            showMessageBox(tr("Video"), tr("No free server channel for video."), QMessageBox::Warning);
+        }
+    }
+
+    setUserNameReadOnlyStatus(true); // lock the user name field, user name can't be changed when jamming
 
     qCDebug(jtGUI) << "creating NinjamRoomWindow...";
     ninjamWindow.reset(createNinjamWindow(roomInfo, mainController));
-    QString tabName = roomInfo.getName() + " (" + QString::number(roomInfo.getPort()) + ")";
-    ninjamWindow->setFullViewStatus(this->fullViewMode);
-    int index = ui.contentTabWidget->addTab(ninjamWindow.data(), tabName);
+
+    auto tabText = QString("%1 [%2]").arg(roomInfo.getName()).arg(roomInfo.getPort());
+    auto index = ui.contentTabWidget->addTab(ninjamWindow.data(), tabText);
     ui.contentTabWidget->setCurrentIndex(index);
 
-    // add the chat panel in main window
-    qCDebug(jtGUI) << "adding ninjam chat panel...";
-    ChatPanel *chatPanel = ninjamWindow->getChatPanel();
-    ui.chatTabWidget->addTab(chatPanel, "");
-    updateChatTabTitle();// set and translate the chat tab title
+    auto serverName = gui::sanitizeServerName(roomInfo.getName());
+    createNinjamServerChat(serverName);
 
-    QObject::connect(chatPanel, SIGNAL(userConfirmingChordProgression(
-                                           ChordProgression)), this,
-                     SLOT(acceptChordProgression(ChordProgression)));
+    auto settings = mainController->getSettings();
+    ui.chatTabWidget->collapse(settings.isRememberingChatSection() && settings.isChatSectionCollapsed());
 
-    // add the ninjam panel in main window (bottom panel)
-    qCDebug(jtGUI) << "adding ninjam panel...";
-    NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
-    ui.bottomPanel->layout()->removeWidget(ui.masterControlsPanel);
-    dynamic_cast<QVBoxLayout *>(ui.bottomPanel->layout())->addWidget(ninjamPanel, 0,
-                                                                     Qt::AlignHCenter);
-    ninjamPanel->addMasterControls(ui.masterControlsPanel);
-    ninjamPanel->setFullViewStatus(fullViewMode);
-
-    // show chat area
-    setChatVisibility(true);
+    addNinjamPanelsInBottom();
 
     ui.leftPanel->adjustSize();
-    qCDebug(jtGUI) << "MainWindow::enterInRoom() done!";
 
-    QObject::connect(mainController->getNinjamController(), SIGNAL(
-                         preparedToTransmit()), this, SLOT(startTransmission()));
-    QObject::connect(mainController->getNinjamController(), SIGNAL(
-                         preparingTransmission()), this, SLOT(prepareTransmission()));
-    QObject::connect(mainController->getNinjamController(), SIGNAL(currentBpiChanged(
-                                                                       int)), this,
-                     SLOT(updateBpi(int)));
-    QObject::connect(mainController->getNinjamController(), SIGNAL(currentBpmChanged(
-                                                                       int)), this,
-                     SLOT(updateBpm(int)));
-    QObject::connect(mainController->getNinjamController(), SIGNAL(intervalBeatChanged(
-                                                                       int)), this,
-                     SLOT(updateCurrentIntervalBeat(int)));
+    wireNinjamSignals();
+
+    enableLooperButtonInLocalTracks(true); // looper buttons are enabled when entering in a server
+
+    qCDebug(jtGUI) << "MainWindow::enterInRoom() done!";
+}
+
+void MainWindow::collapseBottomArea(bool collapse)
+{
+    bool canHandleNinjamPanels = mainController->isPlayingInNinjamRoom() && ninjamWindow && ninjamWindow->getNinjamPanel() && ninjamWindow->getMetronomePanel();
+
+    if (canHandleNinjamPanels) {
+        auto ninjamPanel = ninjamWindow->getNinjamPanel();
+        ninjamPanel->setVisible(true);
+        ninjamPanel->setCollapseMode(collapse);
+
+        if (collapse)
+            ui.bottomPanelLayout->addWidget(ninjamPanel, 1, 0, ui.bottomPanelLayout->rowCount(), ui.bottomPanelLayout->columnCount()); // re-add ninjamPanel using 3 cols for colspan
+    }
+
+    ui.masterTitleLabel->setVisible(!collapse);
+
+    if (collapse) {
+        if (canHandleNinjamPanels) {
+
+            ui.masterControlsPanel->setVisible(false);
+
+            auto metronomePanel = ninjamWindow->getMetronomePanel();
+            ui.bottomPanelLayout->removeWidget(metronomePanel);
+            metronomePanel->setVisible(false);
+        }
+    }
+    else {
+        // The standalone fader and peak indicator share a horizontal row.
+        if (ui.bottomPanelLayout->indexOf(ui.masterFader) >= 0) {
+            ui.bottomPanelLayout->removeWidget(ui.masterFader);
+            ui.masterControlsLayout->addWidget(ui.masterFader);
+        }
+        ui.masterControlsPanel->setVisible(true);
+
+        if (canHandleNinjamPanels)
+            addNinjamPanelsInBottom();
+    }
+}
+
+void MainWindow::addNinjamPanelsInBottom()
+{
+    auto ninjamPanel = ninjamWindow->getNinjamPanel();
+    auto metronomePanel = ninjamWindow->getMetronomePanel();
+    if (!ninjamPanel || !metronomePanel || bottomCollapsed)
+        return;
+
+    qCDebug(jtGUI) << "adding ninjam panels...";
+
+    ui.bottomPanelLayout->removeWidget(ui.masterControlsPanel);
+
+    ui.bottomPanelLayout->addWidget(metronomePanel, 1, 0, 1, 1, Qt::AlignCenter);
+    ui.bottomPanelLayout->addWidget(ninjamPanel, 1, 1, 1, 1, Qt::AlignCenter);
+    ui.bottomPanelLayout->addWidget(ui.masterControlsPanel, 1, 2, 1, 1, Qt::AlignCenter);
+
+    ui.masterTitleLabel->setVisible(true);
+    ninjamPanel->setVisible(true);
+    metronomePanel->setVisible(true);
+
+}
+
+void MainWindow::wireNinjamSignals()
+{
+    auto controller = mainController->getNinjamController();
+    connect(controller, &NinjamController::preparedToTransmit, this, &MainWindow::startTransmission);
+    connect(controller, &NinjamController::preparingTransmission, this, &MainWindow::prepareTransmission);
+    connect(controller, &NinjamController::currentBpiChanged, this, &MainWindow::updateBpi);
+    connect(controller, &NinjamController::currentBpmChanged, this, &MainWindow::updateBpm);
+    connect(controller, &NinjamController::intervalBeatChanged, this, &MainWindow::updateCurrentIntervalBeat);
+
+    connect(controller, &NinjamController::userLeave, this, &MainWindow::handleUserLeaving);
+    connect(controller, &NinjamController::userEnter, this, &MainWindow::handleUserEntering);
+
+    connect(controller, &NinjamController::publicChatMessageReceived, this, &MainWindow::addNinjamServerChatMessage); // main chat
+    connect(controller, &NinjamController::privateChatMessageReceived, this, &MainWindow::addPrivateChatMessage);
+
+    connect(controller, &NinjamController::topicMessageReceived, this, [=](const QString &message) {
+
+        ui.chatTabWidget->getNinjamServerChat()->setTopicMessage(message);
+    });
+
+    connect(controller, &NinjamController::started, this, [=]() {
+
+        collapseBottomArea(bottomCollapsed);
+        updateCollapseButtons();
+
+    });
+
+    Q_ASSERT(xmitInactivityDetector);
+    xmitInactivityDetector->initialize(controller);
+
+    if (ninjamWindow) {
+        auto chordsDialog = ninjamWindow->getChordProgressionDialog();
+        connect(chordsDialog, &ChordProgressionCreationDialog::chordProgressionCreated, this, &MainWindow::acceptChordProgression);
+    }
+
+}
+
+void MainWindow::setPrivateChatInputstatus(const QString userName, bool enabled)
+{
+    if (userName == JAMTABA_CHAT_BOT_NAME)
+        return;
+
+    auto chat = ui.chatTabWidget->getPrivateChat(userName);
+    if (chat) {
+        chat->setInputsStatus(enabled);
+    }
+}
+
+void MainWindow::handleUserLeaving(const QString &userFullName)
+{
+    auto ninjamChat = ui.chatTabWidget->getNinjamServerChat();
+    if (!ninjamChat)
+        return;
+
+    auto chatsToReport = QList<ChatPanel *>();
+    chatsToReport.append(ninjamChat);
+
+    auto privateChat = ui.chatTabWidget->getPrivateChat(userFullName);
+    if (privateChat) {
+        chatsToReport.append(privateChat);
+        setPrivateChatInputstatus(userFullName, false); // deactive the private chat when user leave
+    }
+
+    auto localUser = mainController->getUserName();
+    for (auto chat : chatsToReport)
+        chat->addMessage(localUser, JAMTABA_CHAT_BOT_NAME, tr("%1 has left the room.").arg(ninjam::client::extractUserName(userFullName)));
+
+    usersColorsPool->giveBack(userFullName); // reuse the color mapped to this 'leaving' user
+}
+
+void MainWindow::handleUserEntering(const QString &userFullName)
+{
+    auto ninjamChat = ui.chatTabWidget->getNinjamServerChat();
+    if (!ninjamChat)
+        return;
+
+    auto chatsToReport = QList<ChatPanel *>();
+    chatsToReport.append(ninjamChat);
+
+    auto privateChat = ui.chatTabWidget->getPrivateChat(userFullName);
+    if (privateChat) {
+        chatsToReport.append(privateChat);
+        setPrivateChatInputstatus(userFullName, true); // active the private chat when user enter
+    }
+
+    auto localUser = mainController->getUserName();
+    for (auto chat : chatsToReport)
+        chat->addMessage(localUser, JAMTABA_CHAT_BOT_NAME, tr("%1 has joined the room.").arg(ninjam::client::extractUserName(userFullName)));
+
+}
+
+void MainWindow::createVoteButton(const gui::chat::SystemVotingMessage &votingMessage)
+{
+    if (!votingMessage.isValidVotingMessage())
+        return;
+
+    auto ninjamChatPanel = ui.chatTabWidget->getNinjamServerChat();
+    Q_ASSERT(ninjamChatPanel);
+
+    quint32 voteValue = votingMessage.getVoteValue();
+    quint32 expireTime = votingMessage.getExpirationTime();
+    if (votingMessage.isBpiVotingMessage())
+        ninjamChatPanel->addBpiVoteConfirmationMessage(voteValue, expireTime);
+    else
+        ninjamChatPanel->addBpmVoteConfirmationMessage(voteValue, expireTime);
+}
+
+void MainWindow::handleChordProgressionMessage(const User &user, const QString &message)
+{
+    Q_UNUSED(user)
+
+    ChatChordsProgressionParser parser;
+    try{
+        ChordProgression chordProgression = parser.parse(message);
+        auto ninjamChatPanel = ui.chatTabWidget->getNinjamServerChat();
+        Q_ASSERT(ninjamChatPanel);
+        ninjamChatPanel->addChordProgressionConfirmationMessage(chordProgression);
+    }
+    catch (const std::runtime_error &e) {
+        qCritical() << e.what();
+    }
+}
+
+bool MainWindow::canShowBlockButtonInChatMessage(const QString &userFullName) const
+{
+    /**
+        Avoid the block button for bot and current user messages. Is not a good idea allow user
+    to block yourself :).
+        In vote messages (to change BPI or BPM) user name is empty. The last logic test is
+    avoiding show block button in vote messages (fixing #389).
+
+    **/
+
+    auto userIsBot = false;
+
+    auto ninjamController = mainController->getNinjamController();
+    if (ninjamController)
+        userIsBot = ninjamController->userIsBot(userFullName) || userFullName == JAMTABA_CHAT_BOT_NAME;
+
+    bool currentUserIsPostingTheChatMessage = ninjam::client::extractUserName(userFullName) == mainController->getUserName(); // chat message author and the current user name are the same?
+    return !userIsBot && !currentUserIsPostingTheChatMessage && !userFullName.isEmpty();
+}
+
+void MainWindow::addPrivateChatMessage(const User &remoteUser, const QString &message)
+{
+    if (!ui.chatTabWidget->contains(remoteUser.getFullName())) {
+        createPrivateChat(remoteUser.getName(), remoteUser.getIp(), false); // create new private chat, but not focused
+    }
+    else {
+        auto privateChat = ui.chatTabWidget->getPrivateChat(remoteUser.getFullName());
+        if (privateChat && !privateChat->inputsAreEnabled())
+            privateChat->setInputsStatus(true);
+    }
+    
+    Q_ASSERT(ui.chatTabWidget->contains(remoteUser.getFullName()));
+
+    auto chatPanel = ui.chatTabWidget->getPrivateChat(remoteUser.getFullName());
+    if (chatPanel) {
+        auto localUser = mainController->getUserName();
+
+        if (!gui::chat::isServerInvitation(message)) {
+            chatPanel->addMessage(localUser, remoteUser.getFullName(), message, true, true);
+        }
+        else { // handling server invitation as private message
+            auto msg = gui::chat::parseServerInviteMessage(message);
+
+            chatPanel->addMessage(localUser, remoteUser.getFullName(), msg.message, true, true);
+
+            chatPanel->createServerInviteButton(msg.serverIP, msg.serverPort);
+        }
+    }
+}
+
+void MainWindow::addNinjamServerChatMessage(const User &msgAuthor, const QString &message)
+{
+    Q_ASSERT(ninjamWindow);
+    Q_ASSERT(ui.chatTabWidget->getNinjamServerChat());
+
+    auto remoteUserName = msgAuthor.getFullName();
+    auto localUserName = mainController->getUserName();
+
+    if (gui::chat::isNinbotLevelMessage(message)) {
+        auto messageUserName = gui::chat::extractUserNameFromNinbotLevelMessage(message);
+        if (messageUserName != localUserName)
+            return; // skip all ninbot level messages sended to other musicians (only the messages sent to me will appear in the chat)
+    }
+
+    bool isSystemVoteMessage = gui::chat::parseSystemVotingMessage(message).isValidVotingMessage();
+
+    bool isChordProgressionMessage = false;
+    if (!isSystemVoteMessage) {
+        ChatChordsProgressionParser chordsParser;
+        isChordProgressionMessage = chordsParser.containsProgression(message);
+    }
+
+    bool showBlockButton = canShowBlockButtonInChatMessage(remoteUserName);
+    bool showTranslationButton = !isChordProgressionMessage;
+
+    auto mainChatPanel = ui.chatTabWidget->getNinjamServerChat();
+    Q_ASSERT(mainChatPanel);
+
+    mainChatPanel->addMessage(localUserName, remoteUserName, message, showTranslationButton, showBlockButton);
+
+    static bool localUserWasVotingInLastMessage = false;
+
+    if (isSystemVoteMessage) {
+        auto voteMessage = gui::chat::parseSystemVotingMessage(message);
+
+        QTimer *expirationTimer = voteMessage.isBpiVotingMessage() ? bpiVotingExpiratonTimer : bpmVotingExpirationTimer;
+
+        bool isFirstSystemVoteMessage = gui::chat::isFirstSystemVotingMessage(remoteUserName, message);
+        if (isFirstSystemVoteMessage) { //starting a new votation round
+            if (!localUserWasVotingInLastMessage) {  //don't create the vote button if local user is proposing BPI or BPM change
+                createVoteButton(voteMessage);
+            }
+            else { //if local user is proposing a bpi/bpm change the combos are disabled until the voting reach majority or expire
+                if (voteMessage.isBpiVotingMessage())
+                    ninjamWindow->setBpiComboPendingStatus(true);
+                else
+                    ninjamWindow->setBpmComboPendingStatus(true);
+                if (QApplication::focusWidget()) //clear comboboxes focus when disabling
+                    QApplication::focusWidget()->clearFocus();
+            }
+        }
+
+        //timer is restarted in every vote
+        expirationTimer->start(voteMessage.getExpirationTime() * 1000); //QTimer::start will cancel a previous voting expiration timer
+    }
+    else if (isChordProgressionMessage) {
+        handleChordProgressionMessage(msgAuthor, message);
+    }
+
+    localUserWasVotingInLastMessage = gui::chat::isLocalUserVotingMessage(message) && msgAuthor.getName() == mainController->getUserName();
+}
+
+QString MainWindow::buildServerInviteMessage(const QString &serverIP, quint16 serverPort, bool isPrivateServer, bool showPrivateServerIpAndPort)
+{
+    auto msg = tr("Let's play in %1 : %2 ?").arg(serverIP).arg(serverPort);
+    if (isPrivateServer) {
+        msg = tr("Let's play in my private server?");
+        if (showPrivateServerIpAndPort)
+            msg += QString("\n\n IP: %1 \n\n PORT: %2 \n").arg(serverIP).arg(serverPort);
+    }
+
+    return msg;
+}
+
+void MainWindow::createMainChat(bool turnedOn)
+{
+    qCDebug(jtGUI) << "adding main chat panel...";
+
+    auto mainChatPanel = ui.chatTabWidget->createMainChat(createTextEditorModifier());
+
+    mainChatPanel->setTintColor(tintColor);
+
+    connect(mainChatPanel, &ChatPanel::userSendingNewMessage, mainChat.data(), &MainChat::sendPublicMessage);
+
+    connect(mainChat.data(), &MainChat::messageReceived, [=](const QString &userFullName, const QString &content){
+        if (!mainController->userIsBlockedInChat(userFullName)) {
+            auto localUserName = mainController->getUserName();
+            bool showBlockButton = canShowBlockButtonInChatMessage(userFullName);
+            mainChatPanel->addMessage(localUserName, userFullName, content, true, showBlockButton);
+        }
+    });
+
+    connect(mainChat.data(), &MainChat::usersListChanged, ui.chatTabWidget, &ChatTabWidget::setConnectedUsersInMainChat);
+
+    connect(mainChatPanel, &ChatPanel::userBlockingChatMessagesFrom, mainController, &MainController::blockUserInChat);
+    connect(mainChatPanel, &ChatPanel::userUnblockingChatMessagesFrom, mainController, &MainController::unblockUserInChat);
+    //connect(mainChatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
+
+    connect(mainChatPanel, &ChatPanel::connectedUserContextMenuActivated, this, &MainWindow::fillConnectedUserContextMenu);
+
+    connect(mainChatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
+
+    connect(mainChat.data(), &MainChat::serverInviteReceived, [=](const QString &senderFullName, const QString &serverIP, quint16 serverPort, bool isPrivateServer){
+
+        auto localUserName = mainController->getUserName();
+        bool showBlockButton = true;
+        auto msg = buildServerInviteMessage(serverIP, serverPort, isPrivateServer, false);
+        mainChatPanel->addMessage(localUserName, senderFullName, msg, true, showBlockButton);
+
+        mainChatPanel->createServerInviteButton(serverIP, serverPort);
+    });
+
+    connect(mainChatPanel, &ChatPanel::userAcceptingServerInvite, [=](const QString &serverIP, quint16 serverPort){
+        tryEnterInRoom(login::RoomInfo(serverIP, serverPort, 8));
+    });
+
+    updateCollapseButtons();
+
+    mainChatPanel->setInputsStatus(false);
+
+    connect(mainChat.data(), &MainChat::connected, [=](){
+
+        auto localUserName = mainController->getUserName();
+        mainChat->setUserName(localUserName);
+
+        auto msg = tr("Connected with public chat!");
+        mainChatPanel->addMessage(localUserName, JAMTABA_CHAT_BOT_NAME, msg);
+
+        mainChatPanel->turnOn();
+        mainChatPanel->showConnectedUsersWidget(true);
+    });
+
+    connect(mainChat.data(), &MainChat::disconnected, [=](){
+        if (mainController) { // if still running
+            mainChatPanel->setInputsStatus(false);
+            auto localUserName = mainController->getUserName();
+            auto author = JAMTABA_CHAT_BOT_NAME;
+            mainChatPanel->addMessage(localUserName, author, tr("Public chat disconnected!"), true, false);
+        }
+    });
+
+    connect(mainChat.data(), &MainChat::error, [=](const QString &errorMessage){
+        Q_UNUSED(errorMessage)
+
+        if (mainController && mainChatPanel->isOn()) {
+            auto localUserName = mainController->getUserName();
+            auto author = JAMTABA_CHAT_BOT_NAME;
+            QString message(tr("Public chat error - service is temporarily unavailable"));
+            mainChatPanel->addMessage(localUserName, author, message, true, false);
+            mainChatPanel->turnOff();
+            mainChatPanel->hideOnOffButton();
+            mainChatPanel->setDisabled(true);
+        }
+    });
+
+    connect(mainController, &MainController::userBlockedInChat, [=](const QString &userFullName){
+        mainChatPanel->setConnectedUserBlockedStatus(userFullName, true);
+    });
+
+    connect(mainController, &MainController::userUnblockedInChat, [=](const QString &userFullName){
+        mainChatPanel->setConnectedUserBlockedStatus(userFullName, false);
+    });
+
+    connect(mainChatPanel, &ChatPanel::turnedOn, this, &MainWindow::connectInMainChat);
+    connect(mainChatPanel, &ChatPanel::turnedOff, [=](){
+         mainChat->disconnectFromServer();
+         mainChatPanel->showConnectedUsersWidget(false);
+         mainController->setPublicChatActivated(false);
+    });
+
+    if (turnedOn)
+        mainChatPanel->turnOn();
+    else
+        mainChatPanel->turnOff();
+}
+
+void MainWindow::connectInMainChat()
+{
+    auto publicChat = ui.chatTabWidget->getPublicChat();
+    Q_ASSERT(publicChat);
+
+    publicChat->addMessage(mainController->getUserName(), JAMTABA_CHAT_BOT_NAME, tr("Connecting ..."));
+
+    mainChat->connectWithServer(MainChat::MAIN_CHAT_URL);
+
+    mainController->setPublicChatActivated(true);
+}
+
+void MainWindow::fillUserContextMenu(QMenu &menu, const QString &userFullName, bool addInvitationEntry)
+{
+    auto userName = ninjam::client::extractUserName(userFullName);
+
+    if (addInvitationEntry && mainController->isPlayingInNinjamRoom()) {
+
+        auto service = mainController->getNinjamService();
+        if (service) {
+            auto serverInfo = service->getCurrentServer();
+            if (serverInfo) {
+                bool userIsAlreadyConnected = false;
+                for (auto user : serverInfo->getUsers()) {
+                    if (ninjam::client::maskIpInUserFullName(user.getFullName()) == ninjam::client::maskIpInUserFullName(userFullName)) {
+                        if (user.hasActiveChannels()) {
+                            userIsAlreadyConnected = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!userIsAlreadyConnected) { // skip the invite menu entry if user is already connected in the server
+
+                    QString inviteText = tr("Invite %1 to play in %2 [%3]")
+                                    .arg(userName)
+                                    .arg(serverInfo->getHostName())
+                                    .arg(serverInfo->getPort());
+
+                    bool isPrivateServer = false;
+                    if (privateServerWindow && privateServerWindow->serverIsRunning()) {
+                        isPrivateServer = serverInfo->getHostName() == privateServerWindow->getServerExternalIP();
+                    }
+
+                    auto action = menu.addAction(inviteText);
+                    connect(action, &QAction::triggered, [=](){
+                        mainChat->sendServerInvite(userFullName, serverInfo->getHostName(), serverInfo->getPort(), isPrivateServer);
+                    });
+
+                    menu.addSeparator();
+                }
+            }
+        }
+    }
+
+    auto userIsBlocked = mainController->userIsBlockedInChat(userFullName);
+
+    auto blockAction = menu.addAction(tr("Block %1 in chat").arg(userName));
+    blockAction->setData(userFullName);
+    blockAction->setEnabled(!userIsBlocked);
+    connect(blockAction, &QAction::triggered, this, &MainWindow::blockUserInChat);
+
+    auto unblockAction = menu.addAction(tr("Unblock %1 in chat").arg(userName));
+    connect(unblockAction, &QAction::triggered, this, &MainWindow::unblockUserInChat);
+    unblockAction->setData(userFullName);
+    unblockAction->setEnabled(userIsBlocked);
+}
+
+void MainWindow::fillConnectedUserContextMenu(QMenu &menu, const QString &userFullName)
+{
+    if (ninjam::client::extractUserName(userFullName) != mainController->getUserName()) // not generating context menu to local user (avoid user blocking yourself or inviting yourseld)
+        fillUserContextMenu(menu, userFullName, true);
+}
+
+void MainWindow::blockUserInChat()
+{
+    auto action  = qobject_cast<QAction *>(QObject::sender());
+    if (action) {
+        auto userFullName = action->data().toString();
+        mainController->blockUserInChat(userFullName);
+    }
+}
+
+void MainWindow::unblockUserInChat()
+{
+    auto action  = qobject_cast<QAction *>(QObject::sender());
+    if (action) {
+        auto userFullName = action->data().toString();
+        mainController->unblockUserInChat(userFullName);
+    }
+}
+
+void MainWindow::createNinjamServerChat(const QString &serverName)
+{
+    qCDebug(jtGUI) << "adding ninjam chat panel...";
+
+    auto ninjamChatPanel = ui.chatTabWidget->createNinjamServerChat(serverName, createTextEditorModifier());
+
+    ninjamChatPanel->setTintColor(tintColor);
+    ninjamChatPanel->showConnectedUsersWidget(false);
+    ninjamChatPanel->turnOn();
+    ninjamChatPanel->hideOnOffButton();
+
+    connect(ninjamChatPanel, &ChatPanel::userConfirmingChordProgression, this, &MainWindow::acceptChordProgression);
+    connect(ninjamChatPanel, &ChatPanel::userSendingNewMessage, this, &MainWindow::sendChatMessageToNinjamServer);
+    connect(ninjamChatPanel, &ChatPanel::userConfirmingVoteToBpiChange, this, &MainWindow::voteToChangeBpi);
+    connect(ninjamChatPanel, &ChatPanel::userConfirmingVoteToBpmChange, this, &MainWindow::voteToChangeBpm);
+    connect(ninjamChatPanel, &ChatPanel::connectedUserContextMenuActivated, this,
+            [this](QMenu &menu, const QString &user) { fillUserContextMenu(menu, user, false); });
+    connect(ninjamChatPanel, &ChatPanel::userBlockingChatMessagesFrom, mainController, &MainController::blockUserInChat);
+    connect(ninjamChatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
+
+    initializeVotingExpirationTimers();
+
+    updateCollapseButtons();
+}
+
+void MainWindow::createPrivateChat(const QString &remoteUserName, const QString &remoteUserIP, bool focusNewChat)
+{
+    QString userFullName = remoteUserName + "@" + remoteUserIP;
+
+    if (remoteUserIP.isEmpty() || ui.chatTabWidget->contains(userFullName))
+        return;
+
+    auto chatPanel = ui.chatTabWidget->createPrivateChat(remoteUserName, remoteUserIP, createTextEditorModifier(), focusNewChat);
+    Q_ASSERT(chatPanel);
+
+    chatPanel->setTintColor(tintColor);
+    chatPanel->showConnectedUsersWidget(false);
+    chatPanel->turnOn();
+    chatPanel->hideOnOffButton();
+
+    chatPanel->setTopicMessage(tr("Private chat with %1").arg(remoteUserName));
+
+    connect(chatPanel, &ChatPanel::userSendingNewMessage, this, [=](const QString &message) {
+
+        auto ninjamController = mainController->getNinjamController();
+
+        QString text = QString("/msg %1 %2")
+                .arg(userFullName)
+                .arg(message);
+
+        ninjamController->sendChatMessage(text);
+
+        auto localUserName = mainController->getUserName();
+        chatPanel->addMessage(localUserName, localUserName, message, false);
+
+    });
+
+    connect(chatPanel, &ChatPanel::userAcceptingServerInvite, [=](const QString &serverIP, quint16 serverPort){
+        tryEnterInRoom(login::RoomInfo(serverIP, serverPort, 8));
+    });
+
+    connect(chatPanel, &ChatPanel::connectedUserContextMenuActivated, this,
+            [this](QMenu &menu, const QString &user) { fillUserContextMenu(menu, user, false); });
+    connect(chatPanel, &ChatPanel::userBlockingChatMessagesFrom, mainController, &MainController::blockUserInChat);
+
+    connect(chatPanel, &ChatPanel::fontSizeOffsetEdited, mainController, &MainController::storeChatFontSizeOffset);
+}
+
+void MainWindow::addPrivateChat(const QString &remoteUserName, const QString &userIP)
+{
+    createPrivateChat(remoteUserName, userIP, true);
+}
+
+void MainWindow::voteToChangeBpi(int newBpi)
+{
+    if (mainController->isPlayingInNinjamRoom()) {
+        auto controller = mainController->getNinjamController();
+        if (controller)
+            controller->voteBpi(newBpi);
+    }
+}
+
+void MainWindow::voteToChangeBpm(int newBpm)
+{
+    if (mainController->isPlayingInNinjamRoom()) {
+        auto controller = mainController->getNinjamController();
+        if (controller)
+            controller->voteBpm(newBpm);
+    }
+}
+
+void MainWindow::sendChatMessageToNinjamServer(const QString &msg)
+{
+    auto ninjamController = mainController->getNinjamController();
+    if (ninjamController)
+        ninjamController->sendChatMessage(msg);
+}
+
+void MainWindow::showFeedbackAboutBlockedUserInChat(const QString &userFullName)
+{
+    // remote all blocked user messages
+    auto chatPanel = ui.chatTabWidget->getFocusedChatPanel();
+    Q_ASSERT(chatPanel);
+    chatPanel->removeMessagesFrom(userFullName);
+
+    // add a message in chat about the blocked user
+    auto localUserName = mainController->getUserName();
+    auto msgAuthor = JAMTABA_CHAT_BOT_NAME;
+    auto blockedUserName = ninjam::client::extractUserName(userFullName);
+    chatPanel->addMessage(localUserName, msgAuthor, tr("%1 is blocked in the chat").arg(blockedUserName));
+}
+
+void MainWindow::showFeedbackAboutUnblockedUserInChat(const QString &userFullName)
+{
+    auto chatPanel = ui.chatTabWidget->getFocusedChatPanel();
+    Q_ASSERT(chatPanel);
+
+    auto localUserName = mainController->getUserName();
+    auto msgAuthor = JAMTABA_CHAT_BOT_NAME;
+    auto unblockedUserName = ninjam::client::extractUserName(userFullName);
+    chatPanel->addMessage(localUserName, msgAuthor, tr("%1 is unblocked in the chat").arg(unblockedUserName));
+}
+
+void MainWindow::enableLooperButtonInLocalTracks(bool enable)
+{
+    for (auto trackGroupView : localGroupChannels) {
+#ifdef JAMTABA_STANDALONE
+        trackGroupView->setInstrumentEditingEnabled(!enable);
+#endif
+        auto tracks = trackGroupView->getTracks<LocalTrackView *>();
+        for (auto track : tracks) {
+            track->enableLopperButton(enable);
+        }
+    }
+}
+
+void MainWindow::updateUserNameLineEditToolTip()
+{
+    bool readOnly = ui.userNameLineEdit->isReadOnly();
+
+    QString toolTip = readOnly ? tr("Your name cannot be edited while jamming!") : tr(
+        "Only Letters, numbers, hyphen and underscore allowed! Spaces will be replaced by an underscore.");
+
+    ui.userNameLineEdit->setToolTip(toolTip);
+    ui.labelUserNameIcon->setToolTip(toolTip);
 }
 
 void MainWindow::setUserNameReadOnlyStatus(bool readOnly)
@@ -800,21 +3267,12 @@ void MainWindow::setUserNameReadOnlyStatus(bool readOnly)
     QString icon = readOnly ? QStringLiteral("pencil-read-only.png") : QStringLiteral("pencil.png");
     ui.labelUserNameIcon->setPixmap(QPixmap(":/images/" + icon));
 
-    QString toolTip = readOnly ? tr("Your name cannot be edited while jamming!") : tr(
-        "Only Letters, numbers, hyphen and underscore allowed! Spaces will be replaced by an underscore.");
-    ui.userNameLineEdit->setToolTip(toolTip);
-    ui.labelUserNameIcon->setToolTip(toolTip);
+    updateUserNameLineEditToolTip();
 
     if (readOnly) {
         if (ui.userNameLineEdit->hasFocus())
             ui.userNameLineEdit->clearFocus();
     }
-}
-
-void MainWindow::updateChatTabTitle()
-{
-    int chatTabIndex = 0; // assuming chat is the first tab
-    ui.chatTabWidget->setTabText(chatTabIndex, tr("Chat"));
 }
 
 void MainWindow::showMetronomePreferencesDialog()
@@ -826,7 +3284,7 @@ void MainWindow::showMetronomePreferencesDialog()
 // this signal is received when ninjam controller is ready to transmit (after the 'preparing' intervals).
 void MainWindow::startTransmission()
 {
-    setInputTracksPreparingStatus(false);// tracks are prepared to transmit
+    setInputTracksPreparingStatus(false); // tracks are prepared to transmit
 }
 
 void MainWindow::prepareTransmission()
@@ -835,7 +3293,6 @@ void MainWindow::prepareTransmission()
     setInputTracksPreparingStatus(true);
 }
 
-// +++++++++++++++++++++++++++++
 void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMessage)
 {
     hideBusyDialog();
@@ -843,72 +3300,116 @@ void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMes
     // unlock the user name field
     setUserNameReadOnlyStatus(false);
 
-    // remove the jam room tab (the last tab)
-    if (ui.contentTabWidget->count() > 1) {
-        ui.contentTabWidget->widget(1)->deleteLater();// delete the room window
+    // remove jam and the chords tab
+    while (ui.contentTabWidget->count() > 1) {
+        ui.contentTabWidget->widget(1)->deleteLater();
         ui.contentTabWidget->removeTab(1);
     }
 
-    if (ui.chatTabWidget->count() > 0) {
-        ui.chatTabWidget->widget(0)->deleteLater();
-        ui.chatTabWidget->removeTab(0);
+    // remove ninjam panel from main window
+    if (ninjamWindow) {
+        ui.bottomPanelLayout->removeWidget(ninjamWindow->getNinjamPanel());
+        ui.bottomPanelLayout->removeWidget(ninjamWindow->getMetronomePanel());
+        ui.bottomPanelLayout->removeWidget(ui.masterControlsPanel);
+        ui.bottomPanelLayout->addWidget(ui.masterControlsPanel, 0, 0, 1, -1, Qt::AlignCenter);
+        ui.masterControlsPanel->show();
     }
 
-    // remove ninjam panel from main window
-    if (ninjamWindow)
-        ui.bottomPanel->layout()->removeWidget(ninjamWindow->getNinjamPanel());
-    dynamic_cast<QVBoxLayout *>(ui.bottomPanel->layout())->addWidget(ui.masterControlsPanel, 0,
-                                                                     Qt::AlignHCenter);
-    hideChordsPanel();
+    collapseBottomArea(bottomCollapsed); // update bottom area visibility honoring collapse status
 
-    ninjamWindow.reset();
+    if (ninjamWindow) {
+        ninjamWindow->deleteLater();
+        ninjamWindow.reset(nullptr);
+    }
 
-    setChatVisibility(false);
-
-    setInputTracksPreparingStatus(false);/** reset the prepating status when user leave the room. This is specially necessary if user enter in a room and leave before the track is prepared to transmit.*/
+    setInputTracksPreparingStatus(false); /** reset the preparing status when user leave the room. This is specially necessary if user enter in a room and leave before the track is prepared to transmit.*/
 
     if (!normalDisconnection) {
         if (!disconnectionMessage.isEmpty())
             showMessageBox(tr("Error"), disconnectionMessage, QMessageBox::Warning);
         else
-            showMessageBox(tr("Error"), tr("Disconnected from ninjam server"),
-                           QMessageBox::Warning);
+            showMessageBox(tr("Error"), tr("Disconnected from ninjam server"), QMessageBox::Warning);
     } else {
-        if (roomToJump) {// waiting the disconnection to connect in a new room?
+        if (roomToJump) { // waiting the disconnection to connect in a new room?
             showBusyDialog(tr("Connecting with %1").arg(roomToJump->getName()));
-            mainController->enterInRoom(*roomToJump, getChannelsNames(),
+            mainController->enterInRoom(*roomToJump, getChannelsMetadata(),
                                         (passwordToJump.isNull()
                                          || passwordToJump.isEmpty()) ? "" : passwordToJump);
             roomToJump.reset();
             passwordToJump = "";
         }
     }
+
+    updatePublicRoomsListLayout();
+
+    enableLooperButtonInLocalTracks(false); // disable looper buttons when exiting from server
+
+    closeAllLooperWindows();
+
+    for (LocalTrackGroupView *trackGroup : localGroupChannels) {
+        for (LocalTrackView *trackView : trackGroup->getTracks<LocalTrackView*>()) {
+            trackView->getInputNode()->stopLooper();
+        }
+    }
+
+    if (xmitInactivityDetector)
+        xmitInactivityDetector->deinitialize();
+
+    ui.chatTabWidget->closeNinjamChats();
+
 }
 
-void MainWindow::setChatVisibility(bool chatVisible)
+void MainWindow::closeAllLooperWindows()
 {
-    ui.chatTabWidget->setVisible(chatVisible);
-
-    // adjust bottom panel colspan
-    int colSpan = chatVisible ? 3 : 2;
-    ui.gridLayout->addWidget(ui.bottomPanel, 1, 0, 1, colSpan);
+    for (LooperWindow *looperWindow : looperWindows.values()) {
+        if (looperWindow) {
+            looperWindow->close();
+            looperWindow->detachCurrentLooper();
+            looperWindow->deleteLater();
+        }
+    }
+    looperWindows.clear();
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void MainWindow::setInputTracksPreparingStatus(bool preparing)
 {
-    foreach (LocalTrackGroupView *trackGroup, localGroupChannels)
+    for (LocalTrackGroupView *trackGroup : localGroupChannels) {
         trackGroup->setPreparingStatus(preparing);
+    }
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void MainWindow::refreshRoomStreamPlot()
+{
+    if (!mainController || !mainController->isPlayingRoomStream()) return;
+    auto* room = roomViewPanels.value(mainController->getCurrentStreamingRoomID(), nullptr);
+    auto* stream = mainController->getRoomStreamer();
+    if (!room || !stream || !room->isVisible()) return;
+
+    const bool buffering = stream->isBuffering();
+    room->setShowBufferingState(buffering);
+    if (buffering) {
+        room->setBufferingPercentage(stream->getBufferingPercentage());
+    } else {
+        auto peak = mainController->getRoomStreamPeak();
+        room->addPeak(peak.getMaxPeak());
+    }
+}
+
 void MainWindow::timerEvent(QTimerEvent *)
 {
     if (!mainController)
         return;
 
+    if (recordingIndicator) {
+        const bool error = mainController->recordingError();
+        recordingIndicator->setText(error ? tr("REC failed") : QString(QChar(0x25cf)));
+        recordingIndicator->setToolTip(error ? tr("Check the recording folder and disk space")
+                                            : tr("Recording music channels to clipsort.log"));
+        recordingIndicator->setVisible(error || mainController->recordingActive());
+    }
+
     // update local input track peaks
-    foreach (TrackGroupView *channel, localGroupChannels)
+    for (TrackGroupView *channel : localGroupChannels)
         channel->updateGuiElements();
 
     // update metronome peaks
@@ -918,62 +3419,149 @@ void MainWindow::timerEvent(QTimerEvent *)
             ninjamWindow->updatePeaks();
     }
 
-    // update cpu and memmory usage
-// qint64 now = QDateTime::currentMSecsSinceEpoch();
-// if(now - lastPerformanceMonitorUpdate >= PERFORMANCE_MONITOR_REFRESH_TIME){
-// ui.tabWidget->setResourcesUsage(performanceMonitor.getCpuUsage(), performanceMonitor.getMemmoryUsage());
-// lastPerformanceMonitorUpdate = now;
-// }
+    // update cpu and RAM usage
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - lastPerformanceMonitorUpdate >= PERFORMANCE_MONITOR_REFRESH_TIME) {
 
-    // update room stream plot
-    if (mainController->isPlayingRoomStream()) {
-        long long roomID = mainController->getCurrentStreamingRoomID();
-        JamRoomViewPanel *roomView = roomViewPanels[roomID];
-        if (roomView) {
-            bool buffering = mainController->getRoomStreamer()->isBuffering();
-            roomView->setShowBufferingState(buffering);
-            if (!buffering) {
-                Audio::AudioPeak peak = mainController->getRoomStreamPeak();
-                roomView->addPeak(peak.getMaxPeak());
-            } else {
-                int percentage = mainController->getRoomStreamer()->getBufferingPercentage();
-                roomView->setBufferingPercentage(percentage);
-            }
+        if (performanceMonitorLabel) {
+
+                   auto memmoryUsed = performanceMonitor->getMemmoryUsed();
+                   auto batteryUsed = performanceMonitor->getBatteryUsed();
+
+                   bool showMemmory = memmoryUsed > 60; //memory meter only active (as an alert) if RAM usage is > 60%
+                   bool showBattery = batteryUsed < 255; //Battery meter active only if battery is available
+
+                   QString string;
+                   if (showMemmory)
+                       string += QString("MEM: %1%").arg(performanceMonitor->getMemmoryUsed());
+
+                   if (showBattery)
+                       string += QString(" BAT: %1%").arg(performanceMonitor->getBatteryUsed());
+
+                   performanceMonitorLabel->setText(string);
+
+                   performanceMonitorLabel->setVisible(showMemmory || showBattery);
+
+               }
+
+        lastPerformanceMonitorUpdate = now;
+    }
+
+    // prevent screen saver if user is playing
+    if (mainController->isPlayingInNinjamRoom())
+        screensaverBlocker->update();
+
+    refreshRoomStreamPlot();
+
+    // update looper window sound waves
+    for (auto looperWindow : looperWindows.values()) {
+        if (looperWindow && looperWindow->isVisible()) {
+            looperWindow->updateDrawings();
         }
     }
 
     // update master peaks
-    Audio::AudioPeak masterPeak = mainController->getMasterPeak();
-    ui.masterMeterL->setPeak(masterPeak.getLeftPeak(), masterPeak.getLeftRMS());
-    ui.masterMeterR->setPeak(masterPeak.getRightPeak(), masterPeak.getRightRMS());
+    auto masterPeak = mainController->getMasterPeak();
+    ui.masterFader->setPeak(masterPeak.getLeftPeak(), masterPeak.getRightPeak(),
+                            masterPeak.getLeftRMS(), masterPeak.getRightRMS());
+
+    // update all blinkable buttons
+    BlinkableButton::updateAllBlinkableButtons();
+
+    // update network transfer rate labels
+    if (mainController->property("vst3ExternalMaster").toBool()) return; // RoomPage supplies host rates.
+    static qint64 lastNetworkTransferRateUpdate = QDateTime::currentMSecsSinceEpoch();
+
+    const bool inRoom = mainController->isPlayingInNinjamRoom();
+    showTransferRates(inRoom);
+    if (inRoom) {
+        const qint64 ellapsedTime = now - lastNetworkTransferRateUpdate;
+        if (ellapsedTime >= networkUsageUpdatePeriod) {
+            updateTransferRates(mainController->getTotalUploadTransferRate() / 1024 * 8,
+                                mainController->getTotalDownloadTransferRate() / 1024 * 8);
+            lastNetworkTransferRateUpdate = now;
+        }
+    }
+
 }
 
-// ++++++++++++=
+void MainWindow::showTransferRates(bool visible)
+{
+    for (auto *label : {transmitIcon, transmitTransferRateLabel, receiveIcon, receiveTransferRateLabel})
+        label->setVisible(visible);
+}
+
+void MainWindow::updateTransferRates(qint64 upload, qint64 download)
+{
+    auto update = [](QLabel *label, QLabel *icon, qint64 rate, const QString &direction) {
+        label->setText(QString::number(rate).leftJustified(3, QChar(' ')));
+        label->setToolTip(QString("%1 %2 Kbps").arg(direction).arg(rate));
+        icon->setToolTip(label->toolTip());
+    };
+    update(transmitTransferRateLabel, transmitIcon, upload, tr("Uploading"));
+    update(receiveTransferRateLabel, receiveIcon, download, tr("Downloading"));
+}
+
 void MainWindow::resizeEvent(QResizeEvent *ev)
 {
     Q_UNUSED(ev)
-    if (busyDialog.isVisible())
-        centerBusyDialog();
+
+    centerBusyDialog();
+
+    if (ninjamWindow) {
+        NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
+        if (ninjamPanel) {
+            bool usingLargeWindow = width() >= MAIN_WINDOW_MIN_SIZE.width();
+            ninjamPanel->maximizeControlsWidget(usingLargeWindow);
+        }
+    }
 }
 
 void MainWindow::changeEvent(QEvent *ev)
 {
     if (ev->type() == QEvent::WindowStateChange && mainController) {
-        mainController->storeWindowSettings(isMaximized(), fullViewMode, computeLocation());
-
-        // show only the peak meters if user is in mini mode and is not maximized or full screen
-        showPeakMetersOnlyInLocalControls(
-            isRunningInMiniMode() && width() <= MINI_MODE_MIN_SIZE.width());
-        updatePublicRoomsListLayout();
-    } else if (ev->type() == QEvent::LanguageChange) {
-        ui.retranslateUi(this);
-        if (ninjamWindow)
-            updateChatTabTitle(); // translate the chat tab title
+        mainController->storeWindowSettings(isMaximized(), computeLocation(), size());
     }
+    else if (ev->type() == QEvent::LanguageChange) {
+        ui.retranslateUi(this); // translate MainWindow.ui static texts
+
+        updateUserNameLineEditToolTip(); // translate user name line edit tool tip
+
+        translateCollapseButtonsToolTips();
+
+        ui.chatTabWidget->retranslateUi(); // translate the main chat tab title
+        if (property("vst3Language").isValid() && ui.chatTabWidget->getPublicChat())
+            ui.chatTabWidget->getPublicChat()->setTopicMessage(
+                QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
+
+        translatePublicChatCountryNames();
+    }
+
     QMainWindow::changeEvent(ev);
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void MainWindow::translatePublicChatCountryNames()
+{
+    auto publicChat = ui.chatTabWidget->getPublicChat();
+    if (publicChat) {
+        auto connectedUsers = publicChat->getConnectedUsers();
+
+        for (const QString &userFullName : connectedUsers) {
+            auto ip = ninjam::client::extractUserIP(userFullName);
+            publicChat->updateUsersLocation(ip, mainController->getGeoLocation(ip));
+        }
+    }
+}
+
+void MainWindow::translateCollapseButtonsToolTips()
+{
+    if (buttonCollapseBottomArea) {
+        buttonCollapseBottomArea->setToolTip(tr("Collapse bottom area"));
+        buttonCollapseChat->setToolTip(tr("Collapse chat"));
+        buttonCollapseLocalChannels->setToolTip(tr("Collapse local channels"));
+    }
+}
+
 QPointF MainWindow::computeLocation() const
 {
     QRect screen = QApplication::desktop()->screenGeometry();
@@ -984,20 +3572,24 @@ QPointF MainWindow::computeLocation() const
 
 void MainWindow::closeEvent(QCloseEvent *)
 {
-    if (mainController)
-        mainController->storeWindowSettings(isMaximized(), fullViewMode, computeLocation());
+    if (mainController) {
+        mainController->storeWindowSettings(isMaximized(), computeLocation(), size());
+    }
+
+    closeAllFloatingWindows();
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 MainWindow::~MainWindow()
 {
     qCDebug(jtGUI) << "MainWindow destructor...";
     setParent(nullptr);
+
     if (mainController)
         mainController->stop();
 
-    foreach (LocalTrackGroupView *groupView, this->localGroupChannels)
+    for (LocalTrackGroupView *groupView : this->localGroupChannels)
         groupView->detachMainControllerInSubchannels();
+
     mainController = nullptr;
 
     killTimer(timerID);
@@ -1005,12 +3597,21 @@ MainWindow::~MainWindow()
     qCDebug(jtGUI) << "MainWindow destructor finished.";
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void MainWindow::connectInPrivateServer(const QString &server, int serverPort,
-                                        const QString &password)
+                                            const QString &userName, const QString &password)
 {
+    if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+        const auto host=server.trimmed();
+        setProperty("lastVstHost",host);
+        setProperty("lastVstPort",serverPort);
+        openVstRoom(login::RoomInfo(host,serverPort,32,32),userName,password);
+        return;
+    }
     mainController->storePrivateServerSettings(server, serverPort, password);
-    Login::RoomInfo roomInfo(server, serverPort, Login::RoomTYPE::NINJAM, 32, 32);
+    mainController->setUserName(userName);
+    ui.userNameLineEdit->setText(userName);
+
+    login::RoomInfo roomInfo(server, serverPort, 32, 32);
     tryEnterInRoom(roomInfo, password);
 }
 
@@ -1032,7 +3633,7 @@ void MainWindow::showJamtabaUsersManual()
 
 void MainWindow::showJamtabaTranslators()
 {
-    QString url = "www.jamtaba.com/#translators";
+    QString url = "http://www.jamtaba.com/#translators";
     openUrlInUserBrowser(url);
 }
 
@@ -1043,15 +3644,45 @@ void MainWindow::openUrlInUserBrowser(const QString &url)
     }
 }
 
-void MainWindow::showPrivateServerDialog()
+void MainWindow::showPrivateServerWindow()
 {
-    PrivateServerDialog *privateServerDialog
-        = new PrivateServerDialog(ui.centralWidget, mainController);
+    if (!privateServerWindow) {
+        const bool embedded = ui.allRoomsContent->property("vst3RoomBrowser").toBool();
+        // Keep the modeless dialog in the editor's stylesheet scope.
+        privateServerWindow.reset(new PrivateServerWindow(embedded ? this : nullptr));
+        if (embedded) {
+            if(auto* button=privateServerWindow->findChild<QPushButton*>("pushButtonStart")){
+                button->setText(tr("Start (UPnP)"));
+                button->setToolTip(tr("Starts the server and requests router port forwarding on port 2049."));
+            }
+        }
+
+        connect(privateServerWindow.data(), &PrivateServerWindow::userConnectingInPrivateServer, [=](QString server, quint16 port){
+            if (mainController)
+                connectInPrivateServer(server, port, ui.allRoomsContent->property("vst3RoomBrowser").toBool()?ui.userNameLineEdit->text():mainController->getUserName(), QString());
+        });
+    }
+
+    if (!privateServerWindow->isVisible())
+        privateServerWindow->show();
+    
+    privateServerWindow->raise();
+    privateServerWindow->activateWindow();
+}
+
+void MainWindow::showConnectWithPrivateServerDialog()
+{
+    if(ui.allRoomsContent->property("vst3RoomBrowser").toBool()){
+        showVstPrivateJoin(nullptr);
+        return;
+    }
+    auto privateServerDialog = new PrivateServerDialog(ui.centralWidget, mainController);
 
     connect(privateServerDialog, &PrivateServerDialog::connectionAccepted, this, &MainWindow::connectInPrivateServer);
 
     centerDialog(privateServerDialog);
     privateServerDialog->show();
+    privateServerDialog->exec();
 }
 
 void MainWindow::centerDialog(QWidget *dialog)
@@ -1060,7 +3691,7 @@ void MainWindow::centerDialog(QWidget *dialog)
     QSize parentSize = dialog->parentWidget()->size();
     int x = globalPosition.x() + parentSize.width()/2 - dialog->width()/2;
     int y = globalPosition.y();
-    if (dialog->height() >= parentSize.height()/2)// big dialog like preferences panel
+    if (dialog->height() >= parentSize.height()/2) // big dialog like preferences panel
         y += parentSize.height()/2 - dialog->height()/2;
     else // small dialogs
         y += parentSize.height()/3;
@@ -1070,12 +3701,12 @@ void MainWindow::centerDialog(QWidget *dialog)
 
 void MainWindow::showNinjamCommunityWebPage()
 {
-    QDesktopServices::openUrl(QUrl("http://www.ninbot.com"));
+    QDesktopServices::openUrl(QUrl("https://ninbot.com/"));
 }
 
 void MainWindow::showNinjamOfficialWebPage()
 {
-    QDesktopServices::openUrl(QUrl("http://www.cockos.com/ninjam/"));
+    QDesktopServices::openUrl(QUrl("https://www.cockos.com/ninjam/"));
 }
 
 // preferences menu
@@ -1084,45 +3715,69 @@ void MainWindow::openPreferencesDialog(QAction *action)
     if (action == ui.actionQuit) { // TODO put the Quit action in a better place. A 'Quit' entry in the 'Preferences' menu is not good. A Quit action is not related with Preferences.
         close();
     } else {
-        PreferencesDialog::PreferencesTab initialTab = PreferencesDialog::TAB_RECORDING;
+        PreferencesDialog::PreferencesTab initialTab = PreferencesDialog::TabMultiTrackRecording;
         if (action == ui.actionAudioPreferences)
-            initialTab = PreferencesDialog::TAB_AUDIO;
+            initialTab = PreferencesDialog::TabAudio;
+        else if (action->property("standaloneDirectory").toBool())
+            initialTab = PreferencesDialog::TabInterface;
         else if (action == ui.actionMidiPreferences)
-            initialTab = PreferencesDialog::TAB_MIDI;
+            initialTab = PreferencesDialog::TabMidi;
         else if (action == ui.actionVstPreferences)
-            initialTab = PreferencesDialog::TAB_VST;
+            initialTab = PreferencesDialog::TabVST;
         else if (action == ui.actionMetronome)
-            initialTab = PreferencesDialog::TAB_METRONOME;
+            initialTab = PreferencesDialog::TabMetronome;
+        else if (action == ui.actionLooper)
+            initialTab = PreferencesDialog::TabLooper;
+        else if (action == ui.actionRemember)
+            initialTab = PreferencesDialog::TabRemember;
 
         stopCurrentRoomStream();
 
-        PreferencesDialog *dialog = createPreferencesDialog();// factory method, overrided in derived classes MainWindowStandalone and MainWindowVST
+        PreferencesDialog *dialog = createPreferencesDialog(); // factory method, overrided in derived classes MainWindowStandalone and MainWindowVST
+
+        qDebug(jtGUI) << "Initializing preferences dialog";
         dialog->initialize(initialTab, &mainController->getSettings(), mainController->getJamRecoders());// initializing here to avoid call virtual methods inside PreferencesDialog constructor
+
+        qCDebug(jtGUI) << "Showing preferences dialog";
         dialog->show();
+        dialog->exec();
     }
 }
 
-// +++++++++++++++++++++++++
 void MainWindow::setupPreferencesDialogSignals(PreferencesDialog *dialog)
 {
     Q_ASSERT(dialog);
 
-    connect(dialog, SIGNAL(multiTrackRecordingStatusChanged(bool)), this,
-            SLOT(setMultiTrackRecordingStatus(bool)));
+    connect(dialog, &PreferencesDialog::multiTrackRecordingStatusChanged, this, &MainWindow::setMultiTrackRecordingStatus);
 
-    connect(dialog, SIGNAL(jamRecorderStatusChanged(QString, bool)), this,
-            SLOT(setJamRecorderStatus(QString, bool)));
+    connect(dialog, &PreferencesDialog::jamRecorderStatusChanged, this, &MainWindow::setJamRecorderStatus);
 
-    connect(dialog, SIGNAL(recordingPathSelected(const QString &)), this,
-            SLOT(setRecordingPath(const QString &)));
+    connect(dialog, &PreferencesDialog::recordingPathSelected, this, &MainWindow::setRecordingPath);
 
-    connect(dialog, SIGNAL(builtInMetronomeSelected(QString)), this,
-            SLOT(setBuiltInMetronome(QString)));
+    connect(dialog, &PreferencesDialog::jamDateFormatChanged, this, &MainWindow::setJamDirectoryDateFormat);
 
-    connect(dialog, SIGNAL(customMetronomeSelected(QString, QString)), this,
-            SLOT(setCustomMetronome(QString, QString)));
+    connect(dialog, &PreferencesDialog::builtInMetronomeSelected, this, &MainWindow::setBuiltInMetronome);
+
+    connect(dialog, &PreferencesDialog::customMetronomeSelected, this, &MainWindow::setCustomMetronome);
+
+    connect(dialog, &PreferencesDialog::localPanLawChanged, mainController, &MainController::setLocalPanLaw);
+    connect(dialog, &PreferencesDialog::meterRefreshRateChanged, this, [this](quint8 hz) {
+        mainController->setMeterRefreshRate(hz);
+        killTimer(timerID);
+        initializeGuiRefreshTimer();
+    });
 
     connect(dialog, &PreferencesDialog::encodingQualityChanged, mainController, &MainController::setEncodingQuality);
+
+    connect(dialog, &PreferencesDialog::looperPostFaderChanged, mainController, &MainController::storeLooperPostFader);
+    connect(dialog, &PreferencesDialog::looperAudioEncodingFlagChanged, mainController, &MainController::storeLooperAudioEncodingFlag);
+
+    connect(dialog, &PreferencesDialog::looperFolderChanged, mainController, &MainController::storeLooperFolder);
+
+    connect(dialog, &PreferencesDialog::looperWaveFilesBitDepthChanged, mainController, &MainController::storeLooperBitDepth);
+
+    connect(dialog, &PreferencesDialog::rememberRemoteUserSettingsChanged, mainController, &MainController::storeRemoteUserRememberSettings);
+    connect(dialog, &PreferencesDialog::rememberCollapsibleSectionsSettingsChanged, mainController, &MainController::storeCollapsibleSectionsRememberSettings);
 }
 
 void MainWindow::setBuiltInMetronome(const QString &metronomeAlias)
@@ -1131,99 +3786,94 @@ void MainWindow::setBuiltInMetronome(const QString &metronomeAlias)
 }
 
 void MainWindow::setCustomMetronome(const QString &primaryBeatFile,
-                                    const QString &secondaryBeatFile)
+                                    const QString &offBeatFile, const QString &accentBeatFile)
 {
-    mainController->setCustomMetronome(primaryBeatFile, secondaryBeatFile);
+    mainController->setCustomMetronome(primaryBeatFile, offBeatFile, accentBeatFile);
 }
 
 void MainWindow::setMultiTrackRecordingStatus(bool recording)
 {
-    mainController->storeRecordingMultiTracksStatus(recording);
+    mainController->storeMultiTrackRecordingStatus(recording);
 }
 
-void MainWindow::setJamRecorderStatus(QString writerId, bool status)
+void MainWindow::setJamRecorderStatus(const QString &writerId, bool status)
 {
     mainController->storeJamRecorderStatus(writerId, status);
 }
 
 void MainWindow::setRecordingPath(const QString &newRecordingPath)
 {
-    mainController->storeRecordingPath(newRecordingPath);
+    mainController->storeMultiTrackRecordingPath(newRecordingPath);
 }
 
-// ++++++++++++++++++++++
+void MainWindow::setJamDirectoryDateFormat(const QString &newDateFormat)
+{
+    mainController->storeDirNameDateFormat(newDateFormat);
+}
 
 void MainWindow::initializeViewMenu()
 {
-    connect(ui.actionMiniView, SIGNAL(triggered(bool)), this, SLOT(changeViewMode()));
-    connect(ui.actionFullView, SIGNAL(triggered(bool)), this, SLOT(changeViewMode()));
+    connect(ui.menuMetering, &QMenu::aboutToShow, this, &MainWindow::updateMeteringMenu);
 
-    connect(ui.menuMetering, SIGNAL(aboutToShow()), this, SLOT(updateMeteringMenu()));
-
-    connect(ui.menuMetering, SIGNAL(triggered(QAction*)), this, SLOT(handleMenuMeteringAction(QAction*)));
+    connect(ui.menuMetering, &QMenu::triggered, this, &MainWindow::handleMenuMeteringAction);
 
     QActionGroup *meteringActionGroup = new QActionGroup(this);
     meteringActionGroup->addAction(ui.actionShowPeaksOnly);
     meteringActionGroup->addAction(ui.actionShowRmsOnly);
     meteringActionGroup->addAction(ui.actionShowPeakAndRMS);
-
-    QActionGroup *viewModeActionGroup = new QActionGroup(this);
-    ui.actionFullView->setActionGroup(viewModeActionGroup);
-    ui.actionMiniView->setActionGroup(viewModeActionGroup);
 }
 
 void MainWindow::handleMenuMeteringAction(QAction *action)
 {
     if (action == ui.actionShowMaxPeaks){
-        AudioMeter::setPaintMaxPeakMarker(ui.actionShowMaxPeaks->isChecked());
+        AudioSlider::setPaintMaxPeakMarker(ui.actionShowMaxPeaks->isChecked());
     }
     else{
         if (action == ui.actionShowPeakAndRMS){
-            AudioMeter::paintPeaksAndRms();
+            AudioSlider::paintPeaksAndRms();
         }
         else if (action == ui.actionShowPeaksOnly){
-            AudioMeter::paintPeaksOnly();
+            AudioSlider::paintPeaksOnly();
         }
-        else{ //RMS only
-            AudioMeter::paintRmsOnly();
+        else{ // RMS only
+            AudioSlider::paintRmsOnly();
         }
     }
-    quint8 meterOption = 0; //rms + peaks
-    if (AudioMeter::isPaintingPeaksOnly())
+    quint8 meterOption = 0; // rms + peaks
+    if (AudioSlider::isPaintingPeaksOnly())
         meterOption = 1;
-    else if (AudioMeter::isPaintingRmsOnly())
+    else if (AudioSlider::isPaintingRmsOnly())
         meterOption = 2;
 
-    mainController->storeMeteringSettings(AudioMeter::isPaintintMaxPeakMarker(), meterOption);
+    mainController->storeMeteringSettings(AudioSlider::isPaintintMaxPeakMarker(), meterOption);
 }
 
 void MainWindow::updateMeteringMenu()
 {
-    ui.actionShowMaxPeaks->setChecked(AudioMeter::isPaintintMaxPeakMarker());
-    bool showingPeakAndRms = AudioMeter::isPaintingRMS() && AudioMeter::isPaintingPeaks();
+    ui.actionShowMaxPeaks->setChecked(AudioSlider::isPaintintMaxPeakMarker());
+    bool showingPeakAndRms = AudioSlider::isPaintingRMS() && AudioSlider::isPaintingPeaks();
     if (showingPeakAndRms) {
         ui.actionShowPeakAndRMS->setChecked(true);
     }
     else{
-        ui.actionShowPeaksOnly->setChecked(AudioMeter::isPaintingPeaks());
-        ui.actionShowRmsOnly->setChecked(AudioMeter::isPaintingRMS());
+        ui.actionShowPeaksOnly->setChecked(AudioSlider::isPaintingPeaks());
+        ui.actionShowRmsOnly->setChecked(AudioSlider::isPaintingRMS());
     }
-}
-
-void MainWindow::changeViewMode()
-{
-    setFullViewStatus(ui.actionFullView->isChecked());
 }
 
 void MainWindow::updatePublicRoomsListLayout()
 {
-    QList<Login::RoomInfo> roomInfos;
-    foreach (JamRoomViewPanel *roomView, roomViewPanels)
-        roomInfos.append(roomView->getRoomInfo());
+    QList<login::RoomInfo> roomInfos;
+
+    for (auto roomView : roomViewPanels) {
+        if (!roomView->getRoomInfo().isPrivateServer())
+            roomInfos.append(roomView->getRoomInfo());
+    }
+
     refreshPublicRoomsList(roomInfos);
 }
 
-QSize MainWindow::getSanitizedMinimumWindowSize(const QSize &prefferedMinimumWindowSize) const
+QSize MainWindow::getSanitizedWindowSize(const QSize &size, const QSize &minimumSize) const
 {
     // fixing #343. If MainWindow::showFullScreen() is called after a setMinimumSize(), and the current
     // minimum size is less then desktop size the fullScreen is buggy because we are forcing an
@@ -1237,75 +3887,53 @@ QSize MainWindow::getSanitizedMinimumWindowSize(const QSize &prefferedMinimumWin
     if (topBarHeight == 0) // when the window is fullscreen the topBarHeight is zero (no title window).
         topBarHeight = frameGeometry().height() - geometry().height(); // geometry is the 'window client area', frameGeometry contain the window title bar area. http://doc.qt.io/qt-4.8/application-windows.html#window-geometry
 
-    int minimumWidth = qMin(prefferedMinimumWindowSize.width(), screenSize.width());
-    int minimumHeight
-        = qMin(prefferedMinimumWindowSize.height(), screenSize.height() - topBarHeight);
+    const int minimumWidth = minimumSize.width();
+    const int maximumWidth = screenSize.width();
+    const int minimumHeight = minimumSize.height();
+    const int maximumHeight = screenSize.height() - topBarHeight;
 
-    return QSize(minimumWidth, minimumHeight);
+    QSize finalSize(size);
+    if (finalSize.width() < minimumWidth)
+        finalSize.setWidth(minimumWidth);
+    else
+        if (finalSize.width() > maximumWidth)
+            finalSize.setWidth(maximumWidth);
+
+    if (finalSize.height() < minimumHeight)
+        finalSize.setHeight(minimumHeight);
+    else
+        if (finalSize.height() > maximumHeight)
+            finalSize.setHeight(maximumHeight);
+
+    return finalSize;
 }
 
-void MainWindow::setFullViewStatus(bool fullViewActivated)
+void MainWindow::initializeWindowSize()
 {
-    this->fullViewMode = fullViewActivated;
-    if (isRunningInMiniMode())
-        setMinimumSize(getSanitizedMinimumWindowSize(MINI_MODE_MIN_SIZE));
-    else // full view
-        setMinimumSize(getSanitizedMinimumWindowSize(FULL_VIEW_MODE_MIN_SIZE));
+    setMinimumSize(getMinimumWindowSize());
 
     if (!isMaximized() && !isFullScreen()) {
+        QSize lastSize = mainController->getSettings().getLastWindowSize();
+        QSize newSize = getSanitizedWindowSize(lastSize, minimumSize());
+        resize(newSize);
         showNormal();
-        resize(minimumSize());
     }
 
-    int tabLayoutMargim = 6;
-    ui.tabLayout->setContentsMargins(tabLayoutMargim, tabLayoutMargim, tabLayoutMargim,
-                                     tabLayoutMargim);
-    ui.allRoomsContent->layout()->setSpacing(tabLayoutMargim);
-
-    // show only the peak meters if user is in mini mode and is not maximized or full screen
-    showPeakMetersOnlyInLocalControls(isRunningInMiniMode() && !isMaximized() && !isFullScreen());
-
-    ui.chatTabWidget->setMinimumWidth(isRunningInFullViewMode() ? 280 : 180); // TODO Refactoring: remove these 'Magic Numbers'
-
-    // refresh the public rooms list
-    if (!mainController->isPlayingInNinjamRoom()) {
-        updatePublicRoomsListLayout();
-    } else {
-        if (ninjamWindow)
-            ninjamWindow->setFullViewStatus(isRunningInFullViewMode());
-    }
+    const int spaces = 6;
+    ui.tabLayout->setContentsMargins(spaces, spaces, spaces, spaces);
+    ui.allRoomsContent->layout()->setSpacing(spaces);
 
     // local tracks are narrowed in mini mode if user is using more than 1 subchannel
-    foreach (LocalTrackGroupView *localTrackGroup, localGroupChannels) {
-        if (isRunningInMiniMode()
-            && (localTrackGroup->getTracksCount() > 1 || localGroupChannels.size() > 1))
+    bool usingSmallWindow = width() < MAIN_WINDOW_MIN_SIZE.width();
+    for (LocalTrackGroupView *localTrackGroup : localGroupChannels) {
+        if (usingSmallWindow && (localTrackGroup->getTracksCount() > 1 || localGroupChannels.size() > 1))
             localTrackGroup->setToNarrow();
         else
             localTrackGroup->setToWide();
-
-        bool useSmallSpacing = isRunningInMiniMode();
-        localTrackGroup->useSmallSpacingInLayouts(useSmallSpacing);
     }
 
-    ui.actionFullView->setChecked(isRunningInFullViewMode());
-    ui.actionMiniView->setChecked(isRunningInMiniMode());
-
-    int margim = isRunningInFullViewMode() ? 6 : 2;
-    ui.bottomPanelLayout->setContentsMargins(margim, margim, margim, margim);
-    ui.bottomPanelLayout->setSpacing(isRunningInFullViewMode() ? 6 : 2);
-
-    if (ninjamWindow) {
-        NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
-        if (ninjamPanel)
-            ninjamPanel->setFullViewStatus(isRunningInFullViewMode());
-
-        ChatPanel *chatPanel = ninjamWindow->getChatPanel();
-        if (chatPanel)
-            chatPanel->updateMessagesGeometry();
-    }
 }
 
-// +++++++++++++++++++++++++++
 bool MainWindow::eventFilter(QObject *target, QEvent *event)
 {
     if (event->type() == QEvent::Resize) {
@@ -1313,25 +3941,35 @@ bool MainWindow::eventFilter(QObject *target, QEvent *event)
             updateLocalInputChannelsGeometry();
             return true;
         }
-    } else {
-        if (target == ui.masterFader && event->type() == QEvent::MouseButtonDblClick) {
-            ui.masterFader->setValue(100);
-            return true;
+        else if (target == ui.contentTabWidget) {
+            updatePublicRoomsListLayout();
+            return false;
         }
     }
+
     return QMainWindow::eventFilter(target, event);
 }
 
 void MainWindow::resetLocalChannels()
 {
-    foreach (LocalTrackGroupView *localChannel, localGroupChannels)
+    for (LocalTrackGroupView *localChannel : localGroupChannels) {
         localChannel->resetTracks();
+    }
 }
 
-// ++++++++++++++++++++++++
 void MainWindow::setTransmitingStatus(int channelID, bool xmitStatus)
 {
     mainController->setTransmitingStatus(channelID, xmitStatus);
+}
+
+void MainWindow::setVoiceChatStatus(int channelID, bool voiceChatStatus)
+{
+    mainController->setVoiceChatStatus(channelID, voiceChatStatus);
+
+    if (mainController->isPlayingInNinjamRoom()) {
+        auto ninjamService = mainController->getNinjamService();
+        ninjamService->sendNewChannelsListToServer(getChannelsMetadata());
+    }
 }
 
 bool MainWindow::isTransmiting(int channelID) const
@@ -1339,29 +3977,66 @@ bool MainWindow::isTransmiting(int channelID) const
     return mainController->isTransmiting(channelID);
 }
 
-// ++++++++++++
-
 void MainWindow::showJamtabaCurrentVersion()
 {
-    QString title = tr("About Jamtaba");
-    QString text = tr("Jamtaba version is %1").arg(QApplication::applicationVersion());
-    QMessageBox::about(this, title, text);
+    auto title = tr("About %1").arg(QStringLiteral("Jamtaba Classic"));
+    const QString pluginVersion = property("vst3BuildLabel").toString();
+    auto text = pluginVersion.isEmpty()
+        ? tr("Jamtaba version is %1").arg(QApplication::applicationVersion())
+        : pluginVersion;
+    text += QString(" (%1 bits) \n\n").arg(QSysInfo::WordSize);
+    text += QString("Qt: \t %1 \n").arg(qVersion());
+    text += QString("FFMpeg:\t %1 \n").arg(av_version_info());
+    text += QString("Vorbis:\t %1 \n").arg(vorbis_version_string());
+    text += QString("MiniUpnP:\t %1 \n").arg(MINIUPNPC_VERSION);
+    text += QString("Architecture:\t %1 \n").arg(QSysInfo::buildCpuArchitecture());
+
+    if (!pluginVersion.isEmpty()) {
+        auto* info = findChild<QMessageBox*>("vst3VersionInfo");
+        if (!info) {
+            info = new QMessageBox(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+            info->setObjectName("vst3VersionInfo");
+            info->setWindowIcon(windowIcon());
+            info->setTextFormat(Qt::PlainText);
+        }
+        info->show();
+        info->raise();
+        info->activateWindow();
+        return;
+    }
+
+    auto box = new QMessageBox();
+    box->setWindowIcon(this->windowIcon());
+    box->setWindowTitle(title);
+    box->setText(text);
+    box->deleteLater();
+    box->exec();
 }
 
-// ++++++++++++++++++
 void MainWindow::setMasterGain(int faderPosition)
 {
     float newGain = faderPosition/100.0;
     mainController->setMasterGain(newGain);
 }
 
-// ++++++++++++++++++=
 ChordsPanel *MainWindow::createChordsPanel()
 {
-    ChordsPanel *chordsPanel = new ChordsPanel();
-    connect(chordsPanel, SIGNAL(sendingChordsToChat()), this,
-            SLOT(sendCurrentChordProgressionToChat()));
-    connect(chordsPanel, SIGNAL(chordsDiscarded()), this, SLOT(hideChordsPanel()));
+    Q_ASSERT(ninjamWindow);
+
+    auto chordsPanel = new ChordsPanel(ninjamWindow->getRoomName());
+
+    connect(chordsPanel, &ChordsPanel::sendingChordsToChat, this, [=]()
+    {
+        if (mainController) { // just in case
+            auto chordProgression = chordsPanel->getChordProgression();
+            mainController->getNinjamController()->sendChatMessage(chordProgression.toString());
+        }
+    });
+
+    connect(chordsPanel, &ChordsPanel::openingChordsDialog, ninjamWindow.data(), &NinjamRoomWindow::showChordProgressionDialog);
+
+    connect(mainController->getNinjamController(), &NinjamController::intervalBeatChanged, chordsPanel, &ChordsPanel::setCurrentBeat);
+
     return chordsPanel;
 }
 
@@ -1369,22 +4044,24 @@ void MainWindow::acceptChordProgression(const ChordProgression &progression)
 {
     int currentBpi = mainController->getNinjamController()->getCurrentBpi();
     if (progression.canBeUsed(currentBpi)) {
+
+        // add the chord panel in a new tab
+        showChordsPanel();
+
+        auto chordsPanel = qobject_cast<ChordsPanel *>(ui.contentTabWidget->widget(2)); // get the chords tab
         if (!chordsPanel)
-            chordsPanel = createChordsPanel();
-        else
-            chordsPanel->setVisible(true);
+            return;
+
         bool needStrech = progression.getBeatsPerInterval() != currentBpi;
         if (needStrech)
             chordsPanel->setChords(progression.getStretchedVersion(currentBpi));
         else
             chordsPanel->setChords(progression);
 
-        // add the chord panel in top of bottom panel in main window
-        dynamic_cast<QVBoxLayout *>(ui.bottomPanel->layout())->insertWidget(0, chordsPanel);
-        if (ninjamWindow)
-            ninjamWindow->getNinjamPanel()->setLowContrastPaintInIntervalPanel(true);
-
-        sendAcceptedChordProgressionToServer(progression);
+        if (ninjamWindow) {
+            auto ninjamPanel = ninjamWindow->getNinjamPanel();
+            ninjamPanel->setLowContrastPaintInIntervalPanel(true);
+        }
 
     } else {
         int measures = progression.getMeasures().size();
@@ -1395,56 +4072,50 @@ void MainWindow::acceptChordProgression(const ChordProgression &progression)
     }
 }
 
-void MainWindow::sendAcceptedChordProgressionToServer(const ChordProgression &progression)
+void MainWindow::showChordsPanel()
 {
-    Login::LoginService *service = mainController->getLoginService();
-    Login::RoomInfo currentRoom = ninjamWindow->getRoomInfo();
-    QString chords = progression.toString();
-    bool chordProgressionIsOutdated = service->getChordProgressionFor(currentRoom) != chords;
-    if (chordProgressionIsOutdated) {
-        QString userName = mainController->getUserName();
-        QString serverName = currentRoom.getName();
-        quint32 serverPort = currentRoom.getPort();
-        service->sendChordProgressionToServer(userName, serverName, serverPort, chords);
+    if (!mainController || !mainController->isPlayingInNinjamRoom())
+        return;
+
+    if (!chordsPanelIsVisible()) { // chords tab is not created
+        auto chordsPanel = createChordsPanel();
+        auto tabTitle = tr("Chords");
+        auto tabIndex = ui.contentTabWidget->addTab(chordsPanel, tabTitle);
+        ui.contentTabWidget->setCurrentIndex(tabIndex);
     }
 }
 
-void MainWindow::sendCurrentChordProgressionToChat()
+bool MainWindow::chordsPanelIsVisible() const
 {
-    if (chordsPanel && mainController) {// just in case
-        ChordProgression chordProgression = chordsPanel->getChordProgression();
-        mainController->getNinjamController()->sendChatMessage(chordProgression.toString());
-    }
+    return ui.contentTabWidget->count() >= 3;
 }
 
-void MainWindow::hideChordsPanel()
+ChordsPanel *MainWindow::getChordsPanel() const
 {
-    if (chordsPanel) {
-        ui.bottomPanel->layout()->removeWidget(chordsPanel);
-        chordsPanel->setVisible(false);
-        chordsPanel->deleteLater();
-        chordsPanel = nullptr;
-    }
+    if (!chordsPanelIsVisible())
+        return nullptr;
 
-    if (ninjamWindow)
-        ninjamWindow->getNinjamPanel()->setLowContrastPaintInIntervalPanel(false);
+    return qobject_cast<ChordsPanel *>(ui.contentTabWidget->widget(2));
 }
 
-// ++++++
 // ninjam controller events
 void MainWindow::updateBpi(int bpi)
 {
     if (!ninjamWindow)
         return;
-    NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
+
+    auto ninjamPanel = ninjamWindow->getNinjamPanel();
+
     if (!ninjamPanel)
         return;
 
     ninjamPanel->setBpi(bpi);
+
+    auto chordsPanel = qobject_cast<ChordsPanel *>(ui.contentTabWidget->widget(2));
     if (chordsPanel) {
         bool bpiWasAccepted = chordsPanel->setBpi(bpi);
         if (!bpiWasAccepted)
-            hideChordsPanel();
+            closeContentTab(2); // close chords tab
     }
 }
 
@@ -1456,6 +4127,7 @@ void MainWindow::updateBpm(int bpm)
     NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
     if (!ninjamPanel)
         return;
+
     ninjamPanel->setBpm(bpm);
 }
 
@@ -1463,22 +4135,17 @@ void MainWindow::updateCurrentIntervalBeat(int beat)
 {
     if (!ninjamWindow)
         return;
+
     NinjamPanel *ninjamPanel = ninjamWindow->getNinjamPanel();
     if (!ninjamPanel)
         return;
-    ninjamPanel->setCurrentBeat(beat);
 
-    if (chordsPanel)
-        chordsPanel->setCurrentBeat(beat);
+    ninjamPanel->setCurrentBeat(beat);
 }
 
 void MainWindow::setupWidgets()
 {
-    ui.masterMeterL->setOrientation(Qt::Horizontal);
-    ui.masterMeterR->setOrientation(Qt::Horizontal);
-    ui.masterFader->installEventFilter(this);// handle double click in master fader
-
-    setChatVisibility(false);// hide chat area until connect in a server to play
+    ui.masterFader->setOrientation(Qt::Horizontal);
 
     if (ui.allRoomsContent->layout())
         delete ui.allRoomsContent->layout();
@@ -1489,61 +4156,70 @@ void MainWindow::setupWidgets()
     ui.localTracksWidget->installEventFilter(this);
 
     QString lastUserName = mainController->getUserName();
+
     if (!lastUserName.isEmpty())
         ui.userNameLineEdit->setText(lastUserName);
+
+    ui.masterTitleLabel->setVisible(true);
+
+    ui.chatTabWidget->initialize(mainController, usersColorsPool.data());
+    connect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged, this, &MainWindow::chatCollapseChanged);
+
+    // remember chat collapse status
+    auto settings = mainController->getSettings();
+    if (settings.isRememberingChatSection()) {
+        ui.chatTabWidget->collapse(settings.isChatSectionCollapsed());
+    }
 }
 
 void MainWindow::setupSignals()
 {
-    connect(ui.menuPreferences, SIGNAL(triggered(QAction *)), this,
-            SLOT(openPreferencesDialog(QAction *)));
+    connect(ui.menuPreferences, &QMenu::triggered, this, &MainWindow::openPreferencesDialog);
 
-    connect(ui.actionNinjam_community_forum, SIGNAL(triggered(bool)), this,
-            SLOT(showNinjamCommunityWebPage()));
+    connect(ui.actionNinjam_community_forum, &QAction::triggered, this, &MainWindow::showNinjamCommunityWebPage);
 
-    connect(ui.actionNinjam_Official_Site, SIGNAL(triggered(bool)), this,
-            SLOT(showNinjamOfficialWebPage()));
+    connect(ui.actionNinjam_Official_Site, &QAction::triggered, this, &MainWindow::showNinjamOfficialWebPage);
 
-    connect(ui.actionPrivate_Server, SIGNAL(triggered(bool)), this,
-            SLOT(showPrivateServerDialog()));
+    connect(ui.actionConnectWithPrivateServer, &QAction::triggered, this, &MainWindow::showConnectWithPrivateServerDialog);
 
-    connect(ui.actionReportBugs, SIGNAL(triggered(bool)), this,
-            SLOT(showJamtabaIssuesWebPage()));
+    connect(ui.actionHostPrivateServer, &QAction::triggered, this, &MainWindow::showPrivateServerWindow);
 
-    connect(ui.actionWiki, SIGNAL(triggered(bool)), this,
-            SLOT(showJamtabaWikiWebPage()));
+    connect(ui.actionReportBugs, &QAction::triggered, this, &MainWindow::showJamtabaIssuesWebPage);
 
-    connect(ui.actionUsersManual, SIGNAL(triggered(bool)), this,
-            SLOT(showJamtabaUsersManual()));
+    connect(ui.actionWiki, &QAction::triggered, this, &MainWindow::showJamtabaWikiWebPage);
 
-    connect(ui.actionTranslators, SIGNAL(triggered(bool)), this, SLOT(showJamtabaTranslators()));
+    connect(ui.actionUsersManual, &QAction::triggered, this, &MainWindow::showJamtabaUsersManual);
 
-    connect(ui.actionCurrentVersion, SIGNAL(triggered(bool)), this,
-            SLOT(showJamtabaCurrentVersion()));
+    connect(ui.actionTranslators, &QAction::triggered, this, &MainWindow::showJamtabaTranslators);
 
-    connect(ui.localControlsCollapseButton, SIGNAL(clicked()), this,
-            SLOT(toggleLocalInputsCollapseStatus()));
+    connect(ui.actionCurrentVersion, &QAction::triggered, this, &MainWindow::showJamtabaCurrentVersion);
 
-    connect(mainController->getRoomStreamer(), SIGNAL(error(QString)), this,
-            SLOT(handlePublicRoomStreamError(QString)));
+    connect(ui.localControlsCollapseButton, &QPushButton::clicked, this, &MainWindow::toggleLocalTracksCollapseStatus);
 
-    connect(ui.masterFader, SIGNAL(valueChanged(int)), this,
-            SLOT(setMasterGain(int)));
+    connect(mainController->getRoomStreamer(), &AbstractMp3Streamer::error, this, &MainWindow::handlePublicRoomStreamError);
 
-    connect(ui.actionQuit, SIGNAL(triggered(bool)), this, SLOT(close()));
+    if (!mainController->property("vst3ExternalMaster").toBool())
+        connect(ui.masterFader, &QSlider::valueChanged, this, &MainWindow::setMasterGain);
 
-    connect(ui.menuLanguage, SIGNAL(triggered(QAction *)), this, SLOT(setLanguage(QAction *)));
+    connect(ui.menuLanguage, &QMenu::triggered, this, &MainWindow::setLanguage);
 
-    connect(ui.userNameLineEdit, SIGNAL(editingFinished()), this, SLOT(updateUserName()));
+    connect(ui.userNameLineEdit, &UserNameLineEdit::editingFinished, this, &MainWindow::updateUserName);
 
-    connect(mainController, &Controller::MainController::themeChanged, this, &MainWindow::updateNightModeInWorldMaps);
+    connect(mainController, &MainController::themeChanged, this, &MainWindow::handleThemeChanged);
+
+    connect(mainController, &MainController::userBlockedInChat, this, &MainWindow::showFeedbackAboutBlockedUserInChat);
+    connect(mainController, &MainController::userUnblockedInChat, this, &MainWindow::showFeedbackAboutUnblockedUserInChat);
+
+    ui.contentTabWidget->installEventFilter(this);
+
 }
 
 void MainWindow::updateUserName()
 {
     QString newUserName = ui.userNameLineEdit->text();
-    qDebug() << "Setting user name to:" << newUserName;
     mainController->setUserName(newUserName);
+
+    mainChat->setUserName(mainController->getUserName());
 }
 
 void MainWindow::initializeMasterFader()
@@ -1552,4 +4228,74 @@ void MainWindow::initializeMasterFader()
     int faderPosition = lastMasterGain * 100;
     ui.masterFader->setValue(faderPosition);
     setMasterGain(faderPosition);
+}
+
+void MainWindow::closeAllFloatingWindows()
+{
+    if (!mainController)
+        return;
+
+    if (mainController->isPlayingInNinjamRoom() && ninjamWindow)
+        ninjamWindow->closeMetronomeFloatingWindow();
+
+    closeAllLooperWindows();
+
+    if (privateServerWindow)
+        privateServerWindow->close();
+}
+
+void MainWindow::initializeVotingExpirationTimers()
+{
+    if (!ninjamWindow)
+        return;
+
+    bpiVotingExpiratonTimer = new QTimer(this);
+    bpmVotingExpirationTimer = new QTimer(this);
+    bpiVotingExpiratonTimer->setSingleShot(true);
+    bpmVotingExpirationTimer->setSingleShot(true);
+
+    connect(bpiVotingExpiratonTimer, &QTimer::timeout, ninjamWindow.data(), &NinjamRoomWindow::resetBpiComboBox);
+    connect(bpmVotingExpirationTimer, &QTimer::timeout, ninjamWindow.data(), &NinjamRoomWindow::resetBpmComboBox);
+}
+
+void MainWindow::initializeCollapseButtons()
+{
+
+    Q_ASSERT(buttonCollapseLocalChannels);
+
+    connect(buttonCollapseLocalChannels, &QPushButton::clicked, this, &MainWindow::toggleLocalTracksCollapseStatus);
+
+    connect(buttonCollapseBottomArea, &QPushButton::clicked, this, &MainWindow::toggleBottomAreaCollapseStatus);
+
+    connect(buttonCollapseChat, &QPushButton::clicked, ui.chatTabWidget, &ChatTabWidget::toggleCollapse);
+
+    updateCollapseButtons();
+}
+
+void MainWindow::chatCollapseChanged(bool chatCollapsed)
+{
+    updateCollapseButtons();
+
+    mainController->setChatSectionCollapsed(chatCollapsed); // update the persistence status
+}
+
+void MainWindow::updateCollapseButtons()
+{
+    Q_ASSERT(buttonCollapseBottomArea);
+
+    buttonCollapseBottomArea->setChecked(!bottomCollapsed);
+
+    buttonCollapseChat->setChecked(!ui.chatTabWidget->isCollapsed());
+
+    buttonCollapseLocalChannels->setChecked(!ui.localControlsCollapseButton->isChecked());
+
+}
+
+QString MainWindow::getChannelGroupName(int index) const
+{
+    if (index >= 0 && index < localGroupChannels.size()) {
+        return localGroupChannels.at(index)->getChannelGroupName();
+    }
+
+    return QString();
 }

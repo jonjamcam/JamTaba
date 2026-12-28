@@ -5,18 +5,28 @@
 #include "audio/PortAudioDriver.h"
 #include "audio/core/LocalInputNode.h"
 #include "vst/VstPlugin.h"
+#ifdef JT_VST3_HOST
+#include "vst/Vst3Plugin.h"
+#include "vst/Vst3Catalog.h"
+#endif
 #include "vst/VstHost.h"
-#include "vst/PluginFinder.h"
+#include "vst/VstPluginFinder.h"
 #include "audio/core/PluginDescriptor.h"
 #include "NinjamController.h"
 #include "vst/VstPluginChecker.h"
 #include "gui/MainWindowStandalone.h"
+#include "ninjam/client/Service.h"
 
 #include <QDialog>
 #include <QHostAddress>
 
-#if _WIN32
+#ifdef Q_OS_WIN
     #include "windows.h"
+#endif
+
+#ifdef Q_OS_MAC
+    #include <AudioUnit/AudioUnit.h>
+    #include "AU/AudioUnitPlugin.h"
 #endif
 
 #include <QDataStream>
@@ -27,62 +37,107 @@
 #include "log/Logging.h"
 #include "Configurator.h"
 
-using namespace Controller;
+using ninjam::client::ServerInfo;
 
 QString MainControllerStandalone::getJamtabaFlavor() const
 {
     return "Standalone";
 }
 
-// ++++++++++++++++++++++++++++++++++
-
 void MainControllerStandalone::setInputTrackToMono(int localChannelIndex,
                                                    int inputIndexInAudioDevice)
 {
-    Audio::LocalInputNode *inputTrack = getInputTrack(localChannelIndex);
-    if (inputTrack) {
-        if (!inputIndexIsValid(inputIndexInAudioDevice))  // use the first available channel?
+    auto inputTrack = getInputTrack(localChannelIndex);
+    if (inputTrack)
+    {
+        if (!inputIndexIsValid(inputIndexInAudioDevice)) // use the first available channel?
             inputIndexInAudioDevice = 0;
 
         int availableInputs = audioDriver->getInputsCount();
-        if (availableInputs > 0) {
-            inputTrack->setAudioInputSelection(inputIndexInAudioDevice, 1);// mono
-        }
-        else{
+        if (availableInputs > 0)
+            inputTrack->setAudioInputSelection(inputIndexInAudioDevice, 1);    // mono
+        else
             inputTrack->setToNoInput();
-        }
 
-        if (window) {
+        if (window)
+        {
             window->refreshTrackInputSelection(
                 localChannelIndex);
         }
-        if (isPlayingInNinjamRoom()) {
-            if (ninjamController)// just in case
-                ninjamController->scheduleEncoderChangeForChannel(inputTrack->getGroupChannelIndex());
 
+        if (isPlayingInNinjamRoom())
+        {
+            if (ninjamController) { // just in case
+                auto trackGroupIndex = inputTrack->getChanneGroupIndex();
+                bool voiceChannelActivated = isVoiceChatActivated(trackGroupIndex);
+                ninjamController->scheduleEncoderChangeForChannel(trackGroupIndex, voiceChannelActivated);
+            }
         }
     }
 }
 
-
-bool MainControllerStandalone::pluginDescriptorLessThan(const Audio::PluginDescriptor &d1,
-                                              const Audio::PluginDescriptor &d2)
+bool MainControllerStandalone::pluginDescriptorLessThan(const audio::PluginDescriptor &d1,
+                                                        const audio::PluginDescriptor &d2)
 {
     return d1.getName().localeAwareCompare(d2.getName()) < 0;
 }
 
+/**
+ * @param category: VST, AU or NATIVE
+ * @return A map indexed by plugin Manufacturer name.
+ */
 
-QList<Audio::PluginDescriptor> MainControllerStandalone::getPluginsDescriptors()
+QMap<QString, QList<audio::PluginDescriptor> > MainControllerStandalone::getPluginsDescriptors(
+    audio::PluginDescriptor::Category category)
 {
-    qSort(pluginsDescriptors.begin(), pluginsDescriptors.end(), pluginDescriptorLessThan);
-    return pluginsDescriptors;
+    QMap<QString, QList<audio::PluginDescriptor> > descriptors;
+
+    const auto* available=&pluginsDescriptors;
+#ifdef JT_VST3_HOST
+    QList<audio::PluginDescriptor> vst3Effects;
+    if (category==PluginDescriptor::VST3_Plugin) {
+        vst3Effects=vst3::catalog(vst3::savedCatalog(),settings.getBlackListedPlugins());
+        available=&vst3Effects;
+    }
+#endif
+    for (const auto &descriptor : *available)
+    {
+        if (descriptor.getCategory() == category)
+        {
+            QString manufacturer = descriptor.getManufacturer();
+            if (!descriptors.contains(manufacturer))
+                descriptors.insert(manufacturer, QList<audio::PluginDescriptor>());
+
+            descriptors[manufacturer].append(descriptor);
+        }
+    }
+
+    for (const QString &manufacturer : descriptors.keys())
+        qSort(descriptors[manufacturer].begin(),
+              descriptors[manufacturer].end(), pluginDescriptorLessThan);
+
+    return descriptors;
 }
 
-Audio::Plugin *MainControllerStandalone::addPlugin(quint32 inputTrackIndex, quint32 pluginSlotIndex,
-                                         const Audio::PluginDescriptor &descriptor)
+audio::Plugin *MainControllerStandalone::addPlugin(quint32 inputTrackIndex, quint32 pluginSlotIndex,
+                                                   const audio::PluginDescriptor &descriptor,
+                                                   const QByteArray& state, bool bypassed)
 {
-    Audio::Plugin *plugin = createPluginInstance(descriptor);
-    if (plugin) {
+    audio::Plugin* plugin=nullptr;
+    if (descriptor.getCategory()==PluginDescriptor::VST3_Plugin) {
+#ifdef JT_VST3_HOST
+        if (vst3::excluded(descriptor.getPath().mid(33),settings.getBlackListedPlugins())) return nullptr;
+        plugin=vst3::Plugin::create(descriptor,audioDriver->getSampleRate(),state);
+        if (plugin) plugin->setBypass(bypassed);
+#else
+        Q_UNUSED(state);
+        Q_UNUSED(bypassed);
+#endif
+    } else {
+        plugin=createPluginInstance(descriptor);
+    }
+    if (plugin)
+    {
         plugin->start();
         QMutexLocker locker(&mutex);
         getInputTrack(inputTrackIndex)->addProcessor(plugin, pluginSlotIndex);
@@ -90,16 +145,28 @@ Audio::Plugin *MainControllerStandalone::addPlugin(quint32 inputTrackIndex, quin
     return plugin;
 }
 
-void MainControllerStandalone::removePlugin(int inputTrackIndex, Audio::Plugin *plugin)
+bool MainControllerStandalone::swapPlugins(int input, Plugin* first, Plugin* second)
+{
+    QMutexLocker locker(&mutex);
+    auto* node=getInputTrack(input);
+    return node && node->swapProcessors(first,second);
+}
+
+void MainControllerStandalone::removePlugin(int inputTrackIndex, audio::Plugin *plugin)
 {
     QMutexLocker locker(&mutex);
     QString pluginName = plugin->getName();
-    try{
-        Audio::AudioNode *trackNode = getInputTrack(inputTrackIndex);
-        if (trackNode)
-            trackNode->removeProcessor(plugin);
+    try
+    {
+        auto trackNode = getInputTrack(inputTrackIndex);
+        if (trackNode && trackNode->detachProcessor(plugin)) {
+            locker.unlock();
+            std::unique_ptr<audio::Plugin> retired(plugin);
+            retired->suspend();
+        }
     }
-    catch (...) {
+    catch (...)
+    {
         qCritical() << "Error removing plugin " << pluginName;
     }
 }
@@ -114,9 +181,18 @@ void MainControllerStandalone::removePluginsScanPath(const QString &path)
     settings.removeVstScanPath(path);
 }
 
+void MainControllerStandalone::clearPluginsList()
+{
+    pluginsDescriptors.clear();
+}
+
 void MainControllerStandalone::clearPluginsCache()
 {
     settings.clearVstCache();
+
+    #ifdef Q_OS_MAC
+    settings.clearAudioUnitCache();
+    #endif
 }
 
 // VST BlackList ...
@@ -139,36 +215,45 @@ void MainControllerStandalone::setInputTrackToMIDI(int localChannelIndex, int mi
                                                    int midiChannel, qint8 transpose,
                                                    quint8 lowerNote, quint8 higherNote)
 {
-    Audio::LocalInputNode *inputTrack = getInputTrack(localChannelIndex);
-    if (inputTrack) {
+    auto inputTrack = getInputTrack(localChannelIndex);
+    if (inputTrack)
+    {
         inputTrack->setMidiInputSelection(midiDevice, midiChannel);
         inputTrack->setTranspose(transpose);
         inputTrack->setMidiHigherNote(higherNote);
         inputTrack->setMidiLowerNote(lowerNote);
         if (window)
             window->refreshTrackInputSelection(localChannelIndex);
-        if (isPlayingInNinjamRoom()) {
-            if (ninjamController)
-                ninjamController->scheduleEncoderChangeForChannel(inputTrack->getGroupChannelIndex());
-
+        if (isPlayingInNinjamRoom())
+        {
+            if (ninjamController) {
+                auto trackGroupIndex = inputTrack->getChanneGroupIndex();
+                bool voiceChannelActivated = isVoiceChatActivated(trackGroupIndex);
+                ninjamController->scheduleEncoderChangeForChannel(trackGroupIndex, voiceChannelActivated);
+            }
         }
     }
 }
 
 void MainControllerStandalone::setInputTrackToNoInput(int localChannelIndex)
 {
-    Audio::LocalInputNode *inputTrack = getInputTrack(localChannelIndex);
-    if (inputTrack) {
+    auto inputTrack = getInputTrack(localChannelIndex);
+    if (inputTrack)
+    {
         inputTrack->setToNoInput();
         if (window)
             window->refreshTrackInputSelection(localChannelIndex);
-        if (isPlayingInNinjamRoom()) {// send the finish interval message
-            if (intervalsToUpload.contains(localChannelIndex)) {
-                ninjamService.sendAudioIntervalPart(
-                    intervalsToUpload[localChannelIndex]->getGUID(), QByteArray(), true);
-                if (ninjamController)
-                    ninjamController->scheduleEncoderChangeForChannel(
-                        inputTrack->getGroupChannelIndex());
+        if (isPlayingInNinjamRoom())      // send the finish interval message
+        {
+            if (audioIntervalsToUpload.contains(localChannelIndex))
+            {
+                ninjamService->sendIntervalPart(
+                    audioIntervalsToUpload[localChannelIndex].getGUID(), QByteArray(), true);
+                if (ninjamController) {
+                    auto trackGroupIndex = inputTrack->getChanneGroupIndex();
+                    bool voiceChannelActivated = isVoiceChatActivated(trackGroupIndex);
+                    ninjamController->scheduleEncoderChangeForChannel(trackGroupIndex, voiceChannelActivated);
+                }
             }
         }
     }
@@ -176,26 +261,33 @@ void MainControllerStandalone::setInputTrackToNoInput(int localChannelIndex)
 
 void MainControllerStandalone::setInputTrackToStereo(int localChannelIndex, int firstInputIndex)
 {
-    Audio::LocalInputNode *inputTrack = getInputTrack(localChannelIndex);
-    if (inputTrack) {
+    auto inputTrack = getInputTrack(localChannelIndex);
+    if (inputTrack)
+    {
         if (!inputIndexIsValid(firstInputIndex))
-            firstInputIndex = 0;//use the first channel
+            firstInputIndex = 0;    // use the first channel
         int availableInputChannels = audioDriver->getInputsCount();
-        if (availableInputChannels > 0) {//we have input channels?
-            if (availableInputChannels >= 2) //can really use stereo?
-                inputTrack->setAudioInputSelection(firstInputIndex, 2);// stereo
+        if (availableInputChannels > 0)      // we have input channels?
+        {
+            if (availableInputChannels >= 2)     // can really use stereo?
+                inputTrack->setAudioInputSelection(firstInputIndex, 2);    // stereo
             else
-                inputTrack->setAudioInputSelection(firstInputIndex, 1);//mono
+                inputTrack->setAudioInputSelection(firstInputIndex, 1);    // mono
         }
-        else{
+        else
+        {
             inputTrack->setToNoInput();
         }
 
         if (window)
             window->refreshTrackInputSelection(localChannelIndex);
-        if (isPlayingInNinjamRoom()) {
-            if (ninjamController)
-                ninjamController->scheduleEncoderChangeForChannel(inputTrack->getGroupChannelIndex());
+        if (isPlayingInNinjamRoom())
+        {
+            if (ninjamController) {
+                auto trackGroupIndex = inputTrack->getChanneGroupIndex();
+                bool voiceChannelActivated = isVoiceChatActivated(trackGroupIndex);
+                ninjamController->scheduleEncoderChangeForChannel(trackGroupIndex, voiceChannelActivated);
+            }
 
         }
     }
@@ -204,81 +296,116 @@ void MainControllerStandalone::setInputTrackToStereo(int localChannelIndex, int 
 void MainControllerStandalone::updateBpm(int newBpm)
 {
     MainController::updateBpm(newBpm);
-    vstHost->setTempo(newBpm);
+
+    for (Host *host : hosts)
+        host->setTempo(newBpm);
 }
 
-void MainControllerStandalone::connectedNinjamServer(const Ninjam::Server &server)
+void MainControllerStandalone::connectInNinjamServer(const ServerInfo &server)
 {
-    MainController::connectedNinjamServer(server);
-    vstHost->setTempo(server.getBpm());
+    MainController::connectInNinjamServer(server);
+
+    for (auto host : hosts)
+        host->setTempo(server.getBpm());
 }
 
 void MainControllerStandalone::setSampleRate(int newSampleRate)
 {
     MainController::setSampleRate(newSampleRate);
-    vstHost->setSampleRate(newSampleRate);
+
+    for (auto host : hosts)
+        host->setSampleRate(newSampleRate);
+
     audioDriver->setSampleRate(newSampleRate);
-    foreach (Audio::LocalInputNode *inputNode, inputTracks)
+
+    for (auto inputNode : inputTracks)
         inputNode->setProcessorsSampleRate(newSampleRate);
 }
 
 void MainControllerStandalone::setBufferSize(int newBufferSize)
 {
-    vstHost->setBlockSize(newBufferSize);
+    for (auto host : hosts)
+        host->setBlockSize(newBufferSize);
+
     audioDriver->setBufferSize(newBufferSize);
     settings.setBufferSize(newBufferSize);
 }
 
 void MainControllerStandalone::on_audioDriverStarted()
 {
-    foreach (Audio::LocalInputNode *inputTrack, inputTracks)
+    for (auto inputTrack : inputTracks)
         inputTrack->resumeProcessors();
 }
 
 void MainControllerStandalone::on_audioDriverStopped()
 {
-    foreach (Audio::LocalInputNode *inputTrack, inputTracks)
-        inputTrack->suspendProcessors();// suspend plugins
+    for (auto inputTrack : inputTracks)
+        inputTrack->suspendProcessors();    // suspend plugins
 }
 
-void MainControllerStandalone::on_newNinjamInterval()
+void MainControllerStandalone::handleNewNinjamInterval()
 {
-    MainController::on_newNinjamInterval();
-    vstHost->setPlayingFlag(true);
+    MainController::handleNewNinjamInterval();
+
+    for (auto host : hosts)
+        host->setPlayingFlag(true);
 }
 
-void MainControllerStandalone::setupNinjamControllerSignals(){
+void MainControllerStandalone::setupNinjamControllerSignals()
+{
     MainController::setupNinjamControllerSignals();
 
-    connect(ninjamController.data(), SIGNAL(startProcessing(int)), this, SLOT(on_ninjamStartProcessing(int)));
+    connect(ninjamController.data(), SIGNAL(startProcessing(int)), this,
+            SLOT(on_ninjamStartProcessing(int)));
 }
 
 void MainControllerStandalone::on_ninjamStartProcessing(int intervalPosition)
 {
-    vstHost->update(intervalPosition);// update the vst host time line in every audio callback.
+    for (auto host : hosts)
+        host->setPositionInSamples(intervalPosition); // update the vst host time line in every audio callback.
 }
 
-void MainControllerStandalone::on_VSTPluginFounded(QString name, QString group, QString path)
+void MainControllerStandalone::addFoundedVstPlugin(const QString &name, const QString &path)
 {
     bool containThePlugin = false;
-    foreach (const Audio::PluginDescriptor descriptor, pluginsDescriptors) {
-        if (descriptor.getPath() == path) {
+    for (const auto descriptor : pluginsDescriptors)
+    {
+        if (descriptor.isVST() && descriptor.getPath() == path)
+        {
             containThePlugin = true;
             break;
         }
     }
-    if (!containThePlugin) {
+
+    if (!containThePlugin)
+    {
         settings.addVstPlugin(path);
-        pluginsDescriptors.append(Audio::PluginDescriptor(name, group, path));
+        auto category = audio::PluginDescriptor::VST_Plugin;
+        QString manufacturer = "";
+        pluginsDescriptors.append(audio::PluginDescriptor(name, category, manufacturer, path));
     }
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++
-
-Vst::PluginFinder *MainControllerStandalone::createPluginFinder()
+#ifdef Q_OS_MAC
+void MainControllerStandalone::addFoundedAudioUnitPlugin(const QString &name, const QString &path)
 {
-    return new Vst::PluginFinder();
+    bool containThePlugin = false;
+    for (const auto descriptor : pluginsDescriptors)
+    {
+        if (descriptor.isAU() && descriptor.getPath() == path)
+        {
+            containThePlugin = true;
+            break;
+        }
+    }
+    if (!containThePlugin)
+    {
+        settings.addAudioUnitPlugin(path);
+        pluginsDescriptors.append(au::createPluginDescriptor(name, path));
+    }
 }
+
+#endif
 
 void MainControllerStandalone::setMainWindow(MainWindow *mainWindow)
 {
@@ -288,24 +415,25 @@ void MainControllerStandalone::setMainWindow(MainWindow *mainWindow)
     window = dynamic_cast<MainWindowStandalone *>(mainWindow);
 }
 
-Midi::MidiDriver *MainControllerStandalone::createMidiDriver()
+midi::MidiDriver *MainControllerStandalone::createMidiDriver()
 {
     // return new Midi::PortMidiDriver(settings.getMidiInputDevicesStatus());
-    return new Midi::RtMidiDriver(settings.getMidiInputDevicesStatus());
+    return new midi::RtMidiDriver(settings.getMidiInputDevicesStatus(), settings.getSyncOutputDevicesStatus());
     // return new Midi::NullMidiDriver();
 }
 
-Controller::NinjamController *MainControllerStandalone::createNinjamController()
+controller::NinjamController *MainControllerStandalone::createNinjamController()
 {
     return new NinjamController(this);
 }
 
-Audio::AudioDriver *MainControllerStandalone::createAudioDriver(
-    const Persistence::Settings &settings)
+audio::AudioDriver *MainControllerStandalone::createAudioDriver(
+    const persistence::Settings &settings)
 {
-    return new Audio::PortAudioDriver(
+    return new audio::PortAudioDriver(
         this,
-        settings.getLastAudioDevice(),
+        settings.getLastAudioInputDevice(),
+        settings.getLastAudioOutputDevice(),
         settings.getFirstGlobalAudioInput(),
         settings.getLastGlobalAudioInput(),
         settings.getFirstGlobalAudioOutput(),
@@ -315,25 +443,29 @@ Audio::AudioDriver *MainControllerStandalone::createAudioDriver(
         );
 }
 
-// ++++++++++++++++++++++++++++++++++++++++++
-MainControllerStandalone::MainControllerStandalone(Persistence::Settings settings,
+MainControllerStandalone::MainControllerStandalone(persistence::Settings settings,
                                                    QApplication *application) :
     MainController(settings),
-    vstHost(Vst::Host::getInstance()),
-    application(application)
+    application(application),
+    audioDriver(nullptr)
 {
     application->setQuitOnLastWindowClosed(true);
 
-    QObject::connect(Vst::Host::getInstance(),
-                     SIGNAL(pluginRequestingWindowResize(QString, int, int)),
-                     this, SLOT(on_vstPluginRequestedWindowResize(QString, int, int)));
+    hosts.append(vst::VstHost::getInstance());
+#ifdef Q_OS_MAC
+    hosts.append(au::AudioUnitHost::getInstance());
+#endif
+
+    connect(vst::VstHost::getInstance(), &vst::VstHost::pluginRequestingWindowResize,
+            this, &MainControllerStandalone::setVstPluginWindowSize);
 }
 
-void MainControllerStandalone::on_vstPluginRequestedWindowResize(QString pluginName, int newWidht,
-                                                                 int newHeight)
+void MainControllerStandalone::setVstPluginWindowSize(QString pluginName, int newWidht,
+                                                      int newHeight)
 {
-    QDialog *pluginEditorWindow = Vst::VstPlugin::getPluginEditorWindow(pluginName);
-    if (pluginEditorWindow) {
+    auto pluginEditorWindow = vst::VstPlugin::getPluginEditorWindow(pluginName);
+    if (pluginEditorWindow)
+    {
         pluginEditorWindow->setFixedSize(newWidht, newHeight);
         // pluginEditorWindow->updateGeometry();
     }
@@ -343,63 +475,89 @@ void MainControllerStandalone::start()
 {
     // creating audio and midi driver before call start() in base class (MainController::start())
 
-    if (!midiDriver) {
+    if (!midiDriver)
+    {
         qCInfo(jtCore) << "Creating midi driver...";
         midiDriver.reset(createMidiDriver());
     }
-    if (!audioDriver) {
+
+    if (!audioDriver)
+    {
         qCInfo(jtCore) << "Creating audio driver...";
-        Audio::AudioDriver *driver = nullptr;
-        try{
+        audio::AudioDriver *driver = nullptr;
+        try
+        {
             driver = createAudioDriver(settings);
         }
-        catch (const std::runtime_error &error) {
-            qCCritical(jtCore) << "Audio initialization fail: " << QString::fromUtf8(
+        catch (const std::runtime_error &error)
+        {
+            qCritical() << "Audio initialization fail: " << QString::fromUtf8(
                 error.what());
             QMessageBox::warning(window, "Audio Initialization Problem!", error.what());
         }
         if (!driver)
-            driver = new Audio::NullAudioDriver();
+            driver = new audio::NullAudioDriver();
 
         audioDriver.reset(driver);
 
-
-        QObject::connect(audioDriver.data(), SIGNAL(sampleRateChanged(int)), this, SLOT(setSampleRate(int)));
-        QObject::connect(audioDriver.data(), SIGNAL(stopped()), this, SLOT(on_audioDriverStopped()));
-        QObject::connect(audioDriver.data(), SIGNAL(started()), this, SLOT(on_audioDriverStarted()));
+        QObject::connect(audioDriver.data(), SIGNAL(sampleRateChanged(int)), this,
+                         SLOT(setSampleRate(int)));
+        QObject::connect(audioDriver.data(), SIGNAL(stopped()), this,
+                         SLOT(on_audioDriverStopped()));
+        QObject::connect(audioDriver.data(), SIGNAL(started()), this,
+                         SLOT(on_audioDriverStarted()));
     }
 
-    //calling the base class
+    // calling the base class
     MainController::start();
 
-    if (audioDriver) {
+    if (audioDriver)
+    {
         if (!audioDriver->canBeStarted())
             useNullAudioDriver();
         audioDriver->start();
     }
-    if (midiDriver)
-        midiDriver->start(settings.getMidiInputDevicesStatus());
 
+    if (midiDriver)
+        midiDriver->start(settings.getMidiInputDevicesStatus(), settings.getSyncOutputDevicesStatus());
 
     qCInfo(jtCore) << "Creating plugin finder...";
-    pluginFinder.reset(createPluginFinder());
+    vstPluginFinder.reset(new audio::VSTPluginFinder());
 
-    QObject::connect(pluginFinder.data(), SIGNAL(pluginScanFinished(QString, QString,
-                                                                    QString)), this,
-                     SLOT(on_VSTPluginFounded(QString, QString, QString)));
+#ifdef Q_OS_MAC
 
-    if (audioDriver) {
-        vstHost->setSampleRate(audioDriver->getSampleRate());
-        vstHost->setBlockSize(audioDriver->getBufferSize());
+    auPluginFinder.reset(new audio::AudioUnitPluginFinder());
+
+    connect(auPluginFinder.data(), &audio::AudioUnitPluginFinder::pluginScanFinished, this,
+            &MainControllerStandalone::addFoundedAudioUnitPlugin);
+
+#endif
+
+    connect(vstPluginFinder.data(), &audio::VSTPluginFinder::pluginScanFinished, this,
+            &MainControllerStandalone::addFoundedVstPlugin);
+
+    if (audioDriver)
+    {
+        for (auto host : hosts)
+        {
+            host->setSampleRate(audioDriver->getSampleRate());
+            host->setBlockSize(audioDriver->getBufferSize());
+        }
     }
 }
 
-void MainControllerStandalone::cancelPluginFinder()
+void MainControllerStandalone::cancelPluginFinders()
 {
-    if (pluginFinder)
-        pluginFinder->cancel();
-}
+    if (vstPluginFinder)
+        vstPluginFinder->cancel();
 
+#ifdef Q_OS_MAC
+
+    if (auPluginFinder)
+        auPluginFinder->cancel();
+
+#endif
+}
 
 void MainControllerStandalone::setCSS(const QString &css)
 {
@@ -412,51 +570,75 @@ MainControllerStandalone::~MainControllerStandalone()
     // pluginsDescriptors.clear();
 }
 
-Audio::Plugin *MainControllerStandalone::createPluginInstance(
-    const Audio::PluginDescriptor &descriptor)
+audio::Plugin *MainControllerStandalone::createPluginInstance(
+    const audio::PluginDescriptor &descriptor)
 {
-    if (descriptor.isNative()) {
+    if (descriptor.isNative())
+    {
         if (descriptor.getName() == "Delay")
-            return new Audio::JamtabaDelay(audioDriver->getSampleRate());
-    } else if (descriptor.isVST()) {
-        Vst::VstPlugin *vstPlugin = new Vst::VstPlugin(this->vstHost);
+            return new audio::JamtabaDelay(audioDriver->getSampleRate());
+    }
+    else if (descriptor.isVST())
+    {
+        auto host = vst::VstHost::getInstance();
+        auto vstPlugin = new vst::VstPlugin(host, descriptor.getPath());
         if (vstPlugin->load(descriptor.getPath()))
             return vstPlugin;
+        else
+            delete vstPlugin; // avoid a memory leak
     }
+
+#ifdef Q_OS_MAC
+
+    else if (descriptor.isAU())
+    {
+        return au::audioUnitPluginfromPath(descriptor.getPath());
+    }
+
+#endif
+
     return nullptr;
 }
 
 QStringList MainControllerStandalone::getSteinbergRecommendedPaths()
 {
-    /*
-    On a 64-bit OS
-
-    64-bit plugins path = HKEY_LOCAL_MACHINE\SOFTWARE\VST
-    32-bit plugins path = HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\VST
-    */
     QStringList vstPaths;
-#ifdef Q_OS_WIN
 
-    #ifdef _WIN64// 64 bits
-    QSettings wowSettings("HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\VST\\",
-                          QSettings::NativeFormat);
-    vstPaths.append(wowSettings.value("VSTPluginsPath").toString());
-    #else// 32 bits
-    QSettings settings("HKEY_LOCAL_MACHINE\\SOFTWARE\\VST\\", QSettings::NativeFormat);
-    vstPaths.append(settings.value("VSTPluginsPath").toString());
-    #endif
+#ifdef Q_OS_WIN
+    // NativeFormat follows the process bitness. Do not force the 32-bit
+    // Wow6432Node registry view in a 64-bit host.
+    QSettings user("HKEY_CURRENT_USER\\SOFTWARE\\VST", QSettings::NativeFormat);
+    QSettings machine("HKEY_LOCAL_MACHINE\\SOFTWARE\\VST", QSettings::NativeFormat);
+    vstPaths << user.value("VSTPluginsPath").toString()
+             << machine.value("VSTPluginsPath").toString();
+
+    const QString programFiles = qEnvironmentVariable("ProgramFiles");
+    if (!programFiles.isEmpty()) {
+        const QDir programs(programFiles);
+        vstPaths << programs.filePath("VstPlugins")
+                 << programs.filePath("VST2")
+                 << programs.filePath("Steinberg/VstPlugins")
+                 << programs.filePath("Steinberg/VST2");
+    }
+    const QString commonFiles = qEnvironmentVariable("CommonProgramFiles");
+    if (!commonFiles.isEmpty()) {
+        const QDir common(commonFiles);
+        vstPaths << common.filePath("VST2") << common.filePath("VstPlugins")
+                 << common.filePath("Steinberg/VstPlugins");
+    }
 #endif
 
 #ifdef Q_OS_MACX
     vstPaths.append("/Library/Audio/Plug-Ins/VST");
-    vstPaths.append("~/Library/Audio/Plug-Ins/VST");
+    vstPaths.append(QDir::home().filePath("Library/Audio/Plug-Ins/VST"));
 #endif
 
 #ifdef Q_OS_LINUX
-    //Steinberg VST 2.4 docs are saying nothing about default paths for VST plugins in Linux. But I see these paths
-    //in a Linux plugin documentation...
-    vstPaths.append("~/.vst/");
-    vstPaths.append("/user/lib/vst");
+    // Steinberg VST 2.4 docs are saying nothing about default paths for VST plugins in Linux. But I see these paths
+    // in a Linux plugin documentation...
+
+    vstPaths.append(QDir::home().filePath(".vst"));
+    vstPaths.append("/usr/lib/vst");
 #endif
 
     return vstPaths;
@@ -464,103 +646,150 @@ QStringList MainControllerStandalone::getSteinbergRecommendedPaths()
 
 void MainControllerStandalone::addDefaultPluginsScanPath()
 {
+    if (!settings.getVstScanFolders().isEmpty())
+        return;
+
     QStringList vstPaths;
+#ifdef Q_OS_WIN
+    QSettings installer("HKEY_CURRENT_USER\\SOFTWARE\\Jamtaba", QSettings::NativeFormat);
+    vstPaths << installer.value("VST2InstallDir").toString();
+#endif
+    vstPaths.append(getSteinbergRecommendedPaths());
 
-    // first try read the path store in registry by Jamtaba installer.
-    // If this value is not founded use the Steinberg recommended paths.
-    QSettings jamtabaRegistryEntry("HKEY_CURRENT_USER\\SOFTWARE\\Jamtaba", QSettings::NativeFormat);
-    QString vst2InstallDir = jamtabaRegistryEntry.value("VST2InstallDir").toString();
-    if (!vst2InstallDir.isEmpty())
-        vstPaths.append(vst2InstallDir);
-    else
-        vstPaths.append(getSteinbergRecommendedPaths());
-
-    foreach (const QString &vstPath, vstPaths) {
-        if (!vstPath.isEmpty() && QDir(vstPath).exists())
-            addPluginsScanPath(vstPath);
+    QStringList added;
+    for (const auto &candidate : vstPaths) {
+        const QFileInfo folder(QDir::fromNativeSeparators(candidate.trimmed()));
+        if (!folder.isAbsolute() || !folder.isDir())
+            continue;
+        const QString path = folder.canonicalFilePath();
+        if (path.isEmpty() || QDir(path).isRoot() || added.contains(path, Qt::CaseInsensitive))
+            continue;
+        added.append(path);
+        addPluginsScanPath(path);
     }
 }
 
-// we need scan plugins when plugins cache is empty OR we have new plugins in scan folders
-// This code is executed whem Jamtaba is started.
-bool MainControllerStandalone::pluginsScanIsNeeded() const
-{
-    if (settings.getVstPluginsPaths().isEmpty())// cache is empty?
+/**
+ * We need scan plugins when plugins cache is empty OR we have new plugins in scan folders
+ * This code is executed whem Jamtaba is started.
+*/
 
+bool MainControllerStandalone::vstScanIsNeeded() const
+{
+    bool vstCacheIsEmpty = settings.getVstPluginsPaths().isEmpty();
+    if (vstCacheIsEmpty)
         return true;
 
-    // checking for new plugins in scan folders
+    // checking for new vst plugins in scan folders
     QStringList foldersToScan = settings.getVstScanFolders();
 
     QStringList skipList(settings.getBlackListedPlugins());
     skipList.append(settings.getVstPluginsPaths());
 
-    foreach (const QString &scanFolder, foldersToScan) {
-        QDirIterator folderIterator(scanFolder, QDirIterator::Subdirectories);
+    bool newVstFounded = false;
+    for (const QString &scanFolder : foldersToScan)
+    {
+        QDirIterator folderIterator(scanFolder, QDir::AllDirs | QDir::NoDotAndDotDot,
+                                    QDirIterator::Subdirectories);
         while (folderIterator.hasNext())
         {
-            folderIterator.next();// point to next file inside current folder
+            folderIterator.next(); // point to next file inside current folder
             QString filePath = folderIterator.filePath();
             if (!skipList.contains(filePath) && Vst::PluginChecker::isValidPluginFile(filePath))
-                return true; // a new vst plugin was founded
+            {
+                newVstFounded = true;
+                break;
+            }
         }
+        if (newVstFounded)
+            break;
     }
-    return false;
+
+    return newVstFounded;
 }
 
-void MainControllerStandalone::initializePluginsList(const QStringList &paths)
+#ifdef Q_OS_MAC
+
+void MainControllerStandalone::initializeAudioUnitPluginsList(const QStringList &paths)
 {
-    pluginsDescriptors.clear();
-    foreach (const QString &path, paths) {
+    for (const QString &path : paths)
+        qDebug() << "Inicializando " << path;
+}
+
+#endif
+
+void MainControllerStandalone::initializeVstPluginsList(const QStringList &paths)
+{
+    auto category = audio::PluginDescriptor::VST_Plugin;
+    for (const QString &path : paths)
+    {
         QFile file(path);
-        if (file.exists()) {
-            QString pluginName = Audio::PluginDescriptor::getPluginNameFromPath(path);
-            pluginsDescriptors.append(Audio::PluginDescriptor(pluginName, "VST", path));
+        if (file.exists())
+        {
+            QString pluginName = audio::PluginDescriptor::getVstPluginNameFromPath(path);
+            QString manufacturer = "";
+            pluginsDescriptors.append(audio::PluginDescriptor(pluginName, category, manufacturer,
+                                                              path));
         }
     }
 }
 
-void MainControllerStandalone::scanAllPlugins()
+void MainControllerStandalone::scanAllVstPlugins()
 {
-    saveLastUserSettings(settings.getInputsSettings());// save the config file before start scanning
-    clearPluginsCache();
-    scanPlugins(false);
+    saveLastUserSettings(settings.getInputsSettings()); // save the config file before start scanning
+    settings.clearVstCache();
+    scanVstPlugins(false);
 }
 
-void MainControllerStandalone::scanOnlyNewPlugins()
+void MainControllerStandalone::scanOnlyNewVstPlugins()
 {
-    saveLastUserSettings(settings.getInputsSettings());// save the config file before start scanning
-    scanPlugins(true);
+    saveLastUserSettings(settings.getInputsSettings()); // save the config file before start scanning
+    scanVstPlugins(true);
 }
 
-void MainControllerStandalone::scanPlugins(bool scanOnlyNewPlugins)
+void MainControllerStandalone::scanVstPlugins(bool scanOnlyNewPlugins)
 {
-    if (pluginFinder) {
-        if (!scanOnlyNewPlugins)
-            pluginsDescriptors.clear();
-
-        pluginFinder->setFoldersToScan(settings.getVstScanFolders());
+    if (vstPluginFinder)
+    {
+        if (!scanOnlyNewPlugins) {
+            // Audio Units have an independent scanner. Keep its results during a VST rescan.
+            for (int i=pluginsDescriptors.size()-1; i>=0; --i)
+                if (pluginsDescriptors.at(i).isVST())
+                    pluginsDescriptors.removeAt(i);
+        }
 
         // The skipList contains the paths for black listed plugins by default.
         // If the parameter 'scanOnlyNewPlugins' is 'true' the cached plugins are added in the skipList too.
         QStringList skipList(settings.getBlackListedPlugins());
         if (scanOnlyNewPlugins)
             skipList.append(settings.getVstPluginsPaths());
-        pluginFinder->scan(skipList);
+
+        QStringList foldersToScan = settings.getVstScanFolders();
+        vstPluginFinder->scan(foldersToScan, skipList);
     }
 }
 
-void MainControllerStandalone::openExternalAudioControlPanel()
+#ifdef Q_OS_MAC
+void MainControllerStandalone::scanAudioUnitPlugins()
 {
-    if (audioDriver->hasControlPanel())// just in case
-        audioDriver->openControlPanel((void *)mainWindow->winId());
+    if (auPluginFinder)
+        auPluginFinder->scan();
 }
 
+#endif
+
+void MainControllerStandalone::openExternalAudioControlPanel()
+{
+    if (audioDriver->hasControlPanel()) // just in case
+        audioDriver->openControlPanel((void *)mainWindow->winId());
+}
 
 void MainControllerStandalone::stopNinjamController()
 {
     MainController::stopNinjamController();
-    vstHost->setPlayingFlag(false);
+
+    for (Host *host : hosts)
+        host->setPlayingFlag(false);
 }
 
 void MainControllerStandalone::quit()
@@ -571,87 +800,128 @@ void MainControllerStandalone::quit()
     application->quit();
 }
 
-Midi::MidiMessageBuffer MainControllerStandalone::pullMidiMessagesFromPlugins()
+std::vector<midi::MidiMessage> MainControllerStandalone::pullMidiMessagesFromPlugins()
 {
-    // return midi messages created by vst plugins, not by midi controllers.
-    QList<Midi::MidiMessage> receivedMidiMessages = Vst::Host::getInstance()->pullReceivedMidiMessages();
-    Midi::MidiMessageBuffer midiBuffer(receivedMidiMessages.count());
-    foreach (const Midi::MidiMessage &vstMidiMessage, receivedMidiMessages) {
-        midiBuffer.addMessage(vstMidiMessage);
+    // return midi messages created by vst and AU plugins, not by midi controllers.
+    std::vector<midi::MidiMessage> receivedMidiMessages;
+    for (auto host : hosts)
+    {
+        std::vector<midi::MidiMessage> pulledMessages = host->pullReceivedMidiMessages();
+        receivedMidiMessages.insert(receivedMidiMessages.end(),
+                                    pulledMessages.begin(), pulledMessages.end());
     }
-    return midiBuffer;
+
+    return receivedMidiMessages;
 }
 
-Midi::MidiMessageBuffer MainControllerStandalone::pullMidiMessagesFromDevices()
+void MainControllerStandalone::startMidiClock() const
+{
+    midiDriver->sendClockStart();
+}
+
+void MainControllerStandalone::stopMidiClock() const
+{
+    midiDriver->sendClockStop();
+}
+
+void MainControllerStandalone::continueMidiClock() const
+{
+    midiDriver->sendClockContinue();
+}
+
+void MainControllerStandalone::sendMidiClockPulse() const
+{
+    midiDriver->sendClockPulse();
+}
+
+std::vector<midi::MidiMessage> MainControllerStandalone::pullMidiMessagesFromDevices()
 {
     if (!midiDriver)
-        return Midi::MidiMessageBuffer(0);
+        return std::vector<midi::MidiMessage>();
 
-    return Midi::MidiMessageBuffer(midiDriver->getBuffer());
+    return midiDriver->getBuffer();
 }
 
 bool MainControllerStandalone::isUsingNullAudioDriver() const
 {
-    return qobject_cast<Audio::NullAudioDriver *>(audioDriver.data()) != nullptr;
+    return qobject_cast<audio::NullAudioDriver *>(audioDriver.data()) != nullptr;
 }
 
 void MainControllerStandalone::stop()
 {
     MainController::stop();
+
     if (audioDriver)
         this->audioDriver->release();
+
     if (midiDriver)
         this->midiDriver->release();
+
     qCDebug(jtCore) << "audio and midi drivers released";
 }
 
 void MainControllerStandalone::useNullAudioDriver()
 {
     qCWarning(jtCore) << "Audio driver can't be used, using NullAudioDriver!";
-    audioDriver.reset(new Audio::NullAudioDriver());
+    audioDriver.reset(new audio::NullAudioDriver());
 }
 
 void MainControllerStandalone::updateInputTracksRange()
 {
-    foreach(int trackIndex, inputTracks.keys()) {
-        Audio::LocalInputNode *inputTrack = getInputTrack(trackIndex);
-        if(!inputTrack)
+    for (int trackIndex : inputTracks.keys())
+    {
+        auto inputTrack = getInputTrack(trackIndex);
+
+        if (!inputTrack)
             continue;
 
-        if (!inputTrack->isNoInput()) {
-            if (inputTrack->isAudio()) {// audio track
-                Audio::ChannelRange inputTrackRange = inputTrack->getAudioInputRange();
+        if (!inputTrack->isNoInput())
+        {
+            if (inputTrack->isAudio())   // audio track
+            {
+                auto inputTrackRange = inputTrack->getAudioInputRange();
 
                 /** If global input range is reduced to 2 channels and user previous selected inputs 3+4 the input range need be corrected to avoid a beautiful crash :) */
                 int globalInputs = audioDriver->getInputsCount();
-                if (inputTrackRange.getFirstChannel() >= globalInputs) {
-                    if (globalInputs >= inputTrackRange.getChannels()) {//we have enough channels?
-                        if (inputTrackRange.isMono()) {
+                if (inputTrackRange.getFirstChannel() >= globalInputs)
+                {
+                    if (globalInputs >= inputTrackRange.getChannels())   // we have enough channels?
+                    {
+                        if (inputTrackRange.isMono())
                             setInputTrackToMono(trackIndex, 0);
-                        }
-                        else{
+                        else
                             setInputTrackToStereo(trackIndex, 0);
-                        }
                     }
-                    else{
+                    else
+                    {
                         setInputTrackToNoInput(trackIndex);
                     }
                 }
-
-            } else {// midi track
+            }
+            else     // midi track
+            {
                 int selectedDevice = inputTrack->getMidiDeviceIndex();
                 bool deviceIsValid = selectedDevice >= 0
                                      && selectedDevice < midiDriver->getMaxInputDevices()
-                                     && midiDriver->deviceIsGloballyEnabled(selectedDevice);
-                if (!deviceIsValid) {
+                                     && midiDriver->inputDeviceIsGloballyEnabled(selectedDevice);
+                if (!deviceIsValid)
+                {
                     // try another available midi input device
                     int firstAvailableDevice = midiDriver->getFirstGloballyEnableInputDevice();
                     if (firstAvailableDevice >= 0)
-                        setInputTrackToMIDI(trackIndex, firstAvailableDevice, -1);// select all channels
+                        setInputTrackToMIDI(trackIndex, firstAvailableDevice, -1); // select all channels
                     else
                         setInputTrackToNoInput(trackIndex);
                 }
             }
         }
     }
+}
+
+float MainControllerStandalone::getSampleRate() const
+{
+    if (audioDriver)
+        return audioDriver->getSampleRate();
+
+    return 44100;
 }

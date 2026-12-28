@@ -1,38 +1,8 @@
 #include "PortAudioDriver.h"
 #include "pa_mac_core.h"
-#include "../log/Logging.h"
+#include "log/Logging.h"
 
-namespace Audio {
-PortAudioDriver::PortAudioDriver(Controller::MainController *mainController, int deviceIndex,
-                                 int firstInIndex, int lastInIndex, int firstOutIndex,
-                                 int lastOutIndex, int sampleRate, int bufferSize) :
-    AudioDriver(mainController)
-{
-
-    Q_UNUSED(firstInIndex)
-    Q_UNUSED(firstOutIndex)
-    Q_UNUSED(lastInIndex)
-    Q_UNUSED(lastOutIndex)
-    Q_UNUSED(deviceIndex)
-    // initialize portaudio using default devices, mono input and try estereo output if possible
-    PaError error = Pa_Initialize();
-    if (error == paNoError) {
-        audioDeviceIndex = Pa_GetDefaultOutputDevice();
-        globalInputRange = ChannelRange(0, getMaxInputs());
-        globalOutputRange = ChannelRange(0, 2);// 2 channels for output
-
-        int maxOutputs = getMaxOutputs();
-        if (maxOutputs > 1)
-            globalOutputRange.setToStereo();
-        if(!initPortAudio(sampleRate, bufferSize)){
-            qCCritical(jtAudio) << "ERROR initializing portaudio:" << Pa_GetErrorText(error);
-            audioDeviceIndex = paNoDevice;
-        }
-    } else {
-        qCCritical(jtAudio) << "ERROR initializing portaudio:" << Pa_GetErrorText(error);
-        audioDeviceIndex = paNoDevice;
-    }
-}
+namespace audio {
 
 QList<int> PortAudioDriver::getValidBufferSizes(int deviceIndex) const
 {
@@ -44,19 +14,39 @@ QList<int> PortAudioDriver::getValidBufferSizes(int deviceIndex) const
         buffersSize.append(256);
         return buffersSize;// return 256 as the only possible value
     }
-    for (long size = minBufferSize; size <= maxBufferSize; size *= 2)
+
+    minBufferSize = qMax(64L, minBufferSize); // 64 is the minimum allowed value
+
+    for (long size = minBufferSize; size <= maxBufferSize; size *= 2) // 64, 128, 256, 512, etc.
         buffersSize.append(size);
+
     return buffersSize;
 }
 
 QString PortAudioDriver::getOutputChannelName(const unsigned int index) const
 {
-    return QString(PaMacCore_GetChannelName(audioDeviceIndex, index, false));
+    if (audioOutputDeviceIndex == paNoDevice)
+        return "Error! No Output!";
+
+    auto channelName = QString(PaMacCore_GetChannelName(audioOutputDeviceIndex, index, false));
+
+    if (channelName.isEmpty())
+        channelName = QString("Out %1").arg(index + 1);
+
+    return channelName;
 }
 
 QString PortAudioDriver::getInputChannelName(const unsigned int index) const
 {
-    return QString(PaMacCore_GetChannelName(audioDeviceIndex, index, true));
+    if (audioInputDeviceIndex == paNoDevice)
+        return "Error! No Input!";
+
+    auto channelName = QString(PaMacCore_GetChannelName(audioInputDeviceIndex, index, true));
+
+    if (channelName.isEmpty())
+        channelName = QString("In %1").arg(index + 1);
+
+    return channelName;
 }
 
 void PortAudioDriver::configureHostSpecificInputParameters(PaStreamParameters &inputParameters)

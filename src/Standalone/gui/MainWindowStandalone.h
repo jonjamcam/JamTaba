@@ -1,54 +1,70 @@
 #ifndef MAINFRAMEVST_H
 #define MAINFRAMEVST_H
 
-#include "MainWindow.h"
-#include "LocalTrackGroupViewStandalone.h"
-#include "LocalTrackViewStandalone.h"
-#include "MainControllerStandalone.h"
-#include "PluginScanDialog.h"
+#include "gui/MainWindow.h"
+#include "LocalTrackGroupViewStandalone.h" // necessary to return covariant type
 
-using namespace Controller;
+namespace controller
+{
+    class MainControllerStandalone;
+}
+
+class LocalTrackView;
+class LocalTrackViewStandalone;
+class PluginScanDialog;
+
+using controller::MainControllerStandalone;
+using controller::MainController;
+using persistence::SubChannel;
 
 class MainWindowStandalone : public MainWindow
 {
     Q_OBJECT
 public:
-    MainWindowStandalone(MainControllerStandalone *controller);
+    explicit MainWindowStandalone(MainControllerStandalone *controller);
 
-    Persistence::LocalInputTrackSettings getInputsSettings() const override;
+    persistence::LocalInputTrackSettings getInputsSettings() const override;
 
-    void addChannelsGroup(const QString &groupName) override;
+    void addChannelsGroup(int instrumentIndex) override;
 
     void refreshTrackInputSelection(int inputTrackIndex);
 
-    MainControllerStandalone * getMainController() override
+    void initialize() override;
+
+    MainControllerStandalone *getMainController() const override
     {
         return controller;
     }
 
-protected:
-    void closeEvent(QCloseEvent *);
+signals:
+    void audioOutputsChanged();
 
-    NinjamRoomWindow *createNinjamWindow(const Login::RoomInfo &, MainController *) override;
+protected:
+    void closeEvent(QCloseEvent *) override;
+
+    TextEditorModifier *createTextEditorModifier() override;
+
+    void configureLooperOutput(LooperWindow *, uint) override;
+    NinjamRoomWindow *createNinjamWindow(const login::RoomInfo &, MainController *) override;
 
     LocalTrackGroupViewStandalone *createLocalTrackGroupView(int channelGroupIndex) override;
 
-    void initializeLocalSubChannel(LocalTrackView *subChannelView, const Persistence::Subchannel &subChannel) override;
+    void initializeLocalSubChannel(LocalTrackView *subChannelView, const SubChannel &subChannel) override;
 
-    void restoreLocalSubchannelPluginsList(LocalTrackViewStandalone *subChannelView, const Persistence::Subchannel &subChannel);
+    void restoreLocalSubchannelPluginsList(LocalTrackViewStandalone *subChannelView, const SubChannel &subChannel);
 
     PreferencesDialog *createPreferencesDialog() override;
 
-protected slots: //TODO change to private slots?
-    void handleServerConnectionError(const QString &msg);
+protected slots: // TODO change to private slots?
 
-    void setGlobalPreferences(const QList<bool> &, int audioDevice, int firstIn, int lastIn, int firstOut,
-                              int lastOut);
+    void setGlobalPreferences(const QList<bool> &midiInputsStatus, const QList<bool> &syncOutputsStatus,
+                              QString audioInputDevice, QString audioOutputDevice,
+                              int firstIn, int lastIn, int firstOut, int lastOut);
 
     // plugin finder
     void showPluginScanDialog();
     void hidePluginScanDialog(bool finishedWithoutError);
-    void addFoundedPlugin(const QString &name, const QString &group, const QString &path);
+    void showFoundedVstPlugin(const QString &name, const QString &path);
     void setCurrentScanningPlugin(const QString &pluginPath);
     void addPluginToBlackList(const QString &pluginPath);
 
@@ -56,20 +72,22 @@ protected slots: //TODO change to private slots?
 
 private slots:
     void toggleFullScreen();
-
     void closePluginScanDialog();
-
     void restartAudioAndMidi();
+
+    void tryClose(); // called when ESC is pressed
 
 private:
     MainControllerStandalone *controller;
-    QScopedPointer<PluginScanDialog> pluginScanDialog;
+    PluginScanDialog *pluginScanDialog;
+
+    PreferencesDialog *preferencesDialog; // store the instance to check if dialog is visible e decide show or not the Vst Plugin Scan Dialog
 
     LocalTrackGroupViewStandalone *geTrackGroupViewByName(const QString &trackGroupName) const;
 
     bool midiDeviceIsValid(int deviceIndex) const;
 
-    void sanitizeSubchannelInputSelections(LocalTrackView *subChannelView, const Persistence::Subchannel &subChannel);
+    void sanitizeSubchannelInputSelections(LocalTrackView *subChannelView, const persistence::SubChannel &subChannel);
 
     bool fullScreenViewMode;
 
@@ -83,6 +101,9 @@ private:
 
     void initializePluginFinder();
 
+    // standalone settings persistency management
+    void readWindowSettings(bool isWindowMaximized);
+    void writeWindowSettings();
 };
 
 #endif // MAINFRAMEVST_H

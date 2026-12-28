@@ -4,14 +4,14 @@
 #include <QtGlobal>
 #include <vector>
 
-namespace Midi {
+namespace midi {
 
 class MidiMessage
 {
+
 public:
     MidiMessage(qint32 data, int sourceID);
     MidiMessage();
-    MidiMessage(const MidiMessage &other);
 
     static MidiMessage fromVector(std::vector<unsigned char> vector, qint32 sourceID);
     static MidiMessage fromArray(const char array[4], qint32 sourceID=-1);
@@ -26,7 +26,7 @@ public:
 
     quint8 getNoteVelocity() const;
 
-    int getSourceID() const;
+    int getSourceDeviceIndex() const;
 
     int getStatus() const;
 
@@ -38,7 +38,7 @@ public:
 
 private:
     qint32 data;
-    int sourceID; //the id of the midi device generating the message.
+    int sourceID; // the id of the midi device generating the message.
 };
 
 inline int MidiMessage::getChannel() const
@@ -46,7 +46,7 @@ inline int MidiMessage::getChannel() const
     return data & 0x0000000F;
 }
 
-inline int MidiMessage::getSourceID() const
+inline int MidiMessage::getSourceDeviceIndex() const
 {
     return sourceID;
 }
@@ -71,6 +71,6 @@ inline bool MidiMessage::isControl() const
     return getStatus() == 0xB0;
 }
 
-}//namespace
+} // namespace
 
 #endif

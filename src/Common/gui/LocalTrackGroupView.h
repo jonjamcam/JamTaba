@@ -4,31 +4,33 @@
 #include "TrackGroupView.h"
 #include "LocalTrackView.h"
 
+class QLineEdit;
 class MainWindow;
 class QPushButton;
+class BlinkableButton;
+class InstrumentsButton;
 
 class LocalTrackGroupView : public TrackGroupView
 {
     Q_OBJECT
 
 public:
-    LocalTrackGroupView(int index, MainWindow *mainFrame);
+    LocalTrackGroupView(int index, MainWindow *mainWindow);
+    QLineEdit *createInstrumentNameEditor();
+    void setInstrumentEditingEnabled(bool enabled);
 
     virtual ~LocalTrackGroupView();
 
     LocalTrackView *addTrackView(long trackID) override;
 
-    inline int getChannelIndex() const
-    {
-        return index;
-    }
+    int getChannelIndex() const;
+
+    void setAsVideoChannel();
+    bool isVideoChannel() const;
 
     virtual void setPeakMeterMode(bool peakMeterOnly);
     virtual void togglePeakMeterOnlyMode();
-    bool isShowingPeakMeterOnly() const
-    {
-        return peakMeterOnly;
-    }
+    bool isShowingPeakMeterOnly() const;
 
     void detachMainControllerInSubchannels();
     void closePluginsWindows();
@@ -36,16 +38,25 @@ public:
     void setToNarrow();
     void setToWide();
 
-    void setPreparingStatus(bool preparing);// preparing to transmit
-    inline bool isPreparingToTransmit() const
-    {
-        return preparingToTransmit;
-    }
+    void setPreparingStatus(bool preparing); // preparing to transmit
+    bool isPreparingToTransmit() const;
 
     void resetTracks();
 
-    void useSmallSpacingInLayouts(bool useSmallSpacing);
-    bool isUsingSmallSpacingInLayouts() const;
+    int getSubchannelInternalIndex(uint subchannelTrackID) const;
+
+    BlinkableButton *getXmitButton() const;
+
+    QSize sizeHint() const override; // fixing #962
+
+    QString getChannelGroupName() const;
+    QString customInstrumentName() const { return instrumentName; }
+    void setCustomInstrumentName(const QString &name);
+
+    void setInstrumentIcon(int instrumentIndex);
+    int getInstrumentIcon() const;
+
+    QBoxLayout *toolVoiceChatLayout;
 
 protected:
 
@@ -55,39 +66,52 @@ protected:
 
     virtual void populateMenu(QMenu &menu);
 
-    void refreshStyleSheet() override;
-
     static const int MAX_SUB_CHANNELS = 2;
 
-    MainWindow *mainFrame;
+    MainWindow *mainWindow;
 
 private:
     QPushButton *toolButton;
-    QPushButton *xmitButton;
+    BlinkableButton *xmitButton;
+    BlinkableButton *voiceChatButton;
+    InstrumentsButton *instrumentsButton;
+    QString instrumentName;
+    QLineEdit *instrumentEditor = nullptr;
+    void editInstrumentName();
+    void updateInstrumentTip();
+
     bool preparingToTransmit;
+    bool usingSmallSpacingInLayouts;
 
     int index;
 
     bool peakMeterOnly;
+    bool videoChannel;
 
     QPushButton *createToolButton();
-    QPushButton *createXmitButton();
+    BlinkableButton *createXmitButton();
+    BlinkableButton *createVoiceChatButton();
 
     QMenu* createPresetsLoadingSubMenu();
     QMenu* createPresetsDeletingSubMenu();
     void createPresetsActions(QMenu &menu);
     void createChannelsActions(QMenu &menu);
 
+    InstrumentsButton *createInstrumentsButton();
+
     void updateXmitButtonText();
 
     static QString getStripedPresetName(const QString &presetName);
 
 signals:
-    void nameChanged();
+    void instrumentIconChanged();
     void trackRemoved();
     void trackAdded();
     void presetLoaded();
     void presetSaved();
+
+protected slots:
+    virtual void removeSubchannel();
 
 private slots:
     void showMenu();
@@ -98,7 +122,6 @@ private slots:
     void highlightHoveredSubchannel();
     void highlightHoveredChannel();
 
-    void removeSubchannel();
     void removeChannel();
 
     void loadPreset(QAction *action);
@@ -107,6 +130,32 @@ private slots:
     void deletePreset(QAction *action);
 
     void toggleTransmitingStatus(bool checked);
+    void toggleVoiceChatStatus(bool checked);
 };
+
+inline bool LocalTrackGroupView::isVideoChannel() const
+{
+    return videoChannel;
+}
+
+inline BlinkableButton *LocalTrackGroupView::getXmitButton() const
+{
+    return xmitButton;
+}
+
+inline bool LocalTrackGroupView::isPreparingToTransmit() const
+{
+    return preparingToTransmit;
+}
+
+inline bool LocalTrackGroupView::isShowingPeakMeterOnly() const
+{
+    return peakMeterOnly;
+}
+
+inline int LocalTrackGroupView::getChannelIndex() const
+{
+    return index;
+}
 
 #endif // LOCALTRACKGROUPVIEW_H

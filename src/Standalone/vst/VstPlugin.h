@@ -6,31 +6,33 @@
 #include <QMap>
 #include <QLibrary>
 
+#include <memory>
+#include <vector>
+
 #define MAX_MIDI_EVENTS 64 // in my tests playing piano I can genenerate just 3 messages per block (256 samples) at maximum
 
 struct VstEvents;
 
-namespace Vst {
-class Host;
+namespace vst {
 
-// Plugin's entry point
-typedef AEffect *(*vstPluginFuncPtr)(audioMasterCallback host);
+class VstHost;
 
-class VstPlugin : public Audio::Plugin
+typedef AEffect *(*vstPluginFuncPtr)(audioMasterCallback host); // Plugin's entry point
+
+class VstPlugin : public audio::Plugin
 {
 public:
-    explicit VstPlugin(Vst::Host *host);
+    explicit VstPlugin(vst::VstHost *host, const QString &pluginPath);
     ~VstPlugin();
 
-    void process(const Audio::SamplesBuffer &vstInputArray, Audio::SamplesBuffer &outBuffer,
-                         const QList<Midi::MidiMessage> &midiBuffer) override;
+    void process(const audio::SamplesBuffer &vstInputArray, audio::SamplesBuffer &outBuffer, std::vector<midi::MidiMessage> &midiBuffer) override;
     void openEditor(const QPoint &centerOfScreen) override;
 
     void closeEditor() override;
 
-    bool load(QString path);
+    bool load(const QString &path);
 
-    inline QString getPath() const
+    inline QString getPath() const override
     {
         return path;
     }
@@ -39,15 +41,15 @@ public:
 
     void restoreFromSerializedData(const QByteArray &dataToRestore) override;
 
-    void start();
+    void start() override;
 
-    void updateGui();
+    void updateGui() override;
 
-    void setSampleRate(int newSampleRate);
+    void setSampleRate(int newSampleRate) override;
 
-    void setBypass(bool state);
+    void setBypass(bool state) override;
 
-    static QDialog *getPluginEditorWindow(QString pluginName);
+    static QDialog *getPluginEditorWindow(const QString &pluginName);
 
     bool isVirtualInstrument() const override;
 
@@ -57,16 +59,21 @@ public:
 
 protected:
     void unload();
+    void resume() override;
+    void suspend() override;
 
-    void resume();
-    void suspend();
 private:
     bool initPlugin();
+
     AEffect *effect;
-    Audio::SamplesBuffer *internalOutputBuffer;
-    Audio::SamplesBuffer *internalInputBuffer;
-    Vst::Host *host;
+
+    std::unique_ptr<audio::SamplesBuffer> internalOutputBuffer;
+    std::unique_ptr<audio::SamplesBuffer> internalInputBuffer;
+
+    vst::VstHost *host;
+
     bool wantMidi;
+
     QString path;
 
     bool started;
@@ -74,11 +81,7 @@ private:
 
     bool loaded;
 
-    float **vstOutputArray;
-    float **vstInputArray;
-
-    // VstEvents* vstEvents;
-    void fillVstEventsList(const QList<Midi::MidiMessage> &midiBuffer);
+    void fillVstEventsList(const std::vector<midi::MidiMessage> &midiBuffer);
 
     template<int N>
     struct VSTEventBlock
@@ -92,7 +95,9 @@ private:
 
     static QMap<QString, QDialog *> editorsWindows;
 
-};
-}
+}; // class
+
+
+} // namespace
 
 #endif

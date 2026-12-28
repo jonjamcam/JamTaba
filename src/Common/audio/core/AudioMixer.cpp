@@ -1,4 +1,10 @@
 #include "AudioMixer.h"
+#ifdef JAMTABA_STANDALONE
+#include "audio/NinjamTrackNode.h"
+#include "audio/MetronomeTrackNode.h"
+#include "LocalInputNode.h"
+#include "looper/Looper.h"
+#endif
 #include "AudioNode.h"
 #include <QDebug>
 #include "Plugins.h"
@@ -6,63 +12,85 @@
 #include <QMutexLocker>
 #include "log/Logging.h"
 
-using namespace Audio;
+using audio::AudioMixer;
+using audio::AudioNode;
+using audio::SamplesBuffer;
 
 AudioMixer::AudioMixer(int sampleRate) :
     sampleRate(sampleRate)
 {
+
 }
 
 void AudioMixer::addNode(AudioNode *node)
 {
     nodes.append(node);
-    resamplers.insert(node, new SamplesBufferResampler());
+    resamplers.insert(node, SamplesBufferResampler());
 }
 
 void AudioMixer::removeNode(AudioNode *node)
 {
-    SamplesBufferResampler *resampler = resamplers[node];
     nodes.removeOne(node);
-    if (resampler) {
-        resamplers[node] = nullptr;
-        delete resampler;
-    }
+    resamplers.remove(node);
 }
 
 AudioMixer::~AudioMixer()
 {
     qCDebug(jtAudio) << "Audio mixer destructor...";
-    foreach (Audio::AudioNode *node, resamplers.keys())
+
+    for (auto node : resamplers.keys()) {
         removeNode(node);
+    }
+
     qCDebug(jtAudio) << "Audio mixer destructor finished!";
 }
 
-void AudioMixer::process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate,
-                         const Midi::MidiMessageBuffer &midiBuffer, bool attenuateAfterSumming)
+void AudioMixer::process(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, const std::vector<midi::MidiMessage> &midiBuffer, bool attenuateAfterSumming)
 {
-    static int soloedBuffersInLastProcess = 0;
-    // --------------------------------------
-    bool hasSoloedBuffers = soloedBuffersInLastProcess > 0;
-    soloedBuffersInLastProcess = 0;
-    foreach (AudioNode *node, nodes) {
-        bool canProcess = (!hasSoloedBuffers && !node->isMuted())
-                          || (hasSoloedBuffers && node->isSoloed());
-        if (canProcess) {
-            node->processReplacing(in, out, sampleRate, midiBuffer);
-        } else {// just discard the samples if node is muted, the internalBuffer is not copyed to out buffer
-            static Audio::SamplesBuffer internalBuffer(2);
-            internalBuffer.setFrameLenght(out.getFrameLenght());
-            node->processReplacing(in, internalBuffer, sampleRate, midiBuffer);
+    bool hasSolo = false;
+#ifdef JAMTABA_STANDALONE
+    if (roomMix) roomMix->soloLoops = false;
+#endif
+    for (auto *node : nodes) {
+        hasSolo |= node->isSoloed();
+#ifdef JAMTABA_STANDALONE
+        auto *input = dynamic_cast<audio::LocalInputNode *>(node);
+        if (roomMix && input && input->getLooper()->masterSoloed() && !input->getLooper()->isStopped())
+            roomMix->soloLoops = true;
+#endif
+    }
+    for (auto *node : nodes) {
+        bool audible = !hasSolo || node->isSoloed();
+        bool muteWholeNode = node->isMuted();
+#ifdef JAMTABA_STANDALONE
+        auto *input = dynamic_cast<audio::LocalInputNode *>(node);
+        // LocalInputNode mutes the live source before it adds loop playback.
+        if (input) muteWholeNode = false;
+        if (roomMix && roomMix->soloLoops) {
+            audible = input && input->getLooper()->masterSoloed() && !input->getLooper()->isStopped();
         }
-        if (node->isSoloed())
-            soloedBuffersInLastProcess++;
+#endif
+        // Solo changes the monitor destination only. Keep processing MIDI,
+        // loop timing and the input buffer used by the network encoder.
+        auto *destination = &out;
+        if (muteWholeNode || !audible) {
+            discard.setFrameLenght(out.getFrameLenght());
+            discard.zero();
+            destination = &discard;
+        }
+#ifdef JAMTABA_STANDALONE
+        else if (roomMix) {
+            if (dynamic_cast<NinjamTrackNode*>(node)) destination = &roomMix->remote;
+            else if (dynamic_cast<MetronomeTrackNode*>(node)) destination = &roomMix->click;
+        }
+#endif
+        auto messages = midiBuffer;
+        node->processReplacing(in, *destination, sampleRate, messages);
     }
 
     if (attenuateAfterSumming) {
         int nodesConnected = nodes.size();
-        if (nodesConnected > 1)// attenuate
+        if (nodesConnected > 1) // attenuate
             out.applyGain(1.0/nodesConnected, 0.0);
     }
 }
-
-// ++++++++++++++++++++++

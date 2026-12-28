@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <iterator>
 #include "AudioNode.h"
+#include "PanGains.h"
 #include "AudioDriver.h"
 #include "SamplesBuffer.h"
 #include "AudioNodeProcessor.h"
@@ -11,15 +14,13 @@
 
 #include "audio/Resampler.h"
 
-using namespace Audio;
+using audio::AudioNode;
+using audio::SamplesBuffer;
+using audio::AudioPeak;
+using audio::AudioNodeProcessor;
 
-const double AudioNode::ROOT_2_OVER_2 = 1.414213562373095 *0.5;
-const double AudioNode::PI_OVER_2 = 3.141592653589793238463 * 0.5;
 
-// +++++++++++++++
-
-void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate,
-                                 const Midi::MidiMessageBuffer &midiBuffer)
+void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, int sampleRate, std::vector<midi::MidiMessage> &midiBuffer)
 {
     Q_UNUSED(in);
 
@@ -31,32 +32,31 @@ void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, in
 
     {
         QMutexLocker locker(&mutex);
-        foreach (AudioNode *node, connections)  // ask connected nodes to generate audio
-            node->processReplacing(internalInputBuffer, internalOutputBuffer, sampleRate,
-                                   midiBuffer);
+        for (auto node : connections) { // ask connected nodes to generate audio
+            node->processReplacing(internalInputBuffer, internalOutputBuffer, sampleRate, midiBuffer);
+        }
     }
 
-    internalOutputBuffer.set(internalInputBuffer);// if we have no plugins insert the input samples are just copied  to output buffer.
-
+    internalOutputBuffer.set(internalInputBuffer); // if we have no plugins inserted the input samples are just copied  to output buffer.
 
     static SamplesBuffer tempInputBuffer(2);
 
-    QList<Midi::MidiMessage> midiMessages = midiBuffer.toList();
-
     // process inserted plugins
     for (int i=0; i < MAX_PROCESSORS_PER_TRACK; ++i) {
-        AudioNodeProcessor *processor = processors[i];
+        auto processor = processors[i];
         if (processor && !processor->isBypassed()) {
             tempInputBuffer.setFrameLenght(internalOutputBuffer.getFrameLenght());
-            tempInputBuffer.set(internalOutputBuffer); //the output from previous plugin is used as input to the next plugin in the chain
+            tempInputBuffer.set(internalOutputBuffer); // the output from previous plugin is used as input to the next plugin in the chain
 
-            processor->process(tempInputBuffer, internalOutputBuffer, midiMessages);
+            processor->process(tempInputBuffer, internalOutputBuffer, midiBuffer);
 
             // some plugins are blocking the midi messages. If a VSTi can't generate messages the previous messages list will be sended for the next plugin in the chain. The messages list is cleared only when the plugin can generate midi messages.
             if (processor->isVirtualInstrument() && processor->canGenerateMidiMessages())
-                midiMessages.clear(); // only the fresh messages will be passed by the next plugin in the chain
+                midiBuffer.clear(); // only the fresh messages will be passed by the next plugin in the chain
 
-            midiMessages.append(pullMidiMessagesGeneratedByPlugins());
+
+            auto pulledMessages = pullMidiMessagesGeneratedByPlugins();
+            midiBuffer.insert(midiBuffer.end(), pulledMessages.begin(), pulledMessages.end());
         }
     }
 
@@ -66,7 +66,13 @@ void AudioNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &out, in
 
     lastPeak.update(internalOutputBuffer.computePeak());
 
-    out.add(internalOutputBuffer);
+    mixMonitor(out);
+}
+
+void AudioNode::mixMonitor(SamplesBuffer &destination)
+{
+    postFaderProcess(internalOutputBuffer);
+    destination.add(internalOutputBuffer);
 }
 
 void AudioNode::setRmsWindowSize(int samples)
@@ -78,30 +84,31 @@ AudioNode::AudioNode() :
     internalInputBuffer(2),
     internalOutputBuffer(2),
     lastPeak(),
+    pan(0),
+    leftGain(1.0),
+    rightGain(1.0),
     muted(false),
     soloed(false),
     activated(true),
     gain(1),
     boost(1),
-    pan(0),
-    leftGain(1.0),
-    rightGain(1.0),
     resamplingCorrection(0)
 {
-    for(int i=0; i < MAX_PROCESSORS_PER_TRACK; ++i)
+
+    for (int i=0; i < MAX_PROCESSORS_PER_TRACK; ++i) {
         processors[i] = nullptr;
+    }
 }
 
-QList<Midi::MidiMessage> AudioNode::pullMidiMessagesGeneratedByPlugins() const
+std::vector<midi::MidiMessage> AudioNode::pullMidiMessagesGeneratedByPlugins() const
 {
-    return QList<Midi::MidiMessage>(); // returning empty list by default, is overrided in LocalInputNode
+    return std::vector<midi::MidiMessage>(); // returning empty vector by default, is overrided in LocalInputNode
 }
 
-int AudioNode::getInputResamplingLength(int sourceSampleRate, int targetSampleRate,
-                                        int outFrameLenght)
+int AudioNode::getInputResamplingLength(int sourceSampleRate, int targetSampleRate, int outFrameLenght)
 {
-    double doubleValue = (double)sourceSampleRate*(double)outFrameLenght/(double)targetSampleRate;
-    int intValue = (int)doubleValue;
+    double doubleValue = static_cast<double>(sourceSampleRate) * static_cast<double>(outFrameLenght) / static_cast<double>(targetSampleRate);
+    int intValue = static_cast<int>(doubleValue);
     resamplingCorrection += doubleValue - intValue;
     if (qAbs(resamplingCorrection) > 1) {
         intValue += resamplingCorrection;
@@ -110,10 +117,11 @@ int AudioNode::getInputResamplingLength(int sourceSampleRate, int targetSampleRa
         else
             resamplingCorrection++;
     }
+
     return intValue;
 }
 
-Audio::AudioPeak AudioNode::getLastPeak() const
+AudioPeak AudioNode::getLastPeak() const
 {
     return this->lastPeak;
 }
@@ -127,17 +135,29 @@ void AudioNode::setPan(float pan)
 {
     if (pan < -1)
         pan = -1;
+
     if (pan > 1)
         pan = 1;
+
     this->pan = pan;
+
     updateGains();
+
     emit panChanged(this->pan);
 }
 
 void AudioNode::setGain(float gainValue)
 {
     this->gain = gainValue;
+
     emit gainChanged(this->gain);
+}
+
+void AudioNode::setBoost(float boostValue)
+{
+    this->boost = boostValue;
+
+    emit boostChanged(this->boost);
 }
 
 void AudioNode::setMute(bool muteStatus)
@@ -165,11 +185,19 @@ void AudioNode::reset()
     setSolo(false);
 }
 
+void AudioNode::setPanLaw(int mode)
+{
+    if (panLaw == mode)
+        return;
+    panLaw = mode;
+    updateGains();
+}
+
 void AudioNode::updateGains()
 {
-    double angle = pan * PI_OVER_2 * 0.5;
-    leftGain = (float)(ROOT_2_OVER_2 * (cos(angle) - sin(angle)));
-    rightGain = (float)(ROOT_2_OVER_2 * (cos(angle) + sin(angle)));
+    const auto gains = audio::panGains(pan, panLaw);
+    leftGain = gains.left;
+    rightGain = gains.right;
 }
 
 AudioNode::~AudioNode()
@@ -185,7 +213,9 @@ AudioNode::~AudioNode()
 bool AudioNode::connect(AudioNode &other)
 {
     QMutexLocker(&(other.mutex));
+
     other.connections.insert(this);
+
     return true;
 }
 
@@ -203,17 +233,26 @@ void AudioNode::addProcessor(AudioNodeProcessor *newProcessor, quint32 slotIndex
     processors[slotIndex] = newProcessor;
 }
 
-void AudioNode::removeProcessor(AudioNodeProcessor *processor)
+// Called with the controller's audio lock held. Keep vendor shutdown outside it.
+bool AudioNode::detachProcessor(AudioNodeProcessor* processor)
 {
-    assert(processor);
-    processor->suspend();
-    for (int i = 0; i < MAX_PROCESSORS_PER_TRACK; ++i) {
-        if (processors[i] == processor){
-            processors[i] = nullptr;
-            break;
+    for (auto& slot : processors) {
+        if (slot && slot==processor) {
+            slot=nullptr;
+            return true;
         }
     }
-    delete processor;
+    return false;
+}
+
+bool AudioNode::swapProcessors(AudioNodeProcessor* first, AudioNodeProcessor* second)
+{
+    if (!first || !second || first==second) return false;
+    auto a=std::find(std::begin(processors),std::end(processors),first);
+    auto b=std::find(std::begin(processors),std::end(processors),second);
+    if (a==std::end(processors) || b==std::end(processors)) return false;
+    std::iter_swap(a,b);
+    return true;
 }
 
 void AudioNode::suspendProcessors()

@@ -9,11 +9,11 @@ class QMenu;
 class QPushButton;
 class QLabel;
 
-namespace Audio {
+namespace audio {
 class Plugin;
 }
 
-namespace Controller {
+namespace controller {
 class MainControllerStandalone;
 }
 
@@ -22,9 +22,9 @@ class FxPanelItem : public QFrame
     Q_OBJECT
 
 public:
-    FxPanelItem(LocalTrackViewStandalone *parent, Controller::MainControllerStandalone *mainController);
+    FxPanelItem(LocalTrackViewStandalone *parent, controller::MainControllerStandalone *mainController);
     virtual ~FxPanelItem();
-    void setPlugin(Audio::Plugin *plugin);
+    void setPlugin(audio::Plugin *plugin);
     void unsetPlugin();
     inline bool containPlugin() const
     {
@@ -32,32 +32,34 @@ public:
     }
 
     bool pluginIsBypassed();
-    const Audio::Plugin *getAudioPlugin() const
+    const audio::Plugin *getAudioPlugin() const
     {
         return plugin;
     }
 
-    Q_PROPERTY(bool bypassed READ pluginIsBypassed())// to use in stylesheet
-    Q_PROPERTY(bool containPlugin READ containPlugin())// to use in stylesheet
+    Q_PROPERTY(bool bypassed READ pluginIsBypassed()) // to use in stylesheet
+    Q_PROPERTY(bool containPlugin READ containPlugin()) // to use in stylesheet
 
 protected:
-    void mousePressEvent(QMouseEvent *event);
-    void enterEvent(QEvent *);
-    void leaveEvent(QEvent *);
+    void mousePressEvent(QMouseEvent *event) override;
+    void enterEvent(QEvent *) override;
+    void leaveEvent(QEvent *) override;
 
 private slots:
     void on_contextMenu(QPoint p);
     void on_buttonClicked();
     void on_actionMenuTriggered(QAction *a);
-    void on_fxMenuActionTriggered(QAction *a);
+    void loadSelectedPlugin();
 
 private:
-    Audio::Plugin *plugin;
+    audio::Plugin *plugin;
     QPushButton *bypassButton;
     QLabel *label;
-    Controller::MainControllerStandalone *mainController;// used to ask about plugins
+    controller::MainControllerStandalone *mainController; // used to ask about plugins
 
-    void showPluginGui(Audio::Plugin *plugin);
+    void showPluginGui(audio::Plugin *plugin);
+
+    void showPluginsListMenu(const QPoint &p);
 
     static const QString NEW_EFFECT_STRING;
 

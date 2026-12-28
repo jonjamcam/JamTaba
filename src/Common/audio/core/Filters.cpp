@@ -1,8 +1,9 @@
 #include "Filters.h"
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 
-using namespace Audio;
+using audio::Filter;
 
 #define SQUARE(x) ((x) * (x))
 
@@ -12,18 +13,17 @@ using namespace Audio;
 
 Filter::Filter (FilterType type, double samplerate, double frequency, double Q, double gain) :
     sampleRate(samplerate),
-    type(type),
     z1(0.0),
     z2(0.0),
     a1(0.0),
     a2(0.0),
     b0(1.0),
     b1(0.0),
-    b2(0.0)
+    b2(0.0),
+    type(type)
 {
     initialize(type, frequency, Q, gain);
 }
-
 
 void Filter::process(float *data, const quint32 samples)
 {
@@ -35,11 +35,15 @@ void Filter::process(float *data, const quint32 samples)
         data[i] = z;
     }
 
-
     if (!std::isfinite(z1))
         z1 = 0;
     if (!std::isfinite(z2))
         z2 = 0;
+}
+
+void Filter::setFrequency(double newFrequency)
+{
+    initialize(this->type, newFrequency, 1.0, 1.0); // recompute filter coeficients
 }
 
 void Filter::initialize(FilterType type, double freq, double Q, double gain)
@@ -64,7 +68,7 @@ void Filter::initialize(FilterType type, double freq, double Q, double gain)
     const double alpha = sinW0 / (2.0 * Q);
     const double beta = sqrt(A) / Q;
 
-    double a0;
+    double a0 = 0;
 
     switch (type) {
     case LowPass:

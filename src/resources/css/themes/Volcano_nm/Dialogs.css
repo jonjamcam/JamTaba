@@ -1,6 +1,7 @@
 /* Dialogs in Volcano theme
 -------------------------------------*/
 
+PrivateServerWindow,
 PreferencesDialog
 {
     background-color: #BD5A1D;
@@ -10,13 +11,21 @@ QMessageBox,
 QInputDialog,
 MidiToolsDialog,
 UserNameDialog,
-PrivateServerDialog
+PrivateServerDialog,
+#instrumentsMenu,
+ChordProgressionCreationDialog
 {
     border-color: rgb(20, 20, 20);
     color: rgb(220, 220, 220);
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop: 0.5 rgb(239, 114, 24),
         stop: 1.0 rgb(197, 34, 1));
+}
+
+LooperWindow
+{
+    /* using the same bottom pane color */
+    background-color: rgb(227, 183, 153);
 }
 
 PrivateServerDialog #label, #label_2, #label_3
@@ -29,7 +38,14 @@ UserNameDialog #label
     color: black;
 }
 
-PreferencesDialog #tabAudio, #tabMidi, #tabVST, #tabRecording, #tabMetronome
+PreferencesDialog #tabAudio,
+PreferencesDialog #tabMidi,
+PreferencesDialog #tabSync,
+PreferencesDialog #tabVST,
+PreferencesDialog #tabRecording,
+PreferencesDialog #tabMetronome,
+PreferencesDialog #tabLooper,
+PreferencesDialog #tabRemember
 {
     border: none;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -37,8 +53,14 @@ PreferencesDialog #tabAudio, #tabMidi, #tabVST, #tabRecording, #tabMetronome
         stop: 1.0 rgb(197, 34, 1));
 }
 
-PreferencesDialog QComboBox                         /* the colors inside the combo box*/
+/* the colors inside the combo box*/
+
+#tabAudio QComboBox,
+#tabLooper QComboBox,
+#tabMetronome QComboBox
 {
+    border: 1px solid rgba(0, 0, 0, 90);
+    padding: 1px 3px 1px 3px;
     background-color: rgb(254, 181, 102);
     selection-background-color: rgb(179, 89, 37);
     selection-color: rgb(254, 181, 102);
@@ -53,6 +75,20 @@ PreferencesDialog QComboBox QAbstractItemView      /* the colors inside drop dow
     selection-color: rgb(254, 181, 102);
 }
 
+PreferencesDialog QComboBox:disabled,
+PreferencesDialog QLabel:disabled,
+PreferencesDialog QGroupBox#groupBoxBuiltInMetronomes[checked=false],
+PreferencesDialog QGroupBox#groupBoxCustomMetronome[checked=false],
+PreferencesDialog QGroupBox#groupBoxOutputs
+{
+color: rgba(0, 0, 0, 90);
+}
+
+PreferencesDialog QComboBox::down-arrow:disabled
+{
+    image:url(:/images/arrow-down-lighter.png);
+}
+
 PreferencesDialog #vstListWidget
 {
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -63,7 +99,7 @@ PreferencesDialog #vstListWidget
 
 }
 
-MidiToolsDialog #label_5, #labelHigherNote, #labelLowerNote
+MidiToolsDialog #label_5, #labelHigherNote, #labelLowerNote, #checkBoxMidiRouting
 {
     color: rgb(220, 220, 220);
 }
@@ -119,7 +155,8 @@ PluginScanDialog QGroupBox
 
 PrivateServerDialog #comboBoxServers
 {
-    border: 1px solid rgba(0, 0, 0, 30);
+    border: 1px solid rgba(0, 0, 0, 100);
+    padding: 1px 2px 1px 2px;
     background-color: rgb(254, 181, 102);
     color: rgba(0, 0, 0, 220);
     selection-background-color: rgb(254, 181, 102);
@@ -128,10 +165,76 @@ PrivateServerDialog #comboBoxServers
 
 PrivateServerDialog #comboBoxServers:focus
 {
-    border-color: rgba(0, 0, 0, 100);
+    border-color: rgba(0, 0, 0, 160);
     color: black;
     selection-background-color: rgb(179, 89, 37);
     selection-color: rgba(254, 181, 102, 150);
+}
+
+PrivateServerDialog #comboBoxServers::drop-down
+{
+    border: 0px;
+}
+
+PrivateServerDialog #comboBoxServers::down-arrow
+{
+    image:url(:/images/arrow-down.png);
+}
+
+PrivateServerDialog #comboBoxServers::down-arrow:disabled,
+PrivateServerDialog #comboBoxServers::down-arrow:hover
+{
+    image:url(:/images/arrow-down-lighter.png);
+}
+
+#tabAudio QComboBox:focus,
+#tabLooper QComboBox:focus,
+#tabMetronome QComboBox:focus
+{
+    background-color: rgb(179, 89, 37);
+    color: rgb(254, 181, 102);
+}
+
+#tabAudio QComboBox:hover,
+#tabLooper QComboBox:hover,
+#tabMetronome QComboBox:hover
+{
+    background-color: rgb(247, 153, 70);
+}
+
+#tabAudio QComboBox:focus:hover,
+#tabLooper QComboBox:focus:hover,
+#tabMetronome QComboBox:focus:hover
+{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop: 0.0 #B35925,
+        stop: 1.0 #b4673b);
+}
+
+#tabAudio QComboBox::drop-down,
+#tabLooper QComboBox::drop-down,
+#tabMetronome QComboBox::drop-down
+{
+    border: 0px;
+}
+
+#tabAudio QComboBox::down-arrow,
+#tabLooper QComboBox::down-arrow,
+#tabMetronome QComboBox::down-arrow
+{
+    image:url(:/images/arrow-down.png);
+}
+
+#tabAudio QComboBox::down-arrow:disabled,
+#tabLooper QComboBox::down-arrow:disabled,
+#tabMetronome QComboBox::down-arrow:disabled
+{
+    image:url(:/images/arrow-down-lighter.png);
+}
+
+PreferencesDialog QPushButton
+{
+    border: 1px outset rgba(0, 0, 0, 90);
 }
 
 PrivateServerDialog QComboBox QAbstractItemView
@@ -141,6 +244,16 @@ PrivateServerDialog QComboBox QAbstractItemView
     background-color: rgba(254, 181, 102, 150);
     selection-background-color: rgb(179, 89, 37);
     selection-color: rgb(254, 181, 102);
+}
+
+ChordProgressionCreationDialog QComboBox
+{
+    min-width: 20px;
+}
+
+ChordProgressionCreationDialog QComboBox:focus
+{
+    border: 1px solid rgb(255, 50, 50);
 }
 
 BusyDialog

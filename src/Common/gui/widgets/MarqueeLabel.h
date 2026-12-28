@@ -9,7 +9,7 @@ class MarqueeLabel : public QLabel
 
 public:
     explicit MarqueeLabel(QWidget* parent=0);
-    void updateMarquee();//called by an external timer to run the marquee animation. I avoid a internal timer because the Jamtaba MainWindow is running a timer to update the gui elements.
+    void updateMarquee(); // called by an external timer to run the marquee animation. I avoid a internal timer because the Jamtaba MainWindow is running a timer to update the gui elements.
     void setFont(const QFont &);
     static void setTimeBetweenAnimations(quint32 newTime);
 
@@ -25,7 +25,7 @@ private:
     float speedDecay;
 
     static const int MARQUEE_SPEED;
-    static int TIME_BETWEEN_ANIMATIONS;
+    static quint64 TIME_BETWEEN_ANIMATIONS;
 
     quint64 lastUpdate;
     quint64 timeSinceLastAnimation;

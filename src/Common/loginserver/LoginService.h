@@ -2,127 +2,182 @@
 #define LOGIN_SERVICE_H
 
 #include <QObject>
+#include "ProfileAvatar.h"
+#include <QDateTime>
+#ifdef Q_OS_WIN
+#include <QThreadPool>
+#include <atomic>
+#include <memory>
+#endif
+#include <QStringList>
+#include <QHash>
+#include <QSet>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include "ninjam/Server.h"
+#include "ninjam/client/ServerInfo.h"
 
 class NatMap;
 class QTimer;
 
-namespace Login {
+namespace login {
+
+struct Location {
+    float latitude = 0;
+    float longitude = 0;
+    QString countryName;
+    QString countryCode;
+};
+
 class UserInfo
 {
+
 public:
-    UserInfo(long long id, const QString &name, const QString &ip);
-
-    inline QString getIp() const
-    {
-        return ip;
-    }
-
-    inline QString getName() const
-    {
-        return name;
-    }
+    UserInfo(const QString &name, const QString &ip, const QString &countryName, const QString &countryCode, float latitude, float longitude);
+    QString avatarPath;
+    inline QString getIp() const { return ip; }
+    inline QString getName() const { return name; }
+    inline Location getLocation() const { return location; }
 
 private:
-    long long id;
     QString name;
     QString ip;
+    Location location;
 };
+
 // +++++++++++++++++++++++++++++++++++++++++++++++++++
+
 enum class RoomTYPE {
     NINJAM, REALTIME
 };
 
+
 class RoomInfo
 {
+
 public:
-    RoomInfo(long long id, const QString &roomName, int roomPort, RoomTYPE roomType, int maxUsers,
+    RoomInfo(const QString &roomName, int roomPort, int maxUsers,
              const QList<UserInfo> &users, int maxChannels, int bpi, int bpm, const QString &streamUrl);
 
-    RoomInfo(const QString &roomName, int roomPort, RoomTYPE roomType, int maxUsers, int maxChannels = 0);
+    RoomInfo(const QString &roomName, int roomPort, int maxUsers, int maxChannels = 0);
 
-    ~RoomInfo()
-    {
-    }
-
-    inline QString getName() const
-    {
-        return name;
-    }
-
-    inline RoomTYPE getType() const
-    {
-        return type;
-    }
+    QString getName() const;
 
     bool isEmpty() const;
-    inline bool isFull() const
-    {
-        return users.size() >= maxUsers;
-    }
+    bool isFull() const;
+    bool isPrivateServer() const { return isPrivate; }
 
-    inline int getPort() const
-    {
-        return port;
-    }
+    int getPort() const;
 
-    inline QList<UserInfo> getUsers() const
-    {
-        return users;
-    }
+    QList<UserInfo> getUsers() const;
 
-    inline bool hasStream() const
-    {
-        return !streamUrl.isEmpty();
-    }
+    bool hasStream() const;
+    void setListenOverride(const QString &url) { streamUrl = url; manualStream = true; }
+    void setCachedStream(const QString &url) { streamUrl = url; cachedStream = true; }
+    bool hasCachedStream() const { return cachedStream && !manualStream; }
+    bool hasListenOverride() const { return manualStream; }
+    QString getStreamUrl() const;
 
-    inline long long getID() const
-    {
-        return id;
-    }
-
-    inline QString getStreamUrl() const
-    {
-        return streamUrl;
-    }
-
-    inline int getMaxChannels() const
-    {
-        return maxChannels;
-    }
+    int getMaxChannels() const;
 
     int getNonBotUsersCount() const;
-    inline int getMaxUsers() const
-    {
-        return maxUsers;
-    }
+    // Cockos supplies names without locations. Keep them separate from map users.
+    int cockosCapacity = -1;
+    QStringList cockosPlayers;
+    int activityCount() const { return cockosCapacity >= 0 ? cockosPlayers.size() : getNonBotUsersCount(); }
+    int getMaxUsers() const;
 
-    inline int getBpm() const
-    {
-        return bpm;
-    }
+    int getBpm() const;
+    int getBpi() const;
 
-    inline int getBpi() const
-    {
-        return bpi;
-    }
+    QString getUniqueName() const;
+
+    void setPreferredUserCredentials(const QString userName, const QString userPass = QString());
+
+    bool hasPreferredUserCredentials() const;
+
+    QString getPreferredUserName() const { return userCredentials.name; }
+    QString getPreferredUserPass() const { return userCredentials.pass; }
 
 protected:
-    long long id;
+
     QString name;
+
     int port;
-    RoomTYPE type;
+
     int maxUsers;
     int maxChannels;
+
     QList<UserInfo> users;
+
     QString streamUrl;
+    bool manualStream = false;
+    bool cachedStream = false;
+
     int bpi;
     int bpm;
+
+    struct UserCredentials {
+        QString name;
+        QString pass;
+    };
+
+    UserCredentials userCredentials;
+
+    bool isPrivate;
 };
 
+inline bool RoomInfo::isFull() const
+{
+    return maxUsers >= 0 && users.size() >= maxUsers;
+}
+
+inline int RoomInfo::getPort() const
+{
+    return port;
+}
+
+inline QList<UserInfo> RoomInfo::getUsers() const
+{
+    return users;
+}
+
+inline bool RoomInfo::hasStream() const
+{
+    return !streamUrl.isEmpty();
+}
+
+inline QString RoomInfo::getStreamUrl() const
+{
+    return streamUrl;
+}
+
+inline int RoomInfo::getMaxChannels() const
+{
+    return maxChannels;
+}
+
+inline int RoomInfo::getMaxUsers() const
+{
+    return maxUsers;
+}
+
+inline int RoomInfo::getBpm() const
+{
+    return bpm;
+}
+
+inline int RoomInfo::getBpi() const
+{
+    return bpi;
+}
+
+inline QString RoomInfo::getName() const
+{
+    return name;
+}
+
 // +++++++++++++++++++++++++++++++++++++++++++++++++++
+
 class LoginService : public QObject
 {
     Q_OBJECT
@@ -130,57 +185,102 @@ class LoginService : public QObject
 public:
 
     explicit LoginService(QObject *parent = 0);
-    virtual ~LoginService();
-    virtual void connectInServer(const QString &userName, int instrumentID, const QString &channelName,
-                                 const NatMap &localPeerMap, const QString &version, const QString &environment,
-                                 int sampleRate);
-    virtual void disconnectFromServer();
-    inline bool isConnected() const
-    {
-        return connected;
-    }
+    ~LoginService() override;
+    QList<RoomInfo> cachedPublicRooms() const { return lastPublicRooms; }
 
-    QString getChordProgressionFor(const Login::RoomInfo &roomInfo) const;
-    void sendChordProgressionToServer(const QString &userName,
-                                      const QString serverName,
-                                      quint32 serverPort,
-                                      const QString &chordProgression);
+    void setProfilePicturesEnabled(bool enabled);
+    QString avatarStatus() const;
+    bool canRetryPictures() const;
+    void retryPictures();
+    bool profilePicturesEnabled() const { return picturesEnabled; }
+    QImage avatar(const QString &path) const { return thumbnails.value(path).first; }
+    ProfileAvatar mapAvatar(const QString &path) const { return thumbnails.value(path); }
+    ProfileAvatar roomAvatar(const QString& roomKey, const QString& name) const {
+        if (!picturesEnabled || name.isEmpty()) return {};
+        for (const auto& room : lastPublicRooms) {
+            if (room.getUniqueName().compare(roomKey, Qt::CaseInsensitive)) continue;
+            QString path;
+            int matches = 0;
+            for (const auto& user : room.getUsers()) {
+                if (user.getName() != name) continue;
+                if (++matches > 1) return {};
+                path = user.avatarPath;
+            }
+            if (!path.isEmpty()) return mapAvatar(path);
+        }
+        return {};
+    }
+    bool takeFallbackNotice() {
+        if (!noticePending) return false;
+        noticePending = false;
+        return true;
+    }
+    bool cockosOnlyForSession() const { return skipNinbot; }
+    void setCockosOnlyForSession(bool enabled);
+    void startRoomDirectory();
+    void refreshRoomList();
+    void setInJamRoom(bool joined);
+    QString directoryStatus() const;
+    QString directoryStamp() const {
+        if(!lastListReceived.isValid() || (inJamRoom && lastListSource=="Ninbot"))return QString();
+        return lastListSource+" "+lastListReceived.toString("HH:mm:ss");
+    }
+    bool refreshingRooms() const { return roomRequest != nullptr; }
 
 signals:
-    void roomsListAvailable(const QList<Login::RoomInfo> &publicRooms);
-    void incompatibilityWithServerDetected();
-    void newVersionAvailableForDownload();
-    void errorWhenConnectingToServer(const QString &error);
+    void directoryStampChanged();
+    void profilePicturesChanged();
+    void avatarReady(const QString &path);
+    void directoryFallbackChanged(bool active);
+    void roomsListAvailable(const QList<login::RoomInfo> &publicRooms);
+    void newVersionAvailableForDownload(const QString &newVersion, const QString &publicationDate, const QString &versionDetails);
+
 private:
 
-    enum Command {
-        CONNECT, DISCONNECT, REFRESH_ROOMS_LIST
-    };
+    QList<RoomInfo> lastPublicRooms;
+    QNetworkAccessManager httpClient;
+    static const QString LOGIN_SERVER_URL;
+    static const QString VERSION_SERVER_URL;
 
-    QNetworkAccessManager *httpClient;
-    QNetworkReply *pendingReply;
-    QNetworkReply *sendCommandToServer(const QUrlQuery &, bool synchronous = false);
-    static const QString SERVER;
-    bool connected;
-    void handleJson(const QString &json);
+    static const int REFRESH_PERIOD = 60000;
+    static const int COCKOS_REFRESH_PERIOD = 30000;
+    int directoryPeriod() const { return usingFallback && !skipNinbot ? COCKOS_REFRESH_PERIOD : REFRESH_PERIOD; }
+    QTimer *refreshTimer;
+    bool inJamRoom = false;
+    bool automaticRefreshPaused() const { return inJamRoom && skipNinbot; }
+    bool directoryStarted = false;
+    bool retryStartupNinbot = false;
+
+    enum class Directory { Ninbot, CockosText, CockosHtml };
+    void requestRooms(Directory source, bool manual = false);
+    QList<RoomInfo> parseRooms(Directory source, const QByteArray &data);
+    QDateTime lastListReceived;
+    QString lastListSource;
+    bool lastRefreshFailed = false;
+    bool usingFallback = false;
+    bool noticePending = false;
+    bool retryAfterManual = false;
+    QHash<QString, ProfileAvatar> thumbnails;
+    void cacheAvatar(const QString& path, ProfileAvatar image);
+    QString lastAvatarError;
+    bool picturesEnabled = false;
+    unsigned avatarGeneration = 0;
+    QSet<QNetworkReply*> avatarRequests;
+    QSet<QString> pendingAvatars;
+#ifdef Q_OS_WIN
+    QThreadPool photoPool;
+    std::shared_ptr<std::atomic_bool> cancelPhotos = std::make_shared<std::atomic_bool>(false);
+    void fetchWindowsPhoto(const QString &path, unsigned generation);
+#endif
+    void fetchAvatars();
+    bool skipNinbot = false;
+    Directory pendingSource = Directory::Ninbot;
+    QNetworkReply *roomRequest = nullptr;
+    void handleVersionJson(const QJsonObject &root);
 
     RoomInfo buildRoomInfoFromJson(const QJsonObject &json);
-
-    static const int REFRESH_PERIOD = 30000;
-    QTimer *refreshTimer;
-
-    QMap<QString, QString> lastChordProgressions;
-    static QString getRoomInfoUniqueName(const Login::RoomInfo &roomInfo);
-
-private slots:
-    void connectedSlot();
-    void roomsListReceivedSlot();
-
-    void errorSlot(QNetworkReply::NetworkError error);
-    void connectNetworkReplySlots(QNetworkReply *reply, Command command);
-
-    void refreshTimerSlot();
 };
-}
+
+} // namespace
 
 #endif

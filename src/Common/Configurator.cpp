@@ -1,20 +1,62 @@
+#include <QtGlobal>
+
+#ifdef Q_OS_WIN
+    #include "log/stackwalker/WindowsStackWalker.h"
+#endif
+
 #include "Configurator.h"
+#include "gui/ThemePaths.h"
+#include <QDirIterator>
 #include <QFile>
 #include <QDebug>
 #include <QApplication>
 #include <QStandardPaths>
+#include <QTime>
+#include <QRegularExpression>
+
+#include <csignal>
 
 #include "log/Logging.h"
 
 QScopedPointer<Configurator> Configurator::instance(nullptr);
+const QString Configurator::LOG_FILE = "log.txt";
 
 const QString Configurator::PRESETS_FOLDER_NAME = "Presets";
 const QString Configurator::CACHE_FOLDER_NAME = "Cache";
 const QString Configurator::LOG_CONFIG_FILE_NAME = "logging.ini";
 const QString Configurator::THEMES_FOLDER_NAME = "Themes";
 const QString Configurator::THEMES_FOLDER_IN_RESOURCES = ":/css/themes";
+const QString Configurator::PRIVATE_SERVERS_FILE_NAME = "private_servers.json";
 
-void Configurator::LogHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
+// from https://sites.google.com/a/embeddedlab.org/community/technical-articles/qt/qt-posts/howtodocoloredloggingusingqtdebug
+#define COLOR_DEBUG         "\033[35;1m"
+#define COLOR_DEBUG_MIDI    "\033[32;1m"
+#define COLOR_DEBUG_AUDIO   "\033[35;1m"
+#define COLOR_DEBUG_GUI     "\033[36;1m"
+#define COLOR_WARN          "\033[33;1m"
+#define COLOR_CRITICAL      "\033[31;1m"
+#define COLOR_FATAL         "\033[31;1m"
+#define COLOR_RESET         "\033[0m"
+
+QString Configurator::getDebugColor(const QMessageLogContext &context)
+{
+    QString category(context.category);
+    if (category == QString(jtMidi().categoryName()))
+        return COLOR_DEBUG_MIDI;
+    else if (category == QString(jtAudio().categoryName()))
+        return COLOR_DEBUG_AUDIO;
+    else if (category == QString(jtGUI().categoryName()))
+        return COLOR_DEBUG_GUI;
+
+    return COLOR_DEBUG;
+}
+
+QString Configurator::getPrivateServersFilePath() const
+{
+    return getBaseDir().filePath(PRIVATE_SERVERS_FILE_NAME);
+}
+
+void Configurator::logHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
     QByteArray localMsg = msg.toLocal8Bit();
     QString stringMsg;
@@ -26,33 +68,46 @@ void Configurator::LogHandler(QtMsgType type, const QMessageLogContext &context,
     else
         file = fullFileName;
 
+    QString messageType;
+    QString messageColor;
+
     QTextStream stream(&stringMsg);
     switch (type) {
     case QtDebugMsg:
-        stream << context.category << ".DEBUG:  " << localMsg.constData() << " "  << " in "
-               << file << " " << context.line << endl;
+        messageType = "DEBUG   ";
+        messageColor = getDebugColor(context);
         break;
     case QtWarningMsg:
-        stream << context.category << ".WARNING:  " << localMsg.constData() <<  context.function
-               <<  " " << file << context.line << endl << endl;
+        messageType = "WARNING ";
+        messageColor = COLOR_WARN;
         break;
     case QtCriticalMsg:
-        stream << context.category << ".CRITICAL:  " << localMsg.constData() <<  context.function
-               << " " << file << context.line << endl << endl;
+        messageType = "CRITICAL";
+        messageColor = COLOR_CRITICAL;
         break;
     case QtFatalMsg:
-        stream << context.category  << ".FATAL:  " << localMsg.constData() << context.function
-               << file << context.line << endl << endl;
+        messageType = "FATAL   ";
+        messageColor = COLOR_FATAL;
         break;
     default:
-        stream << context.category << ".INFO:  " << localMsg.constData() <<endl;
+        messageType = "INFO    ";
+        messageColor = COLOR_RESET;
+        break;
     }
+
+    QString timeStamp(QTime::currentTime().toString("hh:mm:ss:zzz"));
+
+    stream << messageColor
+           << QString(QString(context.category) + "." + messageType).leftJustified(17, ' ')
+           << " [" << timeStamp << "] "
+           << localMsg.constData()
+           << COLOR_RESET << " [" << file << ", line " << context.line << "]" << endl;
 
     QTextStream(stdout) << stringMsg;
 
     Configurator *configurator = Configurator::getInstance();
     QDir logDir = configurator->getBaseDir();
-    QString path = logDir.absoluteFilePath("log.txt");
+    QString path = logDir.absoluteFilePath(Configurator::LOG_FILE);
 
     QFile outFile(path);
     QIODevice::OpenMode ioFlags = QIODevice::WriteOnly;
@@ -64,18 +119,35 @@ void Configurator::LogHandler(QtMsgType type, const QMessageLogContext &context,
     }
     if (outFile.open(ioFlags)) {
         QTextStream ts(&outFile);
-        ts << stringMsg;
+        ts << stringMsg.replace(QRegularExpression("\\033\\[[0-6]{1,2}(;1)?m"), ""); // remove ANSI color codes from log file
     }
 
     if (type == QtFatalMsg)
         abort();
 }
 
+QStringList Configurator::loadPreviousLogContent() const
+{
+    QStringList logContent;
+
+    QDir logDir = getBaseDir();
+    QFile inputFile(logDir.absoluteFilePath(Configurator::LOG_FILE));
+    if (inputFile.open(QIODevice::ReadOnly)) {
+        QTextStream stream(&inputFile);
+
+        while (!stream.atEnd())
+            logContent << stream.readLine();
+
+        inputFile.close();
+    }
+
+    return logContent;
+}
+
 Configurator::Configurator() :
     logConfigFileName(LOG_CONFIG_FILE_NAME),
     logFileCreated(false)
 {
-
 }
 
 // -------------------------------------------------------------------------------
@@ -83,6 +155,7 @@ Configurator *Configurator::getInstance()
 {
     if (Configurator::instance.isNull())
         instance.reset(new Configurator());
+
     return instance.data();
 }
 
@@ -95,7 +168,7 @@ QStringList Configurator::getPresetFilesNames(bool fullpath)
     QFileInfoList fileInfos = presetsDir.entryInfoList(nameFilters, filters, sort);
 
     QStringList filesPaths;
-    foreach (const QFileInfo &item, fileInfos) {
+    for (const QFileInfo &item : fileInfos) {
         if (item.isFile()) {
             if (fullpath)
                 filesPaths.append(item.absoluteFilePath());
@@ -106,34 +179,122 @@ QStringList Configurator::getPresetFilesNames(bool fullpath)
     return filesPaths;
 }
 
-bool Configurator::needExportThemes() const
-{
-    return themesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
-}
-
 QDir Configurator::getApplicationDataDir()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::DataLocation);
+    QDir dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (!dir.exists())
+        dir.mkpath(".");
+
+    return dir;
+}
+
+void Configurator::signalHandler(int signal)
+{
+    qCritical() << "Configurator::signalHandler signal:" << signal;
+
+    terminateHandler();
+
+    exit(signal);
+}
+
+void Configurator::terminateHandler()
+{
+#ifdef Q_OS_WIN
+    WindowsStackWalker stackWalker;
+    stackWalker.ShowCallstack();
+#endif
 }
 
 bool Configurator::setUp()
 {
     initializeDirs(); // directories initialization is different in Standalone and VstPlugin. Check the files ConfiguratorStandalone.cpp and VstPlugin.cpp
 
+    lastLogFileContent = loadPreviousLogContent();
+
+    exportLogIniFile(); // copy log config file from resources to user hard disk
+
+    exportPrivateServersExampleFile();
+
+    setupLogConfigFile();
+
+    std::set_terminate(Configurator::terminateHandler);
+
+    std::signal(SIGABRT, Configurator::signalHandler); // Abnormal termination of the program, such as a call to abort.
+    std::signal(SIGFPE, Configurator::signalHandler);  // An erroneous arithmetic operation, such as a divide by zero or an operation resulting in overflow.
+    std::signal(SIGILL, Configurator::signalHandler);  // Detection of an illegal instruction.
+    std::signal(SIGINT, Configurator::signalHandler);  // Receipt of an interactive attention signal.
+    std::signal(SIGSEGV, Configurator::signalHandler); // An invalid access to storage.
+    std::signal(SIGTERM, Configurator::signalHandler); // A termination request sent to the program.
+
+#ifdef Q_OS_WIN
+    SetUnhandledExceptionFilter(WindowsStackWalker::topLevelExceptionHandler);
+#endif
+
     // themes dir is the same for Standalone and Vst plugin
-    themesDir = QDir(getApplicationDataDir().absoluteFilePath(THEMES_FOLDER_NAME));
+    themesDir = theme::library();
 
     if (!folderTreeExists())
         createFoldersTree();
 
-    exportLogIniFile(); //copy log config file from resources to user hard disk
+    migrateStandaloneThemes(QDir(getApplicationDataDir().filePath(THEMES_FOLDER_NAME)));
+    exportThemes();
 
-    if (needExportThemes()) // copy default themes from resources to user hard disk
-        exportThemes();
-
-    setupLogConfigFile();
+    qInfo() << "JamTaba Base dir:" << baseDir.absolutePath();
 
     return true;
+}
+
+QDir Configurator::createPresetsDir(const QDir &baseDir)
+{
+    QString presetsFolder(PRESETS_FOLDER_NAME);
+    if (QSysInfo::buildCpuArchitecture().endsWith("64"))   /** 32 and 64 bits presets are not compatible - issue #587 https://github.com/elieserdejesus/JamTaba/issues/587 **/
+        presetsFolder += "_x64"; /** using a different folder for 64 bits presets **/
+    return QDir(baseDir.absoluteFilePath(presetsFolder));
+}
+
+void Configurator::exportThemeFile(const QString &themeName, const QFileInfo &source, const QFileInfo &destination) const
+{
+    // Installed themes are user-editable. Only seed missing files, even after upgrades.
+    if (!destination.exists()) {
+        if (QFile::copy(source.absoluteFilePath(), destination.absoluteFilePath())) {
+            qDebug() << "\tExporting " << themeName << source.fileName() << " to " << destination.absolutePath();
+
+            bool permissionSetted = QFile(destination.absoluteFilePath()).setPermissions(
+                QFile::ReadOwner | QFile::WriteOwner);
+            if (!permissionSetted)
+                qCritical() << "Can't set permission in file " << destination.absoluteFilePath();
+        } else {
+            qCritical() << "Can't copy " << source.absoluteFilePath() << " to " << destination.absoluteFilePath();
+        }
+    }
+}
+
+// Copy once, before seeding defaults. Keep the legacy library intact for older builds.
+void Configurator::migrateStandaloneThemes(const QDir& legacy) const
+{
+    QFile marker(themesDir.filePath(".standalone-imported"));
+    if (!legacy.exists() || legacy == themesDir || marker.exists()) return;
+    const auto flags = QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    bool complete = true;
+    for (const auto& name : legacy.entryList(QDir::Dirs | flags)) {
+        const QDir source(legacy.filePath(name));
+        if (source.entryList({"*.css"}, QDir::Files | flags).isEmpty()) continue;
+        const QDir target(themesDir.filePath(name));
+        if (QFileInfo(target.path()).isSymLink()) continue;
+        QDirIterator files(source.path(), QDir::Files | flags, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const auto file = files.next();
+            const auto relative = source.relativeFilePath(file);
+            const QFileInfo dest(target.filePath(relative));
+            if (dest.exists() || dest.isSymLink()) continue;
+            if (!dest.dir().mkpath(".") || !QFile::copy(file, dest.filePath())) {
+                complete = false;
+                qWarning() << "Could not migrate theme file" << file;
+            }
+        }
+    }
+    if (complete && !marker.open(QIODevice::WriteOnly))
+        qWarning() << "Could not mark theme migration complete" << marker.fileName();
 }
 
 void Configurator::exportThemes() const
@@ -141,24 +302,41 @@ void Configurator::exportThemes() const
     // copy default themes from resources to user hard disk
     QDir resourceDir(THEMES_FOLDER_IN_RESOURCES);
     QDir themesDir = getThemesDir();
-    qDebug() << "Exporting themes from " << resourceDir.absolutePath() << " to " << themesDir.absolutePath();
     QStringList themesInResources = resourceDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+
     for (const QString &themeDir : themesInResources) {
-        QDir themeFolderInResources(resourceDir.absoluteFilePath(themeDir));
-        themesDir.mkdir(themeDir);
         QDir destinationDir(themesDir.absoluteFilePath(themeDir));
-        qDebug() << "Exporting theme " << themeDir << " from " << themeFolderInResources.absolutePath() << " to " << destinationDir.absolutePath();
+        if (!destinationDir.exists())
+            themesDir.mkdir(themeDir);
+
+        QDir themeFolderInResources(resourceDir.absoluteFilePath(themeDir));
+
         QString fullPath = themeFolderInResources.absolutePath() + "/css/themes/" + themeDir;
         QDir pathInResources(fullPath);
-        QStringList themeFiles = pathInResources.entryList(QDir::Files); // css files
-        for (const QString &themeCSSFile : themeFiles) {
-            QString sourcePath = pathInResources.absoluteFilePath(themeCSSFile);
-            QString destinationPath = destinationDir.absoluteFilePath(themeCSSFile);
-            if (QFile::copy(sourcePath, destinationPath))
-                QFile(destinationPath).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-            else
-                qDebug(jtConfigurator) << "Can't copy " << sourcePath << " to " << destinationPath;
+        QStringList themeFiles = pathInResources.entryList(); // files and folders
 
+        for (const QString &themeFile : themeFiles) {
+            QFileInfo sourceFileInfo(pathInResources.absoluteFilePath(themeFile));
+            QFileInfo destinationFileInfo(destinationDir.absoluteFilePath(themeFile));
+
+            if (sourceFileInfo.isFile()) {
+                exportThemeFile(themeDir, sourceFileInfo, destinationFileInfo);
+            } else { // a folder inside theme folder (images, fonts, etc.)
+                QString folderName = sourceFileInfo.baseName();
+                QDir sourceFolder(QDir(sourceFileInfo.absolutePath()).absoluteFilePath(folderName));
+                auto files = sourceFolder.entryInfoList(QDir::Files);
+                if (!files.isEmpty()) {
+                    if (!destinationFileInfo.exists())
+                        destinationFileInfo.absoluteDir().mkdir(folderName);
+
+                    QDir destDir(destinationFileInfo.absoluteDir().absoluteFilePath(folderName));
+
+                    for (auto file : files) {
+                        destinationFileInfo = QFileInfo(destDir.absoluteFilePath(file.fileName()));
+                        exportThemeFile(themeDir, file, destinationFileInfo);
+                    }
+                }
+            }
         }
     }
 }
@@ -168,7 +346,9 @@ void Configurator::setupLogConfigFile()
     QString logConfigFilePath = baseDir.absoluteFilePath(logConfigFileName);
     if (!logConfigFilePath.isEmpty()) {
         qputenv("QT_LOGGING_CONF", QByteArray(logConfigFilePath.toUtf8()));
-        qInstallMessageHandler(&Configurator::LogHandler);
+        qInstallMessageHandler(&Configurator::logHandler);
+    } else {
+        qCritical() << "Logging config file path is empty!";
     }
 }
 
@@ -177,30 +357,38 @@ void Configurator::createFoldersTree()
     qWarning(jtConfigurator) << " Creating folders tree...";
 
     if (!baseDir.exists()) {
-        baseDir.mkpath(".");
-        qCDebug(jtConfigurator) << "Base dir created in " << baseDir.absolutePath();
+        if (baseDir.mkpath("."))
+            qCDebug(jtConfigurator) << "Base dir created in " << baseDir.absolutePath();
+        else
+            qCDebug(jtConfigurator) << "Can´t create Base dir in " << baseDir.absolutePath();
     }
 
     if (!cacheDir.exists()) {
-        cacheDir.mkpath(".");
-        qCDebug(jtConfigurator) << "Cache dir created in " << cacheDir.absolutePath();
+        if (cacheDir.mkpath("."))
+            qCDebug(jtConfigurator) << "Cache dir created in " << cacheDir.absolutePath();
+        else
+            qCDebug(jtConfigurator) << "Can´t create Cache dir in " << cacheDir.absolutePath();
     }
 
     if (!presetsDir.exists()) {
-        presetsDir.mkpath(".");
-        qCDebug(jtConfigurator) << "Standalone presets dir created in " << presetsDir.absolutePath();
+        if (presetsDir.mkpath("."))
+            qCDebug(jtConfigurator) << "Standalone presets dir created in "
+                                    << presetsDir.absolutePath();
+        else
+            qCDebug(jtConfigurator) << "Can´t create PRESETS dir in " << presetsDir.absolutePath();
     }
 
     if (!themesDir.exists()) {
-        themesDir.mkpath(".");
-        qCDebug(jtConfigurator) << "Themes dir created in " << themesDir.absolutePath();
+        if (themesDir.mkpath("."))
+            qCDebug(jtConfigurator) << "Themes dir created in " << themesDir.absolutePath();
+        else
+            qCDebug(jtConfigurator) << "Can´t create Themes dir in " << themesDir.absolutePath();
     }
 }
 
 bool Configurator::folderTreeExists() const
 {
     if (!presetsDir.exists() || !cacheDir.exists() || !themesDir.exists()) {
-
         if (!presetsDir.exists())
             qWarning(jtConfigurator) << "Presets dir don't exist !";
 
@@ -218,16 +406,38 @@ bool Configurator::folderTreeExists() const
 // copy the logging.ini from resources to application writable path, so user can tweak the Jamtaba log
 void Configurator::exportLogIniFile()
 {
-    QString logConfigFilePath = baseDir.absoluteFilePath(logConfigFileName);
-    if (!QFile(logConfigFilePath).exists()) {
-        qDebug(jtConfigurator) << "Log Ini file don't exist in' :"<<logConfigFilePath;
+    QString logConfigFilePath(baseDir.absoluteFilePath(logConfigFileName));
 
-        //copy the log config file from resources to 'filePath'
-        bool result = QFile::copy(":/" + logConfigFileName, logConfigFilePath);
+    QFile file(logConfigFilePath);
+    if (!file.exists()) {
+        qDebug(jtConfigurator) << "Log Ini file don't exist in' :" << logConfigFilePath;
+
+        // copy the log config file from resources to 'filePath'
+        QFile logFile(":/" + logConfigFileName);
+        bool result = logFile.copy(logConfigFilePath);
         if (result)
-            qDebug(jtConfigurator) << "Log Config file copied in :"<<logConfigFilePath;
+            qDebug(jtConfigurator) << "Log Config file copied in :" << logConfigFilePath;
         else
-            qDebug(jtConfigurator) << "FAILED to copy the log config file in :"<<logConfigFilePath;
+            qDebug(jtConfigurator) << "FAILED to copy the log config file in :" << logConfigFilePath << "Error:" << logFile.errorString();
+    }
+}
+
+void Configurator::exportPrivateServersExampleFile()
+{
+    QString privateServerFileExample = "private_servers_example.json";
+    QString privateServersExampleFilePath(baseDir.absoluteFilePath(privateServerFileExample));
+
+    QFile file(privateServersExampleFilePath);
+    if (!file.exists()) {
+        qDebug(jtConfigurator) << "Private servers example file file don't exist in' :" << privateServersExampleFilePath;
+
+        // copy the example file from resources to 'filePath'
+        QFile file(":/" + privateServerFileExample);
+        bool result = file.copy(privateServersExampleFilePath);
+        if (result)
+            qDebug(jtConfigurator) << "Private servers example file copied in :" << privateServersExampleFilePath;
+        else
+            qDebug(jtConfigurator) << "FAILED to copy the Private servers example file in :" << privateServersExampleFilePath << "Error:" << file.errorString();
     }
 }
 
@@ -254,10 +464,7 @@ void Configurator::deletePreset(const QString &name)
         qDebug() << "!!! Could not delete Preset " << name;
 }
 
-// -------------------------------------------------------------------------------
-
 Configurator::~Configurator()
 {
+    //
 }
-
-// -------------------------------------------------------------------------------

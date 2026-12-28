@@ -1,10 +1,16 @@
 #include "BaseTrackView.h"
+
 #include "MainController.h"
+#include "Utils.h"
+#include "audio/core/AudioPeak.h"
+#include "audio/core/AudioNode.h"
+#include "widgets/BoostSpinBox.h"
+#include "widgets/PeakMeter.h"
+#include "IconFactory.h"
+
 #include <QStyleOption>
 #include <QPainter>
 #include <QDebug>
-#include "Utils.h"
-#include "PeakMeter.h"
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -13,71 +19,59 @@
 #include <QButtonGroup>
 #include <QEvent>
 
-const QColor BaseTrackView::DB_TEXT_COLOR = QColor(0, 0, 0, 120);
-const int BaseTrackView::FADER_HEIGHT = 12;
+const uint BaseTrackView::FADER_HEIGHT = 12;
 
 const int BaseTrackView::NARROW_WIDTH = 85;
 const int BaseTrackView::WIDE_WIDTH = 120;
 
-QMap<long, BaseTrackView *> BaseTrackView::trackViews;// static map to quick lookup the views
+QMap<long, BaseTrackView *> BaseTrackView::trackViews; // static map to quick lookup the views
 
-BaseTrackView::BaseTrackView(Controller::MainController *mainController, long trackID) :
+using audio::AudioNode;
+using controller::MainController;
+
+// -----------------------------------------------------------------------------------------
+
+BaseTrackView::BaseTrackView(MainController *mainController, long trackID) :
     mainController(mainController),
     trackID(trackID),
     activated(true),
     narrowed(false),
-    drawDbValue(true)
+    tintColor(Qt::black)
 {
     createLayoutStructure();
     setupVerticalLayout();
 
-    QObject::connect(muteButton, SIGNAL(clicked()), this, SLOT(toggleMuteStatus()));
-    QObject::connect(soloButton, SIGNAL(clicked()), this, SLOT(toggleSoloStatus()));
-    QObject::connect(levelSlider, SIGNAL(valueChanged(int)), this, SLOT(setGain(int)));
-    QObject::connect(panSlider, SIGNAL(valueChanged(int)), this, SLOT(setPan(int)));
-    QObject::connect(buttonBoostZero, SIGNAL(clicked(bool)), this,
-                     SLOT(updateBoostValue()));
-    QObject::connect(buttonBoostMinus12, SIGNAL(clicked(bool)), this,
-                     SLOT(updateBoostValue()));
-    QObject::connect(buttonBoostPlus12, SIGNAL(clicked(bool)), this, SLOT(
-                         updateBoostValue()));
+    // Display-only local strips have no controller or live track ID.
+    if (!mainController)
+        return;
 
-    panSlider->installEventFilter(this);
-    levelSlider->installEventFilter(this);
-    peaksDbLabel->installEventFilter(this);
+    connect(muteButton, &QPushButton::clicked, this, &BaseTrackView::toggleMuteStatus);
+    connect(soloButton, &QPushButton::clicked, this, &BaseTrackView::toggleSoloStatus);
+    connect(levelSlider, &QSlider::valueChanged, this, &BaseTrackView::setGain);
+    connect(panSlider, &QSlider::valueChanged, this, &BaseTrackView::setPan);
+    connect(boostSpinBox, &BoostSpinBox::boostChanged, this, &BaseTrackView::updateBoostValue);
 
     // add in static map
-    trackViews.insert(trackID, this);
+    BaseTrackView::trackViews.insert(trackID, this);
+}
 
-    QButtonGroup *boostButtonGroup = new QButtonGroup(this);
-    boostButtonGroup->addButton(buttonBoostMinus12);
-    boostButtonGroup->addButton(buttonBoostZero);
-    boostButtonGroup->addButton(buttonBoostPlus12);
-
-    buttonBoostZero->setChecked(true);
-
-    setAttribute(Qt::WA_NoBackground);
+void BaseTrackView::setTintColor(const QColor &color)
+{
+    this->tintColor = color;
 }
 
 void BaseTrackView::setupVerticalLayout()
 {
-    setSizePolicy(QSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding));
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
 
     levelSlider->setOrientation(Qt::Vertical);
-    levelSliderLayout->setDirection(QBoxLayout::TopToBottom);
-
-    peakMeterRight->setSizePolicy(QSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding));
-    peakMeterLeft->setSizePolicy(QSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding));
-    peakMeterLeft->setOrientation(Qt::Vertical);
-    peakMeterRight->setOrientation(Qt::Vertical);
-    metersLayout->setDirection(QHBoxLayout::LeftToRight);
-    meterWidgetsLayout->setDirection(QHBoxLayout::TopToBottom);
+    levelSlider->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
 
     muteSoloLayout->setDirection(QBoxLayout::TopToBottom);
-    boostWidgetsLayout->setDirection(QBoxLayout::TopToBottom);
 
-    mainLayout->setVerticalSpacing(12);
-    mainLayout->setContentsMargins(3, 12, 3, 3);
+    mainLayout->setVerticalSpacing(9);
+    mainLayout->setContentsMargins(3, 0, 3, 3);
+    mainLayout->setColumnStretch(0, 1);
 }
 
 void BaseTrackView::createLayoutStructure()
@@ -92,15 +86,15 @@ void BaseTrackView::createLayoutStructure()
 
     labelPanL = new QLabel();
     labelPanL->setObjectName(QStringLiteral("labelPanL"));
-    labelPanL->setSizePolicy(QSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred));
+    labelPanL->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     labelPanL->setAlignment(Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter);
 
     labelPanR = new QLabel();
     labelPanR->setObjectName(QStringLiteral("labelPanR"));
-    labelPanR->setSizePolicy(QSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred));
+    labelPanR->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     labelPanR->setAlignment(Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter);
 
-    panSlider = new QSlider();
+    panSlider = new PanSlider();
     panSlider->setObjectName(QStringLiteral("panSlider"));
     panSlider->setMinimum(-4);
     panSlider->setMaximum(4);
@@ -110,47 +104,11 @@ void BaseTrackView::createLayoutStructure()
     panWidgetsLayout->addWidget(panSlider);
     panWidgetsLayout->addWidget(labelPanR);
 
-    levelSlider = new QSlider();
+    levelSlider = new AudioSlider();
     levelSlider->setObjectName(QStringLiteral("levelSlider"));
-    levelSlider->setSizePolicy(QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
-    levelSlider->setMaximum(120);
+    levelSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     levelSlider->setValue(100);
     levelSlider->setTickPosition(QSlider::NoTicks);
-
-    levelSliderLayout = new QVBoxLayout();
-    levelSliderLayout->setSpacing(2);
-    levelSliderLayout->setContentsMargins(0, 0, 0, 0);
-    QLabel *highLevelIcon = new QLabel();
-    QLabel *lowLevelIcon = new QLabel();
-    highLevelIcon->setPixmap(QPixmap(":/images/level high.png"));
-    lowLevelIcon->setPixmap(QPixmap(":/images/level low.png"));
-    highLevelIcon->setAlignment(Qt::AlignCenter);
-    lowLevelIcon->setAlignment(Qt::AlignCenter);
-
-    levelSliderLayout->addWidget(highLevelIcon);
-    levelSliderLayout->addWidget(levelSlider);
-    levelSliderLayout->addWidget(lowLevelIcon);
-
-    peakMeterLeft = new AudioMeter(this);
-    peakMeterLeft->setObjectName(QStringLiteral("peakMeterLeft"));
-    peakMeterRight = new AudioMeter(this);
-    peakMeterRight->setObjectName(QStringLiteral("peakMeterRight"));
-
-    metersLayout = new QHBoxLayout();
-    metersLayout->setSpacing(1);
-    metersLayout->setContentsMargins(0, 0, 0, 0);
-    metersLayout->addWidget(peakMeterLeft);
-    metersLayout->addWidget(peakMeterRight);
-
-    peaksDbLabel = new QLabel();
-    peaksDbLabel->setObjectName(QStringLiteral("peaksDbLabel"));
-    peaksDbLabel->setSizePolicy(QSizePolicy(QSizePolicy::Minimum, QSizePolicy::Maximum));
-
-    meterWidgetsLayout = new QVBoxLayout();
-    meterWidgetsLayout->setSpacing(1);
-    meterWidgetsLayout->setContentsMargins(0, 0, 0, 0);
-    meterWidgetsLayout->addLayout(metersLayout, 1);
-    meterWidgetsLayout->addWidget(peaksDbLabel);
 
     muteButton = new QPushButton();
     muteButton->setObjectName(QStringLiteral("muteButton"));
@@ -166,54 +124,22 @@ void BaseTrackView::createLayoutStructure()
     muteSoloLayout = new QBoxLayout(QBoxLayout::TopToBottom);
     muteSoloLayout->setSpacing(1);
     muteSoloLayout->setContentsMargins(0, 0, 0, 0);
-    muteSoloLayout->addWidget(soloButton);
-    muteSoloLayout->addWidget(muteButton);
+    muteSoloLayout->addWidget(muteButton, 0, Qt::AlignCenter);
+    muteSoloLayout->addWidget(soloButton, 0, Qt::AlignCenter);
 
-    boostWidgetsLayout = new QBoxLayout(QBoxLayout::TopToBottom);
-    boostWidgetsLayout->setSpacing(0);
-    boostWidgetsLayout->setContentsMargins(0, 0, 0, 0);
-
-    buttonBoostPlus12 = new QPushButton();
-    buttonBoostPlus12->setObjectName(QStringLiteral("buttonBoostPlus12"));
-    buttonBoostPlus12->setCheckable(true);
-    buttonBoostPlus12->setText("+12");
-
-    buttonBoostZero = new QPushButton();
-    buttonBoostZero->setObjectName(QStringLiteral("buttonBoostZero"));
-    buttonBoostZero->setCheckable(true);
-    buttonBoostZero->setText("0");
-
-    buttonBoostMinus12 = new QPushButton();
-    buttonBoostMinus12->setObjectName(QStringLiteral("buttonBoostMinus12"));
-    buttonBoostMinus12->setCheckable(true);
-    buttonBoostMinus12->setText("-12");
-
-    QButtonGroup *buttonGroup = new QButtonGroup(this);
-    buttonGroup->addButton(buttonBoostMinus12);
-    buttonGroup->addButton(buttonBoostPlus12);
-    buttonGroup->addButton(buttonBoostZero);
-
-    boostWidgetsLayout->addWidget(buttonBoostPlus12);
-    boostWidgetsLayout->addWidget(buttonBoostZero);
-    boostWidgetsLayout->addWidget(buttonBoostMinus12);
-
-    primaryChildsLayout = new QVBoxLayout();
-    primaryChildsLayout->setSpacing(12);
-    primaryChildsLayout->setContentsMargins(0, 0, 0, 0);
+    boostSpinBox = new BoostSpinBox(this);
 
     secondaryChildsLayout = new QVBoxLayout();
-    secondaryChildsLayout->setSpacing(12);
+    secondaryChildsLayout->setSpacing(6);
     secondaryChildsLayout->setContentsMargins(0, 0, 0, 0);
 
-    primaryChildsLayout->addLayout(panWidgetsLayout);
-    primaryChildsLayout->addLayout(levelSliderLayout, 1);
-
-    secondaryChildsLayout->addLayout(meterWidgetsLayout);
-    secondaryChildsLayout->addLayout(boostWidgetsLayout);
     secondaryChildsLayout->addLayout(muteSoloLayout);
+    secondaryChildsLayout->addWidget(boostSpinBox, 0, Qt::AlignCenter);
 
-    mainLayout->addLayout(primaryChildsLayout, 0, 0);
-    mainLayout->addLayout(secondaryChildsLayout, 0, 1);
+    mainLayout->addLayout(panWidgetsLayout, 0, 0, 1, 2);
+    levelLayout = levelSlider->createFaderLayout(tr("Channel"), muteSoloLayout);
+    mainLayout->addLayout(levelLayout, 1, 0);
+    mainLayout->addLayout(secondaryChildsLayout, 1, 1, 1, 1, Qt::AlignBottom);
 
     translateUI();
 }
@@ -225,20 +151,19 @@ void BaseTrackView::translateUI()
 
     muteButton->setText(tr("M"));
     soloButton->setText(tr("S"));
+
+    boostSpinBox->updateToolTip();
 }
 
 void BaseTrackView::bindThisViewWithTrackNodeSignals()
 {
-    Audio::AudioNode *trackNode = mainController->getTrackNode(trackID);
+    auto trackNode = mainController->getTrackNode(trackID);
     Q_ASSERT(trackNode);
-    QObject::connect(trackNode, SIGNAL(gainChanged(float)), this, SLOT(setGainSliderPosition(
-                                                                           float)));
-    QObject::connect(trackNode, SIGNAL(panChanged(float)), this,
-                     SLOT(setPanKnobPosition(float)));
-    QObject::connect(trackNode, SIGNAL(muteChanged(bool)), this,
-                     SLOT(setMuteStatus(bool)));
-    QObject::connect(trackNode, SIGNAL(soloChanged(bool)), this,
-                     SLOT(setSoloStatus(bool)));
+    connect(trackNode, &AudioNode::gainChanged, this, &BaseTrackView::setGainSliderPosition);
+    connect(trackNode, &AudioNode::panChanged, this, &BaseTrackView::setPanKnobPosition);
+    connect(trackNode, &AudioNode::muteChanged, this, &BaseTrackView::setMuteStatus);
+    connect(trackNode, &AudioNode::soloChanged, this, &BaseTrackView::setSoloStatus);
+    connect(trackNode, &AudioNode::boostChanged, this, &BaseTrackView::setBoostStatus);
 }
 
 // ++++++  signals emitted by Audio Node +++++++
@@ -251,6 +176,11 @@ changed only by user mouse interaction, these values can be changed using anothe
 methods (like midi messages).
 
 */
+
+void BaseTrackView::setBoostStatus(float newBoostValue)
+{
+    boostSpinBox->setBoostDb(newBoostValue > 0 ? qRound(Utils::linearToDb(newBoostValue)) : -12);
+}
 
 void BaseTrackView::setGainSliderPosition(float newGainValue)
 {
@@ -274,17 +204,11 @@ void BaseTrackView::setSoloStatus(bool newSoloStatus)
     soloButton->setChecked(newSoloStatus);
 }
 
-// +++++++++
-
-void BaseTrackView::updateBoostValue()
+void BaseTrackView::updateBoostValue(int boostValue)
 {
-    float boostValue = 0;
-    if (buttonBoostMinus12->isChecked())
-        boostValue = -12;
-    else if (buttonBoostPlus12->isChecked())
-        boostValue = 12;
     if (mainController)
         mainController->setTrackBoost(getTrackID(), boostValue);
+
 }
 
 void BaseTrackView::updateGuiElements()
@@ -292,26 +216,28 @@ void BaseTrackView::updateGuiElements()
     if (!mainController)
         return;
 
-    Audio::AudioPeak peak = mainController->getTrackPeak(getTrackID());
+    auto peak = mainController->getTrackPeak(getTrackID());
     if (peak.getMaxPeak() > maxPeak.getMaxPeak()) {
         maxPeak.update(peak);
-        double db = Utils::linearToDb(maxPeak.getMaxPeak());
-        peaksDbLabel->setText(QString::number(db, 'f', 0));
     }
+
     // update the track peaks
     setPeaks(peak.getLeftPeak(), peak.getRightPeak(), peak.getLeftRMS(), peak.getRightRMS());
 
     // update the track processors. In this moment the VST plugins GUI are updated. Some plugins need this to run your animations (see Ez Drummer, for example);
-    Audio::AudioNode *trackNode = mainController->getTrackNode(getTrackID());
+    auto trackNode = mainController->getTrackNode(getTrackID());
     if (trackNode)
         trackNode->updateProcessorsGui();  // call idle in VST plugins
 }
 
 QSize BaseTrackView::sizeHint() const
 {
+    auto hint = QFrame::sizeHint();
+
     if (narrowed)
-        return QSize(NARROW_WIDTH, height());
-    return QSize(WIDE_WIDTH, height());
+        return QSize(NARROW_WIDTH, hint.height());
+
+    return QSize(WIDE_WIDTH, hint.height());
 }
 
 QSize BaseTrackView::minimumSizeHint() const
@@ -323,7 +249,6 @@ void BaseTrackView::setToNarrow()
 {
     if (!this->narrowed) {
         this->narrowed = true;
-        // mainLayout->setContentsMargins(3, 3, 3, 3);
         updateGeometry();
     }
 }
@@ -332,30 +257,21 @@ void BaseTrackView::setToWide()
 {
     if (narrowed) {
         this->narrowed = false;
-        // mainLayout->setContentsMargins(3, 3, 3, 3);
         updateGeometry();
     }
 }
 
-void BaseTrackView::refreshStyleSheet()
+void BaseTrackView::updateStyleSheet()
 {
     style()->unpolish(this);
     style()->polish(this);
 
     style()->unpolish(levelSlider);
     style()->polish(levelSlider);
+    levelSlider->updateStyleSheet();
 
     style()->unpolish(panSlider);
     style()->polish(panSlider);
-
-    style()->unpolish(peakMeterLeft);
-    style()->polish(peakMeterLeft);
-
-    style()->unpolish(peakMeterRight);
-    style()->polish(peakMeterRight);
-
-    style()->unpolish(peaksDbLabel);
-    style()->polish(peaksDbLabel);
 
     style()->unpolish(muteButton);
     style()->polish(muteButton);
@@ -363,22 +279,21 @@ void BaseTrackView::refreshStyleSheet()
     style()->unpolish(soloButton);
     style()->polish(soloButton);
 
-    style()->unpolish(buttonBoostMinus12);
-    style()->polish(buttonBoostMinus12);
-
-    style()->unpolish(buttonBoostPlus12);
-    style()->polish(buttonBoostPlus12);
-
-    style()->unpolish(buttonBoostZero);
-    style()->polish(buttonBoostZero);
+    boostSpinBox->updateStyleSheet();
 
     update();
 }
 
-void BaseTrackView::setUnlightStatus(bool unlighted)
+void BaseTrackView::setActivatedStatus(bool deactivated)
 {
-    setProperty("unlighted", QVariant(unlighted));
-    refreshStyleSheet();
+    setProperty("unlighted", QVariant(deactivated));
+    this->activated = !deactivated;
+    updateStyleSheet();
+}
+
+bool BaseTrackView::isActivated() const
+{
+    return activated;
 }
 
 BaseTrackView *BaseTrackView::getTrackViewByID(long trackID)
@@ -390,40 +305,13 @@ BaseTrackView *BaseTrackView::getTrackViewByID(long trackID)
 
 void BaseTrackView::setPeaks(float peakLeft, float peakRight, float rmsLeft, float rmsRight)
 {
-    peakMeterLeft->setPeak(peakLeft, rmsLeft);
-    peakMeterRight->setPeak(peakRight, rmsRight);
-
-}
-
-// event filter used to handle double clicks
-bool BaseTrackView::eventFilter(QObject *source, QEvent *ev)
-{
-    if (source == peaksDbLabel && ev->type() == QEvent::MouseButtonRelease) {
-        maxPeak.zero();
-        peaksDbLabel->setText("");
-        return true;
-    }
-    // --------------
-    if (ev->type() == QEvent::MouseButtonDblClick) {
-        if (source == levelSlider || source == panSlider) {
-            if (source == levelSlider)
-                levelSlider->setValue(100); // set level fader to unit gain
-            else
-                panSlider->setValue(0);// set pan slider to center
-            update();
-        }
-
-        return true;
-    }
-    if (ev->type() == QEvent::MouseMove && source == levelSlider)
-        update();
-    return QWidget::eventFilter(source, ev);
+    levelSlider->setPeak(peakLeft, peakRight, rmsLeft, rmsRight);
 }
 
 BaseTrackView::~BaseTrackView()
 {
-    // qDeleteAll(children());// delete ui;
-    trackViews.remove(this->getTrackID());// remove from static map
+    if (trackViews.value(getTrackID()) == this)
+        trackViews.remove(getTrackID());
 }
 
 void BaseTrackView::setPan(int value)
@@ -449,31 +337,6 @@ void BaseTrackView::toggleSoloStatus()
                                  true);
 }
 
-// little to allow stylesheet in custom widget
-void BaseTrackView::paintEvent(QPaintEvent *)
-{
-    QStyleOption opt;
-    opt.init(this);
-    QPainter p(this);
-    style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
-
-    if (drawDbValue)
-        drawFaderDbValue(p);
-}
-
-void BaseTrackView::drawFaderDbValue(QPainter &p)
-{
-    p.setPen(DB_TEXT_COLOR);
-
-    double poweredGain = Utils::linearGainToPower(levelSlider->value()/100.0);
-    double faderDb = Utils::linearToDb(poweredGain);
-    int precision = narrowed ? 0 : 1;
-    QString text = QString::number(faderDb, 'f', precision);
-
-    QPoint textPosition = getDbValuePosition(text, p.fontMetrics());
-    p.drawText(textPosition.x(), textPosition.y(), text);
-}
-
 QPoint BaseTrackView::getDbValuePosition(const QString &dbValueText,
                                          const QFontMetrics &fontMetrics) const
 {
@@ -483,20 +346,6 @@ QPoint BaseTrackView::getDbValuePosition(const QString &dbValueText,
     int offset = levelSlider->y() + fontMetrics.height();
     int textY = (1 - sliderPosition) * levelSlider->height() + offset;
     return QPoint(textX, textY);
-}
-
-void BaseTrackView::setLayoutWidgetsVisibility(QLayout *layout, bool visible)
-{
-    for (int i = 0; i < layout->count(); ++i) {
-        QLayoutItem *item = layout->itemAt(i);
-        if (item->layout()) {
-            setLayoutWidgetsVisibility(item->layout(), visible);
-        } else {
-            QWidget *widget = item->widget();
-            if (widget)
-                widget->setVisible(visible);
-        }
-    }
 }
 
 void BaseTrackView::changeEvent(QEvent *e)

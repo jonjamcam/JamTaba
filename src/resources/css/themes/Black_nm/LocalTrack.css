@@ -84,6 +84,12 @@ LocalTrackView[highlighted="true"]
     stop:1 rgb(40, 40, 40));
 }
 
+LocalTrackView[unlighted="true"],
+LocalTrackGroupView[unlighted="true"] #topPanel
+{
+    background: rgb(40, 40, 40);
+}
+
 LocalTrackView #inputSelectionButton            /* Button used to open the input selection menu */
 {
     background-color: none;
@@ -148,9 +154,16 @@ LocalTrackView #midiToolsButton:hover                 /* The button used to open
     color: rgb(20, 20, 20);
 }
 
-#xmitButton[preparing="true"]
+#xmitButton[preparing="true"],
+#voiceChatButton:checked[blinking="true"]
 {
-background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(180, 180, 20), stop:1 rgb(80, 80, 0));
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(180, 180, 20), stop:1 rgb(80, 80, 0));
+    color: rgb(20, 20, 20);
+}
+
+#xmitButton[preparing="true"]:!checked
+{
+    color: rgb(90, 90, 90);
 }
 
 #xmitButton:!checked
@@ -171,6 +184,30 @@ background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(180, 20,
     border-color: rgba(0, 0, 0, 90);
 }
 
+#voiceChatButton:!checked
+{
+    background-color: rgba(0, 0, 0, 55);
+    border: none;
+}
+
+#voiceChatButton:hover
+{
+    background-color: rgba(80, 80, 80, 55);
+    border: none;
+}
+
+#voiceChatButton:checked
+{
+    background-color: rgb(41, 41, 41);
+    border: none;
+}
+
+TrackGroupView[unlighted="true"] #voiceChatButton:checked[blinking="true"] /* Voice chat button barely blinking when not transmitting */
+{
+    background-color: rgb(31, 31, 31);
+    border: none;
+}
+
 LocalTrackGroupView #groupNameField
 {
     color: rgb(150, 150, 150);
@@ -180,4 +217,23 @@ LocalTrackGroupView #groupNameField
             stop:0.9 rgba(45, 45, 45),
             stop:1 rgba(25, 25, 25));
     border: 1px solid rgb(55, 55, 55);
+}
+
+
+
+LocalTrackViewStandalone
+{
+    qproperty-midiRoutingArrowColor: rgba(255, 255, 255, 80);
+}
+
+LocalTrackView #buttonLooper:disabled
+{
+    border: none;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.95, stop:0 rgb(140, 140, 140), stop:1 rgb(120, 120, 120));
+}
+
+LocalTrackView[unlighted="true"] #buttonLooper
+{
+    background-color: rgba(0, 0, 0, 30);
+    border: none;
 }

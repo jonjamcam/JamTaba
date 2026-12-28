@@ -3,65 +3,227 @@
 #include "Highligther.h"
 #include "MainWindow.h"
 #include "log/Logging.h"
-#include <QInputDialog>
 #include "MainController.h"
+#include "widgets/BlinkableButton.h"
+#include "IconFactory.h"
+#include "widgets/InstrumentsMenu.h"
+#include "gui/GuiUtils.h"
+#include "audio/core/LocalInputNode.h"
+#include "ninjam/client/Types.h"
 
-LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainFrame) :
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QKeyEvent>
+#include <QGridLayout>
+#include <QTextDocument>
+#include <QToolTip>
+#include <QDateTime>
+#include <QBoxLayout>
+
+LocalTrackGroupView::LocalTrackGroupView(int channelIndex, MainWindow *mainWindow) :
+    TrackGroupView(mainWindow),
     index(channelIndex),
-    mainFrame(mainFrame),
+    mainWindow(mainWindow),
     peakMeterOnly(false),
-    preparingToTransmit(false)
+    videoChannel(false),
+    preparingToTransmit(false),
+    usingSmallSpacingInLayouts(false)
 {
+    instrumentsButton = createInstrumentsButton();
+    topPanelLayout->addWidget(instrumentsButton, 1, Qt::AlignCenter);
+
+#ifdef JAMTABA_STANDALONE
+    // Reserve the row below the icon, as in the VST3 input strip.
+    mainLayout->removeItem(tracksLayout);
+    mainLayout->setRowStretch(1, 0);
+    mainLayout->addLayout(tracksLayout, 2, 0);
+    mainLayout->setRowStretch(2, 1);
+    instrumentEditor = createInstrumentNameEditor();
+    connect(instrumentEditor, &QLineEdit::editingFinished, this, [this] {
+        if (instrumentEditor->isHidden()) return;
+        const bool changed = instrumentEditor->isModified();
+        instrumentEditor->setModified(false);
+        instrumentEditor->hide();
+        if (changed) setCustomInstrumentName(instrumentEditor->text());
+    });
+    instrumentsButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(instrumentsButton, &QWidget::customContextMenuRequested, this, &LocalTrackGroupView::editInstrumentName);
+    connect(instrumentsButton, &InstrumentsButton::iconChanged, this, [this] {
+        instrumentName.clear();
+        updateInstrumentTip();
+        emit instrumentIconChanged();
+    });
+#else
+    connect(instrumentsButton, &InstrumentsButton::iconChanged, this, &LocalTrackGroupView::instrumentIconChanged);
+#endif
+
+
     toolButton = createToolButton();
-    topPanel->layout()->addWidget(toolButton);
+    voiceChatButton = createVoiceChatButton();
+
+    toolVoiceChatLayout = new QBoxLayout(QBoxLayout::TopToBottom);
+    toolVoiceChatLayout->setContentsMargins(5, 5, 5, 5);
+    toolVoiceChatLayout->setSpacing(5);
+    toolVoiceChatLayout->addWidget(toolButton, 0, Qt::AlignTop | Qt::AlignCenter);
+    toolVoiceChatLayout->addWidget(voiceChatButton, 0, Qt::AlignBottom | Qt::AlignRight);
+    topPanelLayout->addLayout(toolVoiceChatLayout);
 
     xmitButton = createXmitButton();
     layout()->addWidget(xmitButton);
 
-    QObject::connect(toolButton, SIGNAL(clicked()), this, SLOT(showMenu()));
-    QObject::connect(groupNameField, SIGNAL(editingFinished()), this, SIGNAL(
-                         nameChanged()));
-    QObject::connect(xmitButton, SIGNAL(toggled(bool)), this, SLOT(toggleTransmitingStatus(bool)));
 
-    groupNameField->setAlignment(Qt::AlignHCenter);
+    connect(toolButton, &QPushButton::clicked, this, &LocalTrackGroupView::showMenu);
+
+    connect(xmitButton, &QPushButton::toggled, this, &LocalTrackGroupView::toggleTransmitingStatus);
+
+    connect(voiceChatButton, &QPushButton::toggled, this, &LocalTrackGroupView::toggleVoiceChatStatus);
 
     translateUi();
 }
 
-void LocalTrackGroupView::useSmallSpacingInLayouts(bool useSmallSpacing)
+void LocalTrackGroupView::setAsVideoChannel()
 {
+    if (index < 1 || videoChannel)
+        return; // first channel can't be a video channel
 
-    QList<LocalTrackView*> tracks = getTracks<LocalTrackView*>();
-    foreach (LocalTrackView *trackView, tracks) {
-        trackView->useSmallSpacingInLayouts(useSmallSpacing);
+    videoChannel = true;
+
+    auto instrumentIcon = static_cast<int>(videoChannel ? InstrumentIndex::Video : InstrumentIndex::JamTabaIcon);
+    setInstrumentIcon(instrumentIcon);
+    instrumentsButton->setStyleSheet(QString("margin-left: 0px"));
+    instrumentsButton->blockSignals(true);
+    instrumentsButton->setVisible(!peakMeterOnly);
+    xmitButton->setChecked(false);
+    xmitButton->setVisible(false);
+
+    auto tracks = getTracks<LocalTrackView *>();
+    for (auto track : tracks) {
+        track->setVisible(false);
+        track->getInputNode()->setToNoInput();
     }
+
+    toolButton->setVisible(false);
+
+    updateXmitButtonText();
+
+    voiceChatButton->setVisible(false);
 }
 
-void LocalTrackGroupView::refreshStyleSheet()
+InstrumentsButton *LocalTrackGroupView::createInstrumentsButton()
 {
-    TrackGroupView::refreshStyleSheet();
+    auto defaultIcon = IconFactory::getDefaultInstrumentIcon();
+    auto icons = IconFactory::getInstrumentIcons();
 
-    style()->unpolish(groupNameField);
-    style()->polish(groupNameField);
+    return new InstrumentsButton(defaultIcon, icons, this);
+}
+
+QString LocalTrackGroupView::getChannelGroupName() const
+{
+    if (!instrumentName.isEmpty()) return instrumentName;
+    return instrumentIndexToString(static_cast<InstrumentIndex>(getInstrumentIcon()));
+}
+
+void LocalTrackGroupView::updateInstrumentTip()
+{
+    const auto boundName = instrumentsButton->property("channelName");
+    const auto name = boundName.isValid() ? boundName.toString() : getChannelGroupName();
+    const auto help = instrumentsButton->isEnabled()
+        ? tr("Click to select an instrument. Right-click to edit its name.")
+        : tr("Leave the room to change the instrument or its name.");
+    instrumentsButton->setToolTip(Qt::convertFromPlainText(name.isEmpty() ? help : name + "\n" + help));
+    instrumentsButton->setAccessibleName(name.isEmpty() ? tr("Instrument") : name);
+}
+
+void LocalTrackGroupView::setCustomInstrumentName(const QString &name)
+{
+    if (videoChannel) return;
+    // Match the VST3 channel-name limit without splitting a UTF-8 character.
+    QString text = name.left(31);
+    text.remove(QChar(0));
+    text = text.simplified();
+    while (text.toUtf8().size() > 31) text.chop(1);
+    if (!text.isEmpty() && text.at(text.size()-1).isHighSurrogate()) text.chop(1);
+    if (instrumentName == text) return;
+    instrumentName = text;
+    updateInstrumentTip();
+    emit instrumentIconChanged();
+}
+
+QLineEdit *LocalTrackGroupView::createInstrumentNameEditor()
+{
+    class NameEditor final : public QLineEdit {
+    public:
+        using QLineEdit::QLineEdit;
+        void focusOutEvent(QFocusEvent *event) override {
+            QLineEdit::focusOutEvent(event);
+            hide();
+        }
+        void keyPressEvent(QKeyEvent *event) override {
+            if (event->key() == Qt::Key_Escape) {
+                setModified(false);
+                hide();
+                event->accept();
+                return;
+            }
+            QLineEdit::keyPressEvent(event);
+        }
+    };
+    auto *editor = new NameEditor(this);
+    editor->setObjectName("instrumentNameEditor");
+    editor->setMaxLength(31);
+    editor->setFixedWidth(98);
+    editor->setAlignment(Qt::AlignCenter);
+    editor->setAccessibleName(tr("Instrument name"));
+    editor->setToolTip(tr("Enter to save, Escape to cancel. Maximum 31 UTF-8 bytes."));
+    mainLayout->addWidget(editor, 1, 0, Qt::AlignCenter);
+    editor->hide();
+    return editor;
+}
+
+// Older receivers can reset playback on a name-only channel update.
+void LocalTrackGroupView::setInstrumentEditingEnabled(bool enabled)
+{
+    if (videoChannel) return;
+    if (!enabled) {
+        if (auto *editor = findChild<QLineEdit *>("instrumentNameEditor")) {
+            editor->setModified(false);
+            editor->hide();
+        }
+    }
+    instrumentsButton->setEnabled(enabled);
+    updateInstrumentTip();
+}
+
+void LocalTrackGroupView::editInstrumentName()
+{
+    if (videoChannel || !instrumentEditor || !instrumentsButton->isEnabled()) return;
+    instrumentEditor->setText(getChannelGroupName());
+    instrumentEditor->show();
+    instrumentEditor->setFocus(Qt::OtherFocusReason);
+    instrumentEditor->selectAll();
 }
 
 void LocalTrackGroupView::translateUi()
 {
+#ifdef JAMTABA_STANDALONE
+    updateInstrumentTip();
+#endif
     updateXmitButtonText();
 
     xmitButton->setToolTip(tr("Enable/disable your audio transmission for others"));
     xmitButton->setAccessibleDescription(toolButton->toolTip());
 
+    voiceChatButton->setToolTip(tr("Send your audio 'almost' in real time using very low quality (useful for quick conversations only)"));
+    voiceChatButton->setAccessibleDescription(voiceChatButton->toolTip());
+
     toolButton->setToolTip(tr("Add or remove channels..."));
     toolButton->setAccessibleDescription(toolButton->toolTip());
-
-    groupNameField->setPlaceholderText(tr("channel name"));
 }
 
 void LocalTrackGroupView::updateXmitButtonText()
 {
-    if (peakMeterOnly) {
-        xmitButton->setText(tr("X"));
+    if (peakMeterOnly || videoChannel) {
+        xmitButton->setText(""); // no text, just the up arrow icon
     }
     else{
         xmitButton->setText(isPreparingToTransmit() ? tr("Preparing") : tr("Transmit"));
@@ -86,19 +248,37 @@ void LocalTrackGroupView::setPreparingStatus(bool preparing)
 
 void LocalTrackGroupView::toggleTransmitingStatus(bool checked)
 {
-    if (!preparingToTransmit) {// users can't change xmit when is preparing
+    if (!preparingToTransmit) { // users can't change xmit when is preparing
         setUnlightStatus(!checked);
-        mainFrame->setTransmitingStatus(getChannelIndex(), checked);
+        mainWindow->setTransmitingStatus(getChannelIndex(), checked);
     }
 }
 
-QPushButton *LocalTrackGroupView::createXmitButton()
+void LocalTrackGroupView::toggleVoiceChatStatus(bool checked)
 {
-    QPushButton *toolButton = new QPushButton();
-    toolButton->setObjectName(QStringLiteral("xmitButton"));
-    toolButton->setCheckable(true);
-    toolButton->setChecked(true);
-    return toolButton;
+    mainWindow->setVoiceChatStatus(getChannelIndex(), checked);
+
+    voiceChatButton->toggleBlink();
+}
+
+BlinkableButton *LocalTrackGroupView::createXmitButton()
+{
+    auto *button = new BlinkableButton();
+    button->setObjectName(QStringLiteral("xmitButton"));
+    button->setCheckable(true);
+    button->setChecked(true);
+    button->setIcon(QIcon(":/images/transmit.png"));
+    return button;
+}
+
+BlinkableButton *LocalTrackGroupView::createVoiceChatButton()
+{
+    auto *button = new BlinkableButton();
+    button->setObjectName(QStringLiteral("voiceChatButton"));
+    button->setCheckable(true);
+    button->setChecked(false);
+    button->setIcon(QIcon(":/images/mic.png"));
+    return button;
 }
 
 QPushButton *LocalTrackGroupView::createToolButton()
@@ -106,26 +286,43 @@ QPushButton *LocalTrackGroupView::createToolButton()
     QPushButton *toolButton = new QPushButton();
     toolButton->setObjectName(QStringLiteral("toolButton"));
     toolButton->setText(QStringLiteral(""));
+    toolButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
 
     return toolButton;
 }
 
 void LocalTrackGroupView::closePluginsWindows()
 {
-    QList<LocalTrackView *> trackViews = getTracks<LocalTrackView *>();
-    foreach (LocalTrackView *trackView, trackViews)
+    auto trackViews = getTracks<LocalTrackView *>();
+    for (auto trackView : trackViews)
         trackView->closeAllPlugins();
 }
 
 void LocalTrackGroupView::addChannel()
 {
-    mainFrame->addChannelsGroup("");
+    mainWindow->addChannelsGroup(-1); // using default instrument icon
+}
+
+void LocalTrackGroupView::setInstrumentIcon(int instrumentIndex)
+{
+    instrumentsButton->setInstrumentIcon(instrumentIndex);
+}
+
+int LocalTrackGroupView::getInstrumentIcon() const
+{
+    return instrumentsButton->getSelectedIcon();
 }
 
 void LocalTrackGroupView::resetTracks()
 {
-    foreach (LocalTrackView *track, getTracks<LocalTrackView *>())
+    for (auto track : getTracks<LocalTrackView *>())
         track->reset();
+
+    if (!xmitButton->isChecked())
+        xmitButton->click(); // uncheck/reset the xmit button, the default is xmiting (button checked)
+
+    if (voiceChatButton->isChecked())
+        voiceChatButton->click(); // the default is NOT use voice chat
 }
 
 QMenu *LocalTrackGroupView::createPresetsDeletingSubMenu()
@@ -135,10 +332,10 @@ QMenu *LocalTrackGroupView::createPresetsDeletingSubMenu()
 
     // adding a menu action for each stored preset
     QStringList presetsNames = Configurator::getInstance()->getPresetFilesNames(false);
-    foreach (const QString &name, presetsNames) {
+    for (const QString &name : presetsNames) {
         QString stripedName = getStripedPresetName(name);
         QAction *deleteAction = deleteMenu->addAction(stripedName);
-        deleteAction->setData(name);// putting the preset name (including .json suffix) in the Action instance we can get this preset name inside slot 'loadPreset'
+        deleteAction->setData(name); // putting the preset name (including .json suffix) in the Action instance we can get this preset name inside slot 'loadPreset'
     }
 
     connect(deleteMenu, &QMenu::triggered, this, &LocalTrackGroupView::deletePreset);
@@ -156,10 +353,10 @@ QMenu *LocalTrackGroupView::createPresetsLoadingSubMenu()
 
     // adding a menu action for each stored preset
     QStringList presetsNames = Configurator::getInstance()->getPresetFilesNames(false);
-    foreach (const QString &name, presetsNames) {
+    for (const QString &name : presetsNames) {
         QString stripedName = getStripedPresetName(name);
         QAction *loadAction = loadMenu->addAction(stripedName);
-        loadAction->setData(name);// putting the preset name (including .json suffix) in the Action instance we can get this preset name inside slot 'loadPreset'
+        loadAction->setData(name); // putting the preset name (including .json suffix) in the Action instance we can get this preset name inside slot 'loadPreset'
     }
 
     connect(loadMenu, &QMenu::triggered, this, &LocalTrackGroupView::loadPreset);
@@ -175,36 +372,43 @@ void LocalTrackGroupView::createPresetsActions(QMenu &menu)
 
     // save preset
     QAction *addPresetActionSave = menu.addAction(QIcon(":/images/preset-save.png"), tr("Save preset"));
-    QObject::connect(addPresetActionSave, SIGNAL(triggered(bool)), this, SLOT(savePreset()));
+    connect(addPresetActionSave, &QAction::triggered, this, &LocalTrackGroupView::savePreset);
 
     menu.addMenu(createPresetsDeletingSubMenu()); // deleting submenu
 
     // RESET - in case of panic
     QAction *reset = menu.addAction(QIcon(":/images/gear.png"), tr("Reset Track Controls"));
-    QObject::connect(reset, SIGNAL(triggered()), this, SLOT(resetLocalTracks()));
+    connect(reset, &QAction::triggered, this, &LocalTrackGroupView::resetLocalTracks);
 }
 
 void LocalTrackGroupView::createChannelsActions(QMenu &menu)
 {
     QAction *addChannelAction = menu.addAction(QIcon(":/images/more.png"), tr("Add channel"));
-    QObject::connect(addChannelAction, SIGNAL(triggered()), this, SLOT(addChannel()));
-    addChannelAction->setEnabled(mainFrame->getChannelGroupsCount() < 2);// at this moment users can't create more channels
-    if (mainFrame->getChannelGroupsCount() > 1) {
-        // menu.addSeparator();
-        for (int i = 2; i <= mainFrame->getChannelGroupsCount(); ++i) {
-            QString channelName = mainFrame->getChannelGroupName(i-1);
+    connect(addChannelAction, &QAction::triggered, this, &LocalTrackGroupView::addChannel);
+
+    addChannelAction->setEnabled(!mainWindow->cameraIsActivated() && mainWindow->getChannelGroupsCount() < 2); // at this moment users can't create more channels
+    if (mainWindow->getChannelGroupsCount() > 1) {
+        for (int i = 2; i <= mainWindow->getChannelGroupsCount(); ++i) {
+            QString channelName = mainWindow->getChannelGroupName(i-1);
             QIcon icon(":/images/less.png");
             QString text = tr("Remove channel \"%1\"").arg(channelName);
             QAction *action = menu.addAction(icon, text);
             action->setData(i-1);  // use channel index as action data
-            QObject::connect(action, SIGNAL(triggered(bool)), this, SLOT(removeChannel()));
-            QObject::connect(action, SIGNAL(hovered()), this, SLOT(highlightHoveredChannel()));
+            connect(action, &QAction::triggered, this, &LocalTrackGroupView::removeChannel);
+            connect(action, &QAction::hovered, this, &LocalTrackGroupView::highlightHoveredChannel);
         }
     }
 }
 
 void LocalTrackGroupView::populateMenu(QMenu &menu)
 {
+#ifdef JAMTABA_STANDALONE
+    if (!videoChannel) {
+        menu.addAction(tr("Edit instrument name..."), this, &LocalTrackGroupView::editInstrumentName)
+            ->setEnabled(instrumentsButton->isEnabled());
+        menu.addSeparator();
+    }
+#endif
     createPresetsActions(menu);
     menu.addSeparator();
     createChannelsActions(menu);
@@ -214,7 +418,7 @@ void LocalTrackGroupView::populateMenu(QMenu &menu)
 void LocalTrackGroupView::showMenu()
 {
     QMenu menu;
-    populateMenu(menu);// populateMenu is overrided in Standalone to add subchannel actions
+    populateMenu(menu); // populateMenu is overrided in Standalone to add subchannel actions
     menu.move(mapToGlobal(toolButton->pos() + QPoint(toolButton->width(), 0)));
     menu.exec();
 }
@@ -223,97 +427,110 @@ void LocalTrackGroupView::addSubChannel()
 {
     if (!trackViews.isEmpty()) {
         addTrackView(getChannelIndex());
-        useSmallSpacingInLayouts(isUsingSmallSpacingInLayouts());
+
+        auto firstSubchannel = trackViews.first();
+        auto lastSubchannel = trackViews.last();
+
+        lastSubchannel->setTintColor(firstSubchannel->getTintColor());
     }
 }
 
-bool LocalTrackGroupView::isUsingSmallSpacingInLayouts() const
+int LocalTrackGroupView::getSubchannelInternalIndex(uint subchannelTrackID) const
 {
-    QList<LocalTrackView*> tracks = getTracks<LocalTrackView*>();
-    if (tracks.isEmpty())
-        return false;
+    for (int i = 0; i < trackViews.count(); ++i) {
+        if (static_cast<uint>(trackViews.at(i)->getTrackID()) == subchannelTrackID)
+            return i;
+    }
 
-    return tracks.first()->isUsingSmallSpacingInLayouts();
+    return -1;
 }
-
-// +++++++++++++++++++++++++++++++++++++++++++
 
 LocalTrackView *LocalTrackGroupView::addTrackView(long trackID)
 {
     if (trackViews.size() >= MAX_SUB_CHANNELS)
         return nullptr;
 
-    BaseTrackView *newTrack = TrackGroupView::addTrackView(trackID);
+    LocalTrackView *newTrack = dynamic_cast<LocalTrackView *>(TrackGroupView::addTrackView(trackID));
 
-    emit trackAdded();
+    bool enableLooperButton = mainWindow->getMainController()->isPlayingInNinjamRoom();
+    newTrack->enableLopperButton(enableLooperButton);
+    connect(newTrack, &LocalTrackView::openLooperEditor, mainWindow, &MainWindow::openLooperWindow);
 
-    return dynamic_cast<LocalTrackView *>(newTrack);
+    if (newTrack)
+        emit trackAdded();
+
+    return newTrack;
 }
 
 LocalTrackView *LocalTrackGroupView::createTrackView(long trackID)
 {
-    return new LocalTrackView(mainFrame->getMainController(), trackID);
+    return new LocalTrackView(mainWindow->getMainController(), trackID);
 }
 
-// +++++++++++++++++++++++++++++++++++++++++++
 void LocalTrackGroupView::setToWide()
 {
-    if (trackViews.count() <= 1) {// don't allow 2 wide subchannels
-        foreach (BaseTrackView *trackView, this->trackViews)
+    if (trackViews.count() <= 1) { // don't allow 2 wide subchannels
+        for (BaseTrackView *trackView : this->trackViews) {
             trackView->setToWide();
+        }
     }
+
+    updateGeometry();
 }
 
 void LocalTrackGroupView::setToNarrow()
 {
-    foreach (BaseTrackView *trackView, this->trackViews)
+    for (BaseTrackView *trackView : this->trackViews) {
         trackView->setToNarrow();
+    }
+
+    updateGeometry();
 }
 
 void LocalTrackGroupView::highlightHoveredChannel()
 {
-    int channelGroupIndex = 1;// just the second channel can be highlighted at moment
-    if (channelGroupIndex >= 0 && channelGroupIndex < mainFrame->getChannelGroupsCount())
-        mainFrame->highlightChannelGroup(channelGroupIndex);
+    int channelGroupIndex = 1; // just the second channel can be highlighted at moment
+    if (channelGroupIndex < mainWindow->getChannelGroupsCount())
+        mainWindow->highlightChannelGroup(channelGroupIndex);
 }
 
 void LocalTrackGroupView::highlightHoveredSubchannel()
 {
-    int subChannelIndex = 1;// just the second subchannel can be highlighted at moment
-    if (subChannelIndex >= 0 && subChannelIndex < trackViews.size())
+    int subChannelIndex = 1; // just the second subchannel can be highlighted at moment
+    if (subChannelIndex < trackViews.size())
         Highligther::getInstance()->highlight(trackViews.at(subChannelIndex));
 }
 
 void LocalTrackGroupView::removeSubchannel()
 {
-    if (trackViews.size() > 1) {// can't remove the default/first subchannel
-        removeTrackView(1);// always remove the second channel
+    if (trackViews.size() > 1) { // can't remove the default/first subchannel
+        removeTrackView(1); // always remove the second channel
         emit trackRemoved();
     }
 }
 
 void LocalTrackGroupView::detachMainControllerInSubchannels()
 {
-    foreach (LocalTrackView *view, getTracks<LocalTrackView *>())
+    for (LocalTrackView *view : getTracks<LocalTrackView *>())
         view->detachMainController();
 }
 
 void LocalTrackGroupView::removeChannel()
 {
-    mainFrame->removeChannelsGroup(mainFrame->getChannelGroupsCount()-1);
+    mainWindow->removeChannelsGroup(mainWindow->getChannelGroupsCount()-1);
 }
 
 // PRESETS
 void LocalTrackGroupView::loadPreset(QAction *action)
 {
-    Controller::MainController *mainController = mainFrame->getMainController();
+    auto mainController = mainWindow->getMainController();
     QString presetFileName = action->data().toString();
-    Persistence::Preset preset = mainController->loadPreset(presetFileName);
+    auto preset = mainController->loadPreset(presetFileName);
     if (preset.isValid()) {
-        mainFrame->loadPreset(preset);
+        mainWindow->loadPreset(preset);
 
         // send the new channels to other musicians
-        mainController->sendNewChannelsNames(mainFrame->getChannelsNames());
+        mainController->sendNewChannelsNames(mainWindow->getChannelsMetadata());
     }
 }
 
@@ -325,13 +542,13 @@ void LocalTrackGroupView::savePreset()
                                          QDir::home().dirName(), &ok);
     if (ok && !text.isEmpty()) {
         text.append(".json");
-        mainFrame->getMainController()->savePreset(mainFrame->getInputsSettings(), text);
+        mainWindow->getMainController()->savePreset(mainWindow->getInputsSettings(), text);
     }
 }
 
 void LocalTrackGroupView::resetLocalTracks()
 {
-    mainFrame->resetLocalChannels();//reset all local channels and subchannels
+    mainWindow->resetLocalChannels(); // reset all local channels and subchannels
 }
 
 QString LocalTrackGroupView::getStripedPresetName(const QString &presetName)
@@ -351,22 +568,35 @@ void LocalTrackGroupView::deletePreset(QAction *action)
     QString messageBoxText(tr("You want to delete the preset '%1'").arg(stripedName));
     reply = QMessageBox::question(this, messageBoxTitle, messageBoxText, QMessageBox::Yes|QMessageBox::No);
     if (reply == QMessageBox::Yes)
-        mainFrame->getMainController()->deletePreset(presetName);
+        mainWindow->getMainController()->deletePreset(presetName);
 }
 
 // +++++++++++++++++++++++++++++
+
+// fixing #962
+
+QSize LocalTrackGroupView::sizeHint() const
+{
+    if (peakMeterOnly || videoChannel)
+        return QFrame::sizeHint();
+
+    return TrackGroupView::sizeHint();
+}
+
 void LocalTrackGroupView::setPeakMeterMode(bool peakMeterOnly)
 {
     if (this->peakMeterOnly != peakMeterOnly) {
         this->peakMeterOnly = peakMeterOnly;
-        topPanel->setVisible(!this->peakMeterOnly);
-        foreach (LocalTrackView *view, getTracks<LocalTrackView *>()) {
-            view->setPeakMetersOnlyMode(peakMeterOnly, mainFrame->isRunningInMiniMode());
+
+        toolButton->setVisible(!peakMeterOnly);
+        instrumentsButton->setVisible(!peakMeterOnly);
+
+        for (auto view : getTracks<LocalTrackView *>()) {
+            view->setPeakMetersOnlyMode(peakMeterOnly);
         }
 
         updateXmitButtonText();
         updateGeometry();
-        adjustSize();
     }
 }
 
@@ -374,3 +604,4 @@ void LocalTrackGroupView::togglePeakMeterOnlyMode()
 {
     setPeakMeterMode(!this->peakMeterOnly);
 }
+

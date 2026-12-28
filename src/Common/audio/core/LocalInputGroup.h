@@ -3,48 +3,62 @@
 
 #include <QList>
 
-namespace Audio {
+namespace audio {
 
 class LocalInputNode;
 class SamplesBuffer;
 
 class LocalInputGroup
 {
+
 public:
-    LocalInputGroup(int groupIndex, Audio::LocalInputNode *firstInput);
+    LocalInputGroup(int groupIndex, audio::LocalInputNode *firstInput);
     ~LocalInputGroup();
 
-    inline bool isEmpty() const
-    {
-        return groupedInputs.empty();
-    }
+    bool isEmpty() const;
 
-    void addInput(Audio::LocalInputNode *input);
+    void addInputNode(audio::LocalInputNode *input);
 
-    inline int getIndex() const
-    {
-        return groupIndex;
-    }
+    int getIndex() const;
 
-    void mixGroupedInputs(Audio::SamplesBuffer &out);
+    void mixGroupedInputs(audio::SamplesBuffer &out);
 
-    void removeInput(Audio::LocalInputNode *input);
+    void removeInput(audio::LocalInputNode *input);
 
     int getMaxInputChannelsForEncoding() const;
 
-    inline bool isTransmiting() const
-    {
-        return transmiting;
-    }
+    bool isTransmiting() const;
 
     void setTransmitingStatus(bool transmiting);
 
+    bool isVoiceChatActivated() const;
+
+    void setVoiceChatStatus(bool voiceChat);
+
+    audio::LocalInputNode *getInputNode(quint8 index) const;
+
 private:
     int groupIndex;
-    QList<Audio::LocalInputNode *> groupedInputs;
+    QList<audio::LocalInputNode *> groupedInputs;
     bool transmiting;
+    bool voiceChatActivated;
 };
 
-}//namespace
+inline bool LocalInputGroup::isTransmiting() const
+{
+    return transmiting;
+}
+
+inline int LocalInputGroup::getIndex() const
+{
+    return groupIndex;
+}
+
+inline bool LocalInputGroup::isEmpty() const
+{
+    return groupedInputs.empty();
+}
+
+} //namespace
 
 #endif
