@@ -134,7 +134,11 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
 
 #ifdef JT_VST3_HOST
     QList<PluginDescriptor> plugins;
-    for (auto format : {PluginDescriptor::VST_Plugin, PluginDescriptor::VST3_Plugin}) {
+    QList<PluginDescriptor::Category> formats{PluginDescriptor::VST_Plugin, PluginDescriptor::VST3_Plugin};
+#ifdef Q_OS_MAC
+    formats << PluginDescriptor::AU_Plugin;
+#endif
+    for (auto format : formats) {
         const auto byVendor = mainController->getPluginsDescriptors(format);
         for (const auto &entries : byVendor)
             plugins.append(entries);
@@ -146,8 +150,11 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
     for (const auto &plugin : plugins) {
         QString label = plugin.getName();
         label.replace("&", "&&"); // Escape Qt menu mnemonics in vendor-supplied names.
-        label += plugin.getCategory() == PluginDescriptor::VST3_Plugin
-            ? QStringLiteral("\tV3") : QStringLiteral("\tV2");
+        if (plugin.getCategory() == PluginDescriptor::AU_Plugin)
+            label += QStringLiteral("\tAU");
+        else
+            label += plugin.getCategory() == PluginDescriptor::VST3_Plugin
+                ? QStringLiteral("\tV3") : QStringLiteral("\tV2");
         auto *action = menu.addAction(label, this, SLOT(loadSelectedPlugin()));
         action->setData(plugin.toString());
     }

@@ -728,7 +728,7 @@ void MainControllerStandalone::initializeVstPluginsList(const QStringList &paths
 void MainControllerStandalone::scanAllVstPlugins()
 {
     saveLastUserSettings(settings.getInputsSettings()); // save the config file before start scanning
-    clearPluginsCache();
+    settings.clearVstCache();
     scanVstPlugins(false);
 }
 
@@ -742,8 +742,12 @@ void MainControllerStandalone::scanVstPlugins(bool scanOnlyNewPlugins)
 {
     if (vstPluginFinder)
     {
-        if (!scanOnlyNewPlugins)
-            pluginsDescriptors.clear();
+        if (!scanOnlyNewPlugins) {
+            // Audio Units have an independent scanner. Keep its results during a VST rescan.
+            for (int i=pluginsDescriptors.size()-1; i>=0; --i)
+                if (pluginsDescriptors.at(i).isVST())
+                    pluginsDescriptors.removeAt(i);
+        }
 
         // The skipList contains the paths for black listed plugins by default.
         // If the parameter 'scanOnlyNewPlugins' is 'true' the cached plugins are added in the skipList too.

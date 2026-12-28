@@ -47,10 +47,13 @@ project() {
 case "$phase" in
 app)
 for proj in VstScanner AUScanner Standalone; do
-    project "$proj" "$proj/$proj.pro"
+    project "$proj" "$proj/$proj.pro" "VST3_HOST_SDK=$JT_WORK/host"
 done
 ditto "$build/Standalone/Jamtaba2.app" "$out/Jamtaba2.app"
-for exe in Jamtaba2 VstScanner AUScanner; do
+project ThemeEditor ThemeEditor/ThemeEditor.pro QMAKE_MACOSX_DEPLOYMENT_TARGET=12.0
+cp "$build/ThemeEditor/Jamtaba2-ThemeEditor" "$out/Jamtaba2.app/Contents/MacOS/"
+cp "$JT_WORK/host/pluginterfaces/LICENSE.txt" "$out/Jamtaba2.app/Contents/Resources/VST3-host-interfaces.txt"
+for exe in Jamtaba2 VstScanner AUScanner Jamtaba2-ThemeEditor; do
     test -x "$out/Jamtaba2.app/Contents/MacOS/$exe"
 done
 

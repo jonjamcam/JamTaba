@@ -5,7 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLibrary>
+#include "vst/Vst3Module.h"
 #include <QProcess>
 #include <QSet>
 #include <cstdio>
@@ -56,36 +56,14 @@ QJsonArray effects(IPluginFactory2& factory)
     return result;
 }
 
-QString binary(const QFileInfo& module)
-{
-    if (module.suffix().compare("vst3",Qt::CaseInsensitive) || module.isSymLink()
-        || module.completeBaseName().startsWith("JamTaba",Qt::CaseInsensitive)) return {};
-    if (module.isFile()) return module.absoluteFilePath();
-    const auto path=module.absoluteFilePath()+"/Contents/x86_64-win/"+module.fileName();
-    const QFileInfo file(path);
-    if (!file.isFile() || file.isSymLink() ||
-        !file.canonicalFilePath().startsWith(module.canonicalFilePath()+"/",Qt::CaseInsensitive)) return {};
-    return path;
-}
-
 template<class T> struct Release { void operator()(T* p) const { p->release(); } };
-struct ModuleExit {
-    using Function=bool (PLUGIN_API*)();
-    Function close;
-    ~ModuleExit() { if (close) close(); }
-};
-
 bool probe(const QString& path, QJsonArray& classes)
 {
-    const QString file=binary(QFileInfo(path));
+    const QString file=jtmodule::binary(QFileInfo(path));
     if (file.isEmpty()) return false;
-    QLibrary library(file);
-    if (!library.load()) return false;
-    using Init=bool (PLUGIN_API*)();
-    const auto get=reinterpret_cast<GetFactoryProc>(library.resolve("GetPluginFactory"));
-    const auto init=reinterpret_cast<Init>(library.resolve("InitDll"));
-    if (!get || (init && !init())) return false;
-    ModuleExit exit{reinterpret_cast<ModuleExit::Function>(library.resolve("ExitDll"))};
+    jtmodule::Library library;
+    const auto get=library.open(path,file);
+    if (!get) return false;
     std::unique_ptr<IPluginFactory,Release<IPluginFactory>> factory(get());
     if (!factory) return false;
     void* ptr=nullptr;
@@ -151,20 +129,31 @@ int run(const QStringList& arguments)
     const bool defaults=roots.removeAll("--defaults")>0;
     const auto skip=QJsonDocument::fromJson(qgetenv("JT_VST3_SKIP")).array();
     if (defaults || roots.isEmpty()) {
+#ifdef Q_OS_MAC
+        roots << "/Library/Audio/Plug-Ins/VST3" << QDir::homePath()+"/Library/Audio/Plug-Ins/VST3";
+#elif defined(Q_OS_LINUX)
+        roots << "/usr/lib/vst3" << "/usr/local/lib/vst3" << QDir::homePath()+"/.vst3";
+#else
         for (auto key : {"CommonProgramFiles","LOCALAPPDATA"}) {
             const auto root=qEnvironmentVariable(key);
             if (!root.isEmpty())
                 roots.append(root+(qstrcmp(key,"LOCALAPPDATA")==0?"/Programs/Common/VST3":"/VST3"));
         }
+#endif
     }
     QSet<QString> seen;
     while (!roots.isEmpty()) {
         const QFileInfo item(roots.takeLast());
         const auto path=item.canonicalFilePath();
-        if (path.isEmpty() || item.isSymLink() || seen.contains(path.toCaseFolded())) continue;
-        seen.insert(path.toCaseFolded());
-        if (!item.suffix().compare("vst3",Qt::CaseInsensitive)) {
-            const auto file=binary(item);
+#ifdef Q_OS_WIN
+        const auto key=path.toCaseFolded();
+#else
+        const auto& key=path;
+#endif
+        if (path.isEmpty() || item.isSymLink() || seen.contains(key)) continue;
+        seen.insert(key);
+        if (item.fileName()!=".vst3" && !item.suffix().compare("vst3",Qt::CaseInsensitive)) {
+            const auto file=jtmodule::binary(item);
             bool excluded=false;
             for (const auto& entry:skip) {
                 const auto blocked=QDir::fromNativeSeparators(entry.toString());

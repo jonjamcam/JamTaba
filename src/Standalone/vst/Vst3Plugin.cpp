@@ -2,8 +2,14 @@
 #include "Vst3Plugin.h"
 #include "audio/core/SamplesBuffer.h"
 #include <QDialog>
+#include <QGuiApplication>
+#ifdef Q_OS_LINUX
+#include <QSocketNotifier>
+#include <QTimer>
+#include <climits>
+#endif
 #include <QFileInfo>
-#include <QLibrary>
+#include "../../Common/vst/Vst3Module.h"
 #include <QDebug>
 #include <QPointer>
 #include <QHash>
@@ -12,38 +18,78 @@
 
 namespace vst3 {
 namespace {
-struct Module {
-    QLibrary lib;
-    Host host;
-    Ref<IPluginFactory> factory;
-    using Entry=bool (PLUGIN_API*)();
-    Entry exit=nullptr;
-    ~Module() {
-        factory.reset();
-        if (exit) exit();
-        lib.unload();
+#ifdef Q_OS_LINUX
+// VST3/X11 editors register their descriptors and timers with the host.
+struct RunLoop : Linux::IRunLoop {
+    JT_HOST_INTERFACE(Linux::IRunLoop)
+    QObject owner;
+    QMultiHash<Linux::IEventHandler*,QSocketNotifier*> sockets;
+    QHash<Linux::ITimerHandler*,QTimer*> timers;
+
+    tresult PLUGIN_API registerEventHandler(Linux::IEventHandler* h, int fd) override {
+        if (!h || fd<0 || QThread::currentThread()!=owner.thread()) return kInvalidArgument;
+        auto* notifier=new QSocketNotifier(fd,QSocketNotifier::Read,&owner);
+        sockets.insert(h,notifier);
+        QObject::connect(notifier,&QSocketNotifier::activated,&owner,[h,fd]{ h->onFDIsSet(fd); });
+        return kResultOk;
     }
+    tresult PLUGIN_API unregisterEventHandler(Linux::IEventHandler* h) override {
+        if (QThread::currentThread()!=owner.thread() || !sockets.contains(h)) return kResultFalse;
+        for (auto* notifier:sockets.values(h)) {
+            notifier->setEnabled(false);
+            notifier->deleteLater();
+        }
+        sockets.remove(h);
+        return kResultOk;
+    }
+    tresult PLUGIN_API registerTimer(Linux::ITimerHandler* h,Linux::TimerInterval ms) override {
+        if (!h || !ms || ms>INT_MAX || QThread::currentThread()!=owner.thread() || timers.contains(h))
+            return kInvalidArgument;
+        auto* timer=new QTimer(&owner);
+        timers.insert(h,timer);
+        QObject::connect(timer,&QTimer::timeout,&owner,[h]{ h->onTimer(); });
+        timer->start(int(ms));
+        return kResultOk;
+    }
+    tresult PLUGIN_API unregisterTimer(Linux::ITimerHandler* h) override {
+        if (QThread::currentThread()!=owner.thread()) return kResultFalse;
+        auto* timer=timers.take(h);
+        if (!timer) return kResultFalse;
+        timer->stop();
+        timer->deleteLater();
+        return kResultOk;
+    }
+};
+
+template<class Base> struct WithLoop : Base {
+    RunLoop loop;
+    tresult PLUGIN_API queryInterface(const TUID id,void** out) override {
+        if (!std::memcmp(id,INLINE_UID_OF(Linux::IRunLoop),16))
+            return loop.queryInterface(id,out);
+        return Base::queryInterface(id,out);
+    }
+};
+#else
+template<class Base> using WithLoop=Base;
+#endif
+
+struct Module {
+    WithLoop<Host> host;
+    jtmodule::Library lib;
+    Ref<IPluginFactory> factory;
     static std::shared_ptr<Module> acquire(const QString& path) {
         // The same bundle may supply several classes or several instances.
         static QHash<QString,std::weak_ptr<Module>> modules;
-        QFileInfo file(path);
-        if (!file.isAbsolute() || file.suffix().compare("vst3",Qt::CaseInsensitive)
-            || file.isSymLink() || file.completeBaseName().startsWith("JamTaba",Qt::CaseInsensitive)) return {};
-        if (file.isDir()) {
-            const auto root=file.canonicalFilePath();
-            file.setFile(root+"/Contents/x86_64-win/"+file.fileName());
-            if (!file.canonicalFilePath().startsWith(root+"/",Qt::CaseInsensitive)) return {};
-        }
-        if (!file.isFile() || file.isSymLink()) return {};
-        const auto key=file.canonicalFilePath().toCaseFolded();
+        const auto file=jtmodule::binary(QFileInfo(path));
+        if (file.isEmpty()) return {};
+        auto key=QFileInfo(file).canonicalFilePath();
+#ifdef Q_OS_WIN
+        key=key.toCaseFolded();
+#endif
         if (auto active=modules.value(key).lock()) return active;
         auto mod=std::make_shared<Module>();
-        mod->lib.setFileName(file.absoluteFilePath());
-        if (!mod->lib.load()) return {};
-        const auto get=reinterpret_cast<GetFactoryProc>(mod->lib.resolve("GetPluginFactory"));
-        const auto init=reinterpret_cast<Entry>(mod->lib.resolve("InitDll"));
-        if (!get || (init && !init())) return {};
-        mod->exit=reinterpret_cast<Entry>(mod->lib.resolve("ExitDll"));
+        const auto get=mod->lib.open(path,file);
+        if (!get) return {};
         mod->factory.reset(get());
         if (!mod->factory) return {};
         auto f3=query<IPluginFactory3>(mod->factory.get(),INLINE_UID_OF(IPluginFactory3));
@@ -78,7 +124,7 @@ struct Plugin::Engine {
     std::shared_ptr<Module> module;
     Handler handler;
     Changes changes;
-    Frame frame;
+    WithLoop<Frame> frame;
     Ref<IComponent> component;
     Ref<IAudioProcessor> processor;
     Ref<IEditController> controller;
@@ -261,8 +307,19 @@ void Plugin::openEditor(const QPoint& center) {
     auto& frame=engine->frame;
     if (editorWindow) { editorWindow->raise(); editorWindow->activateWindow(); return; }
     if (!engine->controller) return;
+#ifdef Q_OS_MAC
+    const auto platform=kPlatformTypeNSView;
+#elif defined(Q_OS_LINUX)
+    const auto platform=kPlatformTypeX11EmbedWindowID;
+    if (QGuiApplication::platformName().startsWith("wayland")) {
+        qWarning()<<"VST3 editors require the Qt xcb platform";
+        return;
+    }
+#else
+    const auto platform=kPlatformTypeHWND;
+#endif
     frame.view.reset(engine->controller->createView(ViewType::kEditor));
-    if (!frame.view || frame.view->isPlatformTypeSupported(kPlatformTypeHWND)!=kResultOk) {
+    if (!frame.view || frame.view->isPlatformTypeSupported(platform)!=kResultOk) {
         frame.view.reset(); return;
     }
     editorWindow=new QDialog;
@@ -271,7 +328,7 @@ void Plugin::openEditor(const QPoint& center) {
     frame.view->setFrame(&frame);
     ViewRect size;
     if (frame.view->getSize(&size)==kResultOk) frame.resizeView(frame.view.get(),&size);
-    if (frame.view->attached(reinterpret_cast<void*>(editorWindow->winId()),kPlatformTypeHWND)!=kResultOk) {
+    if (frame.view->attached(reinterpret_cast<void*>(editorWindow->winId()),platform)!=kResultOk) {
         frame.view->setFrame(nullptr);
         frame.view.reset();
         audio::Plugin::closeEditor();

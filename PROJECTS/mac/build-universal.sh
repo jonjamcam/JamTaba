@@ -57,6 +57,7 @@ test -x /opt/homebrew/bin/brew && test -x /usr/local/bin/brew || {
 git clone --recursive --depth 1 --shallow-submodules --branch v3.7.14_build_55 \
     https://github.com/steinbergmedia/vst3sdk.git "$JT_WORK/sdk"
 test "$(git -C "$JT_WORK/sdk" rev-parse HEAD)" = 43b4e366ff84afc9b4247776acbf5e234683b77f
+bash PROJECTS/Standalone/host-sdk.sh "$JT_WORK/host"
 # Verify both dependency sets before spending time compiling either architecture.
 run_slice() {
     local cpu=$1 phase=$2 prefix

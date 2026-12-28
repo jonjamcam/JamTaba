@@ -8,7 +8,17 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-class Gain final : public IComponent, public IAudioProcessor, public IEditController, public IPlugView {
+#if defined(__linux__)
+static bool loaded=false;
+extern "C" bool ModuleEntry(void* handle) { loaded=handle!=nullptr; return loaded; }
+extern "C" bool ModuleExit() { loaded=false; return true; }
+#endif
+
+class Gain final :
+#if defined(__linux__)
+    public Linux::ITimerHandler,
+#endif
+    public IComponent, public IAudioProcessor, public IEditController, public IPlugView {
     uint32 refs=1;
     bool active=false;
     bool started=false;
@@ -29,14 +39,37 @@ public:
     tresult PLUGIN_API setComponentHandler(IComponentHandler* h) override {handler=h;return kResultOk;}
     IPlugView* PLUGIN_API createView(FIDString) override {addRef();return this;}
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override {
+#if defined(__linux__)
+        return std::strcmp(type,kPlatformTypeX11EmbedWindowID)?kResultFalse:kResultOk;
+#elif defined(__APPLE__)
+        return std::strcmp(type,kPlatformTypeNSView)?kResultFalse:kResultOk;
+#else
         return std::strcmp(type,kPlatformTypeHWND)?kResultFalse:kResultOk;
+#endif
     }
     tresult PLUGIN_API attached(void* parent,FIDString) override {
         if (!parent || !hostFrame || visible || !handler) return kResultFalse;
+#if defined(__linux__)
+        if (hostFrame->queryInterface(INLINE_UID_OF(Linux::IRunLoop),reinterpret_cast<void**>(&loop))!=kResultOk ||
+            loop->registerTimer(this,1)!=kResultOk) return kResultFalse;
+#else
+        sendEdit();
+#endif
         visible=true;
-        handler->beginEdit(7); handler->performEdit(7,.75); handler->endEdit(7);
         ViewRect r(0,0,360,180);
         return hostFrame->resizeView(this,&r);
+    }
+#if defined(__linux__)
+    Linux::IRunLoop* loop=nullptr;
+    void PLUGIN_API onTimer() override {
+        loop->unregisterTimer(this);
+        loop->release();
+        loop=nullptr;
+        sendEdit();
+    }
+#endif
+    void sendEdit() {
+        handler->beginEdit(7); handler->performEdit(7,.75); handler->endEdit(7);
     }
     tresult PLUGIN_API removed() override {visible=false;return kResultOk;}
     tresult PLUGIN_API onWheel(float) override {return kResultFalse;}
@@ -129,5 +162,8 @@ public:
     }
 };
 extern "C" SMTG_EXPORT_SYMBOL IPluginFactory* PLUGIN_API GetPluginFactory() {
+#ifdef __linux__
+    if (!loaded) return nullptr;
+#endif
     static Factory f;return &f;
 }

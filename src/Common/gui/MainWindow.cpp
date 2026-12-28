@@ -699,6 +699,9 @@ void MainWindow::initializeThemeMenu()
     editor += ".exe";
     if (!QFileInfo::exists(editor))
         editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba2 beta/Standalone/Jamtaba2-ThemeEditor.exe";
+#elif defined(Q_OS_MAC)
+    if (!QFileInfo::exists(editor))
+        editor = "/Applications/Jamtaba2.app/Contents/MacOS/Jamtaba2-ThemeEditor";
 #endif
     if (QFileInfo(editor).isExecutable()) {
         auto* edit = ui.menuTheme->addAction(tr("Theme editor…"));

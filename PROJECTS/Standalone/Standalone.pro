@@ -170,7 +170,10 @@ unix:jt_system_deps {
     INCLUDEPATH += $$system(pkg-config --variable=includedir miniupnpc)/miniupnpc
 }
 
-win32:contains(QT_ARCH, x86_64):!isEmpty(VST3_HOST_SDK) {
+!isEmpty(VST3_HOST_SDK) {
+    !macx:!contains(QT_ARCH, x86_64):error(VST3 host requires x86_64 or Universal macOS)
+    macx:LIBS += -framework CoreFoundation
+    linux:LIBS += -ldl
     INCLUDEPATH += $$VST3_HOST_SDK
     DEFINES += JT_VST3_HOST
     HEADERS += vst/Vst3Host.h vst/Vst3Plugin.h vst/Vst3Catalog.h

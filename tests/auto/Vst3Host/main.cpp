@@ -3,6 +3,7 @@
 #include "vst/Vst3Catalog.h"
 #include "audio/core/SamplesBuffer.h"
 #include <QFile>
+#include <QTimer>
 #define CHECK(x) do { if (!(x)) qFatal("Failed: %s",#x); } while(0)
 int main(int argc,char** argv)
 {
@@ -43,6 +44,11 @@ int main(int argc,char** argv)
         QWidget* dialog=nullptr;
         for (auto* w:app.topLevelWidgets()) if (w->isVisible()) dialog=w;
         CHECK(dialog && dialog->size()==QSize(360,180));
+#ifdef Q_OS_LINUX
+        QEventLoop wait;
+        QTimer::singleShot(30,&wait,&QEventLoop::quit);
+        wait.exec();
+#endif
         audio::SamplesBuffer in(2,64),out(2,64);
         in.set(0,0,1.f);
         restored->process(in,out,midi);

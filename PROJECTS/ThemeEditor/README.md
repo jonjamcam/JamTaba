@@ -1,5 +1,7 @@
 # JamTaba Theme Editor
 
+Linux places `Jamtaba2-ThemeEditor` beside the standalone executable. macOS bundles it in `Jamtaba2.app/Contents/MacOS`. Install the Mac app in `/Applications` for discovery from a DAW.
+
 The Windows standalone package includes Jamtaba2-ThemeEditor.exe. Open
 **Theme → Theme editor…** from standalone or VST3. VST3 looks for the editor
 in the default Windows standalone installation if it is not beside the host.

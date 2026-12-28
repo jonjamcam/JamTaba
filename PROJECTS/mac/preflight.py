@@ -18,9 +18,11 @@ def plist(relative, executable):
 
 
 def main():
-    for script in ("build-universal.sh", "build-slice.sh"):
+    for script in ("build-universal.sh", "build-slice.sh", "../Standalone/host-sdk.sh"):
         subprocess.run(["bash", "-n", ROOT / "PROJECTS/mac" / script], check=True)
     for relative in (
+        "PROJECTS/ThemeEditor/ThemeEditor.pro", "src/Common/vst/Vst3Module.h",
+        "src/Standalone/vst/Vst3Plugin.cpp", "src/Scanners/VstScanner/Vst3Scan.cpp",
         "PROJECTS/Standalone/Standalone.pro", "PROJECTS/VstScanner/VstScanner.pro",
         "PROJECTS/AUScanner/AUScanner.pro", "PROJECTS/Vst3/ActivePluginCore.pro",
         "PROJECTS/Vst3/CMakeLists.txt", "PROJECTS/Vst3/mac_view.mm",

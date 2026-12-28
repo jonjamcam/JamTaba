@@ -96,7 +96,10 @@ macx{
 }
 
 # Opt in with the root containing Steinberg's pluginterfaces directory.
-win32:contains(QT_ARCH, x86_64):!isEmpty(VST3_HOST_SDK) {
+!isEmpty(VST3_HOST_SDK) {
+    !macx:!contains(QT_ARCH, x86_64):error(VST3 host requires x86_64 or Universal macOS)
+    macx:LIBS += -framework CoreFoundation
+    linux:LIBS += -ldl
     !exists($$VST3_HOST_SDK/pluginterfaces/vst/ivstaudioprocessor.h):error(Missing VST3 host interfaces)
     INCLUDEPATH += $$VST3_HOST_SDK
     DEFINES += JT_VST3_SCAN

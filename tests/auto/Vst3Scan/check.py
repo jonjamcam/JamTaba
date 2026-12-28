@@ -1,6 +1,7 @@
 """Usage: python check.py scanner-executable test-factory broken-factory"""
 import json
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,19 +13,39 @@ with tempfile.TemporaryDirectory() as tmp:
     common = Path(tmp) / 'Common Files'
     local = Path(tmp) / 'Local'
     root = common / 'VST3'
-    user = local / 'Programs/Common/VST3'
+    user = local / { 'darwin': 'Library/Audio/Plug-Ins/VST3',
+                     'linux': '.vst3' }.get(sys.platform, 'Programs/Common/VST3')
     user.mkdir(parents=True)
-    binary = root / 'Two FX.vst3/Contents/x86_64-win/Two FX.vst3'
-    binary.parent.mkdir(parents=True)
-    shutil.copy(factory, binary)
-    shutil.copy(factory, user / 'User FX.vst3')
-    shutil.copy(broken, root / 'Broken.vst3')
-    shutil.copy(broken, root / 'JamTabaRevival.vst3')
+
+    def install(source, folder, name):
+        bundle = folder / (name + '.vst3')
+        if sys.platform == 'darwin':
+            binary = bundle / 'Contents/MacOS/Fixture'
+            binary.parent.mkdir(parents=True)
+            (bundle / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                'CFBundleExecutable': 'Fixture', 'CFBundlePackageType': 'BNDL',
+                'CFBundleIdentifier': 'test.jamtaba.' + name.replace(' ', '')}))
+        elif name == 'Two FX':
+            relative = 'x86_64-linux/Two FX.so' if sys.platform == 'linux' else 'x86_64-win/Two FX.vst3'
+            binary = bundle / 'Contents' / relative
+            binary.parent.mkdir(parents=True)
+        else:
+            binary = bundle
+        shutil.copy(source, binary)
+
+    install(factory, root, 'Two FX')
+    install(factory, user, 'User FX')
+    install(broken, root, 'Broken')
+    install(broken, root, 'JamTabaRevival')
     shutil.copy(broken, root / 'Legacy.dll')
     (root / 'Empty.vst3').mkdir()
-    for args in ([], [root, user, root]):
+    # Only Windows can redirect both system and user roots into this sandbox.
+    cases = [[root, user, root]]
+    if sys.platform == 'win32':
+        cases.append([])
+    for args in cases:
         result = subprocess.run([scanner, '--vst3-list', *args],
-                                env=dict(os.environ, CommonProgramFiles=str(common),
+                                env=dict(os.environ, HOME=str(local), CommonProgramFiles=str(common),
                                          LOCALAPPDATA=str(local)),
                                 check=True, stdout=subprocess.PIPE, timeout=60)
         rows = [json.loads(line[8:]) for line in result.stdout.splitlines()

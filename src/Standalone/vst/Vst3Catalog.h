@@ -68,7 +68,7 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
     QObject::connect(scanner,&QProcess::errorOccurred,progress,[progress](QProcess::ProcessError e){
         if (e!=QProcess::FailedToStart) return;
         progress->deleteLater();
-        QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Could not start VstScanner.exe."));
+        QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Could not start VstScanner."));
     });
     QObject::connect(scanner,QOverload<int,QProcess::ExitStatus>::of(&QProcess::finished),progress,
         [progress,scanner,continueScan](int code,QProcess::ExitStatus status){
@@ -86,7 +86,11 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
         });
     QStringList args{"--vst3-list","--defaults"};
     for (const auto& dir:folders) if (!dir.isEmpty() && QDir(dir).exists()) args.append(dir);
-    scanner->start(QCoreApplication::applicationDirPath()+"/VstScanner.exe",args);
+    auto executable=QCoreApplication::applicationDirPath()+"/VstScanner";
+#ifdef Q_OS_WIN
+    executable+=".exe";
+#endif
+    scanner->start(executable,args);
     progress->show();
 }
 }
