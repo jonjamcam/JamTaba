@@ -4,6 +4,7 @@
 #include "gui/IconFactory.h"
 #include "MetronomeButtons.h"
 #include "gui/widgets/InstrumentsMenu.h"
+#include "gui/widgets/BoostSpinBox.h"
 #include <QToolButton>
 #include <QCheckBox>
 #include <QSet>
@@ -1030,35 +1031,15 @@ class RoomPage final : public QWidget {
         }
         mute->setToolTip(tr("Mute")); solo->setToolTip(tr("Solo"));
         mute->setChecked(t->mute.load());solo->setChecked(t->solo.load());
-        auto* trimBox=new QFrame;
-        trimBox->setObjectName("roomBoost");
-        auto* trimLayout=new QVBoxLayout(trimBox);
-        trimLayout->setContentsMargins(0,0,0,0);
-        trimLayout->setSpacing(0);
+        auto* trimBox=new BoostSpinBox(panel);
+        trimBox->setBoostDb(t->trimDb.load());
         buttons->addSpacing(4);
         buttons->addWidget(trimBox,0,Qt::AlignHCenter);
         buttons->addSpacing(4);
-
-        auto refresh=[trimBox,t]{
-            for(auto* arrow:trimBox->findChildren<QToolButton*>()){
-                const int step=arrow->arrowType()==Qt::UpArrow?3:-3;
-                arrow->setEnabled(step>0?t->trimDb.load()<12:t->trimDb.load()>-12);
-                arrow->setToolTip(QObject::tr("Gain %1 dB (%2 dB)").arg(t->trimDb.load()).arg(step));
-            }
-        };
-
-        for(int step:{3,-3}) {
-            auto* button=new QToolButton;
-            button->setArrowType(step>0?Qt::UpArrow:Qt::DownArrow);
-            button->setFixedSize(18,13);
-
-            connect(button,&QToolButton::clicked,panel,[t,step,refresh,saveMix]{
-                t->trimDb=qBound(-12,t->trimDb.load()+step,12);
-                refresh(); saveMix();
-            });
-            trimLayout->addWidget(button,0,Qt::AlignCenter);
-        }
-        refresh();
+        connect(trimBox,&BoostSpinBox::boostChanged,panel,[t,saveMix](int db){
+            t->trimDb=db;
+            saveMix();
+        });
         auto* cut=new QPushButton;
         auto* rx=new QPushButton;
         cut->setObjectName("lowCutButton");rx->setObjectName("receiveButton");

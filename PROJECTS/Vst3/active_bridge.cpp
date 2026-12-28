@@ -1929,7 +1929,6 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 "#roomFooter QLabel, #roomFooter IntervalProgressDisplay, #vst3RoomSidebar QLabel, #vst3RoomPage QLabel, #vst3RoomPage IntervalProgressDisplay { color: %3; background: transparent; }"
                                 "#roomFooter QComboBox, #roomFooter QSpinBox, #vst3RoomSidebar QTextBrowser, #vst3RoomSidebar QPlainTextEdit, #vst3RoomSidebar QLineEdit, #vst3RoomSidebar QPushButton, #vst3RoomPage QComboBox, #vst3RoomPage QSpinBox, #vst3RoomPage QTextBrowser, #vst3RoomPage QPlainTextEdit, #vst3RoomPage QLineEdit,"
                                 "#vst3RoomPage > QPushButton { background: %2; color: %3; border: 1px solid %4; padding: 2px; }"
-                                "#roomStrip #roomBoost QToolButton { padding:0px; margin:0px; border: none; }"
                                 "#roomMetronome #labelMetronome { border:none; background:transparent; padding:0px; }"
                                 "#roomMetronome #labelMetronome:checked { color:%3; font-weight:bold; }"
                                 "#vst3RoomPage #roomGroup { background:%2; border:1px solid %4; }"
