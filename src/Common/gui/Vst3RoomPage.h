@@ -1505,6 +1505,7 @@ public:
 
         auto* recording=new QLabel(this);
         recording->setObjectName("recordingIndicator");
+        recording->setStyleSheet("color: #ef3038; background: transparent; font-weight: bold;");
         recording->setAccessibleName(tr("Recording"));
         recording->setToolTip(tr("Recording music channels to clipsort.log"));
         recording->hide();
