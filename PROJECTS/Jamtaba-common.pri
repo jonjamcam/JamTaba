@@ -273,6 +273,7 @@ SOURCES += gui/PrivateServerDialog.cpp
 SOURCES += gui/PrivateServerWindow.cpp
 SOURCES += gui/UserNameDialog.cpp
 SOURCES += gui/MainWindow.cpp
+SOURCES += gui/qr/qrcodegen.cpp
 SOURCES += gui/widgets/UserNameLineEdit.cpp
 SOURCES += gui/widgets/IntervalChunksDisplay.cpp
 SOURCES += gui/widgets/MarqueeLabel.cpp

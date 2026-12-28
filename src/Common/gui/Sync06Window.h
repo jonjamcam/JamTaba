@@ -1,4 +1,5 @@
 #pragma once
+#include "SyncPhone.h"
 #include "ninjam/client/Sync06.h"
 #include "ninjam/client/Service.h"
 #include "ninjam/client/ServerInfo.h"
@@ -19,6 +20,7 @@ class Sync06Window final : public QDialog {
     };
     QMap<QString,Sample> samples;
     QPlainTextEdit *logBox;
+    SyncPhone *phone = new SyncPhone;
     QLabel *status;
     ninjam::client::Service *service;
     int tags = 0, matches = 0;
@@ -28,6 +30,7 @@ class Sync06Window final : public QDialog {
     }
     void resetSession() {
         samples.clear(); tags = matches = 0;
+        phone->reset();
         logBox->clear();
         status->setText("Waiting for room timing");
     }
@@ -44,6 +47,7 @@ class Sync06Window final : public QDialog {
         if (!s.boundaryMs || s.tag.isEmpty()) return;
         ++matches;
         const qint64 delay=sync06::estimate(s.tag,s.boundaryMs);
+        phone->measured(key.left(key.size()-33),int(delay));
         line(key.section('|',0,0)+"  GUID "+key.right(8)+" matched  "+
              (delay<0 ? QString("no usable capture time") :
               QString("estimated %1 ms to next beat 1").arg(delay)));
@@ -53,11 +57,12 @@ public:
     explicit Sync06Window(ninjam::client::Service *svc, QWidget *parent)
         : QDialog(parent),service(svc) {
         using ninjam::client::Service;
-        setWindowTitle("Classic • Experimental sync monitor 06");
-        resize(760,440);
+        setWindowTitle("Classic • Experimental sync monitor 07");
+        resize(830,650);
         auto *layout=new QVBoxLayout(this);
         status=new QLabel(this);
         layout->addWidget(status);
+        layout->addWidget(phone);
         auto *note=new QLabel("Listening only. A probe sends one private request to a selected NINJAMplus user. "
             "Delay uses the first local interval after audio download starts and your PC clock. "
             "It is an estimate, not measured playback. Phone settings stay unchanged.",this);
@@ -98,6 +103,8 @@ public:
             const auto obj=QJsonDocument::fromJson(data).object();
             const QString type=obj.value("type").toString();
             QString detail;
+            if (type=="vdoRoom" && !service->isOffline())
+                phone->announce(who,obj.value("room").toString(),service->getConnectedUserName());
             if (type=="intervalSyncTag") {
                 ++tags;
                 const auto id=obj.value("audioGuid").toString();

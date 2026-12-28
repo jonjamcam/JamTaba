@@ -76,6 +76,7 @@ jobs:
           [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
           openssl x509 -inform DER -in recipient.der -out recipient.pem
           if ('true' -eq 'true') {
+            Copy-Item src/Common/gui/qr/LICENSE.txt package/notices/Nayuki-QR.txt
             Compress-Archive -Path package/* -DestinationPath test.zip
           } else {
             Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
