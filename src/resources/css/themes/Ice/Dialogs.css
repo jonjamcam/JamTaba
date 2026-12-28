@@ -41,6 +41,7 @@ UserNameDialog #label
 
 PreferencesDialog #tabAudio,
 PreferencesDialog #tabMidi,
+PreferencesDialog #tabSync,
 PreferencesDialog #tabVST,
 PreferencesDialog #tabRecording,
 PreferencesDialog #tabMetronome,

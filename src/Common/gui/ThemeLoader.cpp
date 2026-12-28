@@ -65,6 +65,11 @@ QString Loader::loadCSS(QString themeDir, QString themeName, bool includeEdits)
         return ""; // can't load the theme CSS
 
 
+    // Older user theme folders retain their original Dialogs.css across upgrades.
+    if (!themeCss.contains(QStringLiteral("#tabSync")))
+        themeCss.replace(QStringLiteral("PreferencesDialog #tabMidi,"),
+                         QStringLiteral("PreferencesDialog #tabMidi, PreferencesDialog #tabSync,"));
+
     resolveRelativeImagePaths(themeCss, QDir(themeDir).absoluteFilePath(themeName));
 
     loadFonts(themeDir, themeName);
