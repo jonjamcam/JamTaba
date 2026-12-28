@@ -7,7 +7,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: defter/jamtaba-linux:v5.15.7
+    container: defter/jamtaba-linux:v5.15.7@sha256:2b56c11c37b5967215fb26a39d6ef4b5f121502d92737a3fe93185e3f434a3fc
     steps:
       - uses: actions/checkout@v4
         with:

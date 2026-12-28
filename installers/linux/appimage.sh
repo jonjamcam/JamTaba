@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 qmake -v
-export JAMTABA_LINUX_DEPS="$PWD/out/deps"
-mkdir -p out/{Standalone,VstScanner,deps/lib,deps/include}
-for lib in portaudio vorbisfile vorbisenc vorbis ogg avformat avcodec swscale swresample avutil x264 miniupnpc; do
-    file=$(find /usr /opt /root -name "lib$lib.a" -print -quit)
-    echo "$lib $file"
-    test -f "$file"
-    ln -s "$file" "out/deps/lib/lib$lib.a"
-    inc=$(dirname "$(dirname "$file")")/include
-    if [[ -d "$inc" ]]; then cp -asn "$inc/." out/deps/include/; fi
-done
-for target in VstScanner Standalone; do
-    (cd "out/$target" && qmake "../../PROJECTS/$target/$target.pro" CONFIG+=release && make -s -j3)
-done
+export JAMTABA_LINUX_DEPS=/usr/local
+mkdir -p out/{Standalone,VstScanner}
+(cd out/VstScanner && qmake ../../PROJECTS/VstScanner/VstScanner.pro CONFIG+=release && make -s -j3)
+(cd out/Standalone && qmake ../../PROJECTS/Standalone/Standalone.pro CONFIG+=release \
+    CONFIG+=precompile_header "PRECOMPILED_HEADER=$PWD/../../src/Common/PreCompiledHeaders.h" \
+    'QMAKE_CXXFLAGS+=-include QPainterPath' && make -s -j3)
 ldd out/Standalone/Jamtaba2
 if ldd out/Standalone/Jamtaba2 | grep -E 'lib(Qt5|avcodec|avformat|avutil|swscale|swresample)|not found'; then exit 1; fi
 apt-get update -qq
@@ -21,6 +14,8 @@ apt-get install -y -qq curl
 export APPIMAGE_EXTRACT_AND_RUN=1
 curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -o linuxdeploy
 curl -fsSL https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o appimagetool
+echo 'c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy' | sha256sum -c -
+echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool' | sha256sum -c -
 chmod +x linuxdeploy appimagetool
 cat > Jamtaba2.desktop <<'EOF'
 [Desktop Entry]
