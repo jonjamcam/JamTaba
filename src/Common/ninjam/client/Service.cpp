@@ -1,4 +1,5 @@
 #include "Service.h"
+#include "Sync06.h"
 #include "ServerInfo.h"
 #include "User.h"
 #include "UserChannel.h"
@@ -347,6 +348,7 @@ void Service::process(const DownloadIntervalBegin &msg)
         quint8 channelIndex = msg.getChannelIndex();
         QString userFullName = msg.getUserName();
         QByteArray GUID = msg.getGUID();
+        if (msg.isAudio()) emit sync06Audio(userFullName, QString::fromLatin1(GUID.toHex()));
         downloads.insert(GUID, Download(userFullName, channelIndex, GUID, msg.isAudio()));
     }
 }
@@ -549,7 +551,20 @@ bool Service::channelIsOutdate(const User &user, const UserChannel &serverChanne
 
 void Service::process(const ServerToClientChatMessage &msg)
 {
+    const auto cmd = msg.getCommand();
+    const bool direct = cmd == ChatCommandType::SYNC06;
+    if (direct || cmd == ChatCommandType::PRIVMSG || cmd == ChatCommandType::MSG) {
+        const auto args = msg.getArguments();
+        const auto data = sync06::parse(args, direct, userName);
+        if (!data.isEmpty()) {
+            emit sync06Received(args.first(), direct ? "SIDE" : (cmd == ChatCommandType::MSG ? "MSG" : "PM"),
+                                QJsonDocument(data).toJson(QJsonDocument::Compact));
+            return;
+        }
+        if (direct) return;
+    }
     switch (msg.getCommand()) {
+    case ChatCommandType::SYNC06: return;
     case ChatCommandType::JOIN:
     {
         QString userName = msg.getArguments().at(0);

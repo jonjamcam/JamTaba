@@ -1,0 +1,91 @@
+name: Classic sync 06 Windows standalone test
+on:
+  push:
+    branches: [experiment/classic-sync-06]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'jonjamcam/JamTaba' && github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: codecs
+        with:
+          path: libs
+          key: codecs-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/codecs.ps1', 'src/Common/minimp3/**') }}
+      - if: steps.codecs.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/codecs.ps1
+      - uses: actions/cache/save@v4
+        if: steps.codecs.outputs.cache-hit != 'true'
+        with:
+          path: libs
+          key: ${{ steps.codecs.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: audio
+        with:
+          path: C:/jt/audio
+          key: audio-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Standalone/audio-win64.ps1') }}
+      - if: steps.audio.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Standalone/audio-win64.ps1
+      - uses: actions/cache/save@v4
+        if: steps.audio.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/audio
+          key: ${{ steps.audio.outputs.cache-primary-key }}
+      - name: Compile standalone and scanner
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $interfaces = "31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c"
+          git init C:/jt/host/pluginterfaces
+          git -C C:/jt/host/pluginterfaces fetch --depth 1 https://github.com/steinbergmedia/vst3_pluginterfaces.git $interfaces
+          git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
+          if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
+          ./PROJECTS/Standalone/build-win64.ps1 -Vst3HostSdk C:/jt/host
+      - name: Package private test copy
+        env:
+          CERT: MIIEAzCCAmugAwIBAgIURyowN8EHkjE9IF8vlT3YKQcFuMgwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGU3luYzA2MB4XDTI2MTIyODIxMzMwNFoXDTI3MDEwNDIxMzMwNFowETEPMA0GA1UEAwwGU3luYzA2MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAo+EL0QR5+VcI+N8Koxeqlp5dN76XpgB9a/UkmULwsim93+wIQoRJ6fpN8ImnOk3CczSKjkjRZImiu09vxO2318i7iCQUgpbnSFLaYv42idAKUwUJ93YFryEXinWzzs0TNsFmZiQFpoekXdF1HxvgPTBiik+z7sJ1loQ5X5/W7G3SrXB/9OEyX8pfQNMmITSIxszRu6m9Lve8FPfPbsmLNfq6/h6m9MHiyRqsM+IyYWB8E2r7Q7vLpHA0p4eX3agPu19xNkCO3/AxWI+cbfoeDYsmqxpEHVTunqfVwYhyE7pUDsqO6qFj3JzDVYCa9ZgDASIhl73PI3otWwVIorCJfzIGW1LeVYhHfzNBSh4gjh1muMt3OtIRoJQD2r+zZRQcrhIaCGeuW7QtQZmy+wz2Gycs+5/4eClW8+qeJOjLqQuzLv8zd9zqpRyiO0MDJ/rCsOo3PDqglV0v7nurET5jh7UeXvESE5VDzmd2vK4Apm2q2IS9Q0R5wgU4MVsGbENRAgMBAAGjUzBRMB0GA1UdDgQWBBRcCIj6/KbB2YlVc2DmhdepL5tZKjAfBgNVHSMEGDAWgBRcCIj6/KbB2YlVc2DmhdepL5tZKjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQBImspmV/DEw5xR7681qPVjqC6fGEHC5Oadacvxq6SQEdyqvpNwECYsOPaiI+GyVAeD547yO1GMJnsvTUgEbOI7czKav3a20rCS1tbcrh9QAJq3CxrFtESoVrr5vwaLypdQvC1/6xrSeGlXQOxrpC59tkYGFA54bgsN5YLnZj65mZCZs44zSyYPGFqL5OdPrG7LOF4szQmvsIh19ypjsO9D1Z+jFEuytHFn7y+N1w32oHq65jrizjbRHZkcuTEnSROdTFgkCGzTlO7QWYp8tKbTioEHrx6PLoqo4mCr7gkUmksTCLfnnLEl9WjEYaw14m9c2U6fj6mBL3vqVLXeyy0VLgtRyF9yyfaWKR1P88xyrATXE4n50DkHRLOUnon9JFW+B40DtaS4hZPRltnkv0C2HTqXcwXdIEtZs9KtDKCA3HPnBwxkCMQRtYrJWArdxc4C6srdolDiUa474Wf/VCdVwlRqRWQnYf1G0GN1uJrZa+Puh4dRPc91Z8nuQazMk7A=
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          if ('true' -eq 'true') {
+            Compress-Archive -Path package/* -DestinationPath test.zip
+          } else {
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          }
+          Get-FileHash test.zip | Format-List
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+

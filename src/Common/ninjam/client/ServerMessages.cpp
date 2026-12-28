@@ -477,6 +477,9 @@ ChatCommandType ServerToClientChatMessage::commandTypeFromString(const QString &
     if (string == "PART")
         return ChatCommandType::PART;
 
+    if (string == "SIDE_SIGNAL" || string == "SIDE_SIGNAL_FROM" ||
+        string == "VIDEO_SIGNAL" || string == "VIDEO_SIGNAL_FROM")
+        return ChatCommandType::SYNC06;
     return ChatCommandType::USERCOUNT; /*if(string == "USERCOUNT")*/
 }
 

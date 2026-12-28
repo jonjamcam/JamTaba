@@ -83,6 +83,8 @@ namespace client
         long getDownloadTransferRate(const QString userFullName, quint8 channelIndex) const;
 
     signals:
+        void sync06Received(QString sender, QString route, QByteArray data);
+        void sync06Audio(QString sender, QString guid);
         void userChannelCreated(const User &user, const UserChannel &channel);
         void userChannelRemoved(const User &user, const UserChannel &channel);
         void userChannelUpdated(const User &user, const UserChannel &channel);

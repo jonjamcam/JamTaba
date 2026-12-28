@@ -30,7 +30,7 @@ enum class  ChatCommandType : quint8
     TOPIC,
     JOIN,
     PART,
-    USERCOUNT
+    USERCOUNT, SYNC06
 };
 
 class ServerMessage

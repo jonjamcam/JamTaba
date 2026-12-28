@@ -1,5 +1,6 @@
 #include "RoomAvatarHover.h"
 #include "MainWindow.h"
+#include "Sync06Window.h"
 #include "Vst3RoomPage.h"
 #include <QTabBar>
 #include <QAction>
@@ -140,6 +141,15 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     setupMainTabCornerWidgets();
     initializeCollapseButtons();
     initializeViewMenu();
+    if (!mainController->property("vst3ExternalMaster").toBool()) {
+        auto *monitor = new Sync06Window(mainController->getNinjamService(), this);
+        monitor->setObjectName("sync06Monitor");
+        auto *action = ui.menuView->addAction(tr("Experimental sync monitor"));
+        action->setShortcut(QKeySequence("Ctrl+Shift+6"));
+        connect(action, &QAction::triggered, monitor, [monitor] {
+            monitor->show(); monitor->raise(); monitor->activateWindow();
+        });
+    }
     if (!mainController->property("vst3ExternalMaster").toBool())
         initializeMasterFader();
     initializeLanguageMenu();
@@ -4140,6 +4150,10 @@ void MainWindow::updateCurrentIntervalBeat(int beat)
     if (!ninjamPanel)
         return;
 
+    if (beat == 0) {
+        auto *monitor = findChild<QDialog*>("sync06Monitor", Qt::FindDirectChildrenOnly);
+        if (monitor) static_cast<Sync06Window*>(monitor)->boundary();
+    }
     ninjamPanel->setCurrentBeat(beat);
 }
 
