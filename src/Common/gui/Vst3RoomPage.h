@@ -1613,6 +1613,7 @@ public:
         chords->setAccessibleName(chords->toolTip());
         chords->setEnabled(false);
         top->addWidget(chords);
+        chords->hide(); // Chord editor deferred to a future release.
         retry = new QPushButton(tr("Reconnect"), this);
         retry->setObjectName("roomRetry");
         top->addWidget(retry);

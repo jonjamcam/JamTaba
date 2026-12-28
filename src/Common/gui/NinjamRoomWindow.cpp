@@ -55,6 +55,7 @@ NinjamRoomWindow::NinjamRoomWindow(MainWindow *mainWindow, const RoomInfo &roomI
 {
     qCDebug(jtNinjamGUI) << "NinjamRoomWindow::NinjamRoomWindow ctor";
     ui->setupUi(this);
+    ui->chordsButton->hide(); // Chord editor deferred to a future release.
 
     ui->licenceButton->setIcon(QIcon(QPixmap(":/images/licence.png")));
 
