@@ -96,3 +96,13 @@ Note the trailing zero count before routing (intentional rests also count).
 Check the final beat on 1/2 and 3/4 separately, then with looper solo.
 Repeat after closing and reopening the editor. Verify that switching outputs
 never doubles playback and that loop mute leaves unmuted live audio audible.
+
+## VST3 room reconnect
+
+1. In one plug-in instance, record different unsaved loops on both channels.
+   Set different layer levels and output pairs. Leave while playing.
+2. Rejoin without unloading the plug-in. Verify that neither loop plays or
+   transmits automatically. Open both loopers and check the waveforms,
+   levels and routing. Press Play and listen through the last beat.
+3. Repeat with a different room tempo. Check the beat display against the
+   new room. Clear one layer explicitly and verify it stays cleared on rejoin.

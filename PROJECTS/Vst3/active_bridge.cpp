@@ -694,6 +694,9 @@ struct FaderSettings {
 struct RoomLoop {
     using Grid=vst3room::Receive::LoopGrid;
     std::mutex gate;
+    // The editor and its layers live with the plug-in. Only the audio
+    // connection belongs to a room. The GUI retains the stopped engine.
+    QPointer<audio::Looper> retained;
     audio::Looper* engine=nullptr;
     QPointer<LooperWindow> window;
     QPointer<QWidget> room;
@@ -716,8 +719,8 @@ struct RoomLoop {
             engine=nullptr;
             edge=-1;
         }
-        if(window){window->hide();window->deleteLater();}
-        window=nullptr;
+        if(retained)retained->stop();
+        if(window)window->hide();
         room=nullptr;
     }
     void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames,int panLaw,bool postPan) {
@@ -1210,13 +1213,14 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                 auto* room=currentRoom();
                 if(!room || !session.receive.loopGrid(g))return;
                 auto& slot=session.loops[i];
-                if(slot.room!=room)slot.detach();
+                if(slot.engine && slot.room!=room)slot.detach();
                 if(!slot.window){
                     auto* editor=new LooperWindow(window,loopController);
                     slot.window=editor;slot.room=room;
                     const auto mode=static_cast<audio::Looper::Mode>(qBound(0,int(loopController->getLooperPreferedMode()),2));
                     auto* engine=new audio::Looper(mode,qBound(1,int(loopController->getLooperPreferedLayersCount()),MAX_LOOP_LAYERS));
                     engine->setParent(editor);
+                    slot.retained=engine;
                     engine->enableHostGuard();
                     prepare(engine,g);
                     editor->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),uint((g.now-g.first)*g.bpi/(g.last-g.first)));
@@ -1247,6 +1251,12 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     QObject::connect(engine,&audio::Looper::modeChanged,editor,save);
                     QObject::connect(engine,&audio::Looper::maxLayersChanged,editor,save);
                 }
+                if(!slot.engine || slot.generation!=g.generation || slot.bpm!=g.bpm || slot.bpi!=g.bpi){
+                    slot.room=room;
+                    prepare(slot.retained.data(),g);
+                    slot.window->setRoomGrid(g.bpm,g.bpi,uint(g.last-g.first),uint((g.now-g.first)*g.bpi/(g.last-g.first)));
+                    slot.window->updateDrawings();
+                }
                 auto* name=strip->findChild<QLineEdit*>("stripName");
                 slot.window->setWindowTitle(QObject::tr("Looper - %1").arg(name?name->text():QString::number(i+1)));
                 slot.window->show();slot.window->raise();slot.window->activateWindow();
@@ -1254,15 +1264,14 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
             QObject::connect(loopTimer,&QTimer::timeout,button,[button,&session,i,currentRoom,prepare]{
                 auto& slot=session.loops[i];
                 auto* room=currentRoom();
-                if(slot.window && slot.room!=room)slot.detach();
+                if(slot.engine && (!room || slot.room!=room))slot.detach();
                 RoomLoop::Grid g;
                 if(!room || !session.receive.loopGrid(g)){
                     button->setEnabled(false);
-                    if(!room && slot.window)slot.detach();
                     return;
                 }
                 button->setEnabled(true);
-                if(!slot.window)return;
+                if(!slot.engine)return;
                 if(slot.generation!=g.generation || slot.bpm!=g.bpm || slot.bpi!=g.bpi)
                     prepare(slot.engine,g);
                 if(slot.window->isVisible()){
