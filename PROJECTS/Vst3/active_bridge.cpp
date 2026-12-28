@@ -1861,6 +1861,16 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                             if (css.isEmpty()) return false;
                             // Map the standalone dialog type to the embedded Preferences form.
                             QString scoped = css;
+                            // Host inputs live below the track view. Reuse its panel and button
+                            // styles while retaining the combo box for keyboard and bus selection.
+                            scoped.replace(QStringLiteral("LocalTrackView #inputPanel"),
+                                           QStringLiteral("LocalTrackView #inputPanel, #stripInputPanel"));
+                            scoped.replace(QStringLiteral("LocalTrackView #inputSelectionButton"),
+                                           QStringLiteral("LocalTrackView #inputSelectionButton, #stripRoute"));
+                            scoped += QStringLiteral(
+                                "\n#stripRoute { background: transparent url(:/images/arrow-down.png) no-repeat center right; border: none; font-size: 9px; padding: 2px 16px 2px 2px; }"
+                                "#stripRoute::drop-down { width: 0px; border: none; background: transparent; }"
+                                "#stripRoute::down-arrow { image: none; width: 0px; height: 0px; }\n");
                             // Match the standalone selectors without overriding the theme's button states.
                             scoped.replace(QStringLiteral("NinjamTrackView"),QStringLiteral("QFrame#roomStrip"));
                             scoped.replace(QStringLiteral("MetronomePanel"),QStringLiteral("QWidget[objectName=\"roomMetronome\"]"));
