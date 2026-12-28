@@ -1,0 +1,34 @@
+name: Linux Beta5 AppImage
+on:
+  push:
+    branches: [codex/linux-beta5]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: defter/jamtaba-linux:v5.15.7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash installers/linux/appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Beta5-linux-candidate
+          path: |
+            *.AppImage
+            SHA256SUMS
+            installers/linux/smoke.sh
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'linuxmintd/mint22-amd64:latest', 'archlinux:base']
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Beta5-linux-candidate
+      - run: docker run --rm -v "$PWD:/build:ro" -w /tmp ${{ matrix.image }} bash /build/installers/linux/smoke.sh
