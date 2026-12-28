@@ -413,7 +413,6 @@ class RoomPage final : public QWidget {
         }
         client->sendNewChannelsListToServer(list);
     }
-    QProgressBar* txLevel=nullptr;
     QByteArray uploads[2];
     bool announced=false;
     double txPeriod=0;
@@ -446,7 +445,6 @@ class RoomPage final : public QWidget {
         for(auto* meter:localLevel)if(meter)meter->setValue(0);
         syncTransmit();
 
-        if(txLevel) {txLevel->setValue(0); txLevel->hide();}
         // Mute is not channel deletion. Leave the mixer strips registered
         // and close only streams already advertised to the server.
         for(int i=0;i<2;++i){
@@ -487,7 +485,6 @@ class RoomPage final : public QWidget {
         }
         activeMask=mask;announced=true;
         syncTransmit();
-        txLevel->show();
         showActivity((voiceMask()&mask)?tr("Voice armed. Streaming as host audio arrives."):tr("Transmit armed. Waiting for the next interval."));
     }
     QSet<QString> blockedNames;
@@ -534,7 +531,6 @@ class RoomPage final : public QWidget {
             else status->setText(tr("Transmission off. No available audio channel."));
         }
         if(!announced || !joined || ended || !receive) return;
-        int meter=0;
         for(int iChannel=0;iChannel<2;++iChannel){
         if(!(activeMask&(1u<<iChannel)))continue;
         auto& tx=receive->local[iChannel].encoder;
@@ -546,7 +542,7 @@ class RoomPage final : public QWidget {
             return;
         }
         const int level=tx.peak.exchange(0);
-        localLevel[iChannel]->setValue(level);meter=qMax(meter,level);
+        localLevel[iChannel]->setValue(level);
         for(const auto& part:tx.take()) {
             if(!announced || ended) break;
             if (!(voiceMask() & (1u<<iChannel)))
@@ -569,7 +565,6 @@ class RoomPage final : public QWidget {
             }
         }
         }
-        if(announced)txLevel->setValue(meter);
     }
     RoomClient* client = nullptr;
     QPushButton *retry, *licence;
@@ -1319,6 +1314,7 @@ private:
         endTx(false);
         setProperty("loopRoomActive",false);
         joined = false;
+        if(transferRates)transferRates(false,0,0);
         for(auto& group : inputGroups)
             if(group) group->setInstrumentEditingEnabled(true);
         roomLog.close();
@@ -1473,6 +1469,7 @@ public:
     void submitCameraFrame(const QImage& frame){
         if(video && joined && !ended)video->submitFrame(frame);
     }
+    std::function<void(bool,qint64,qint64)> transferRates;
     std::function<void(bool)> directoryRoomState;
     ~RoomPage() override {
         if(video){delete video;video=nullptr;}
@@ -1499,8 +1496,6 @@ public:
         tempo->setObjectName("labelBpmBpi");
         identity->addWidget(tempo);
         top->addLayout(identity,1);
-        auto* traffic=new QLabel(this);
-        traffic->setToolTip(tr("Encoded audio and video sent and received in kilobits per second"));
         top->setSpacing(4);
 
         auto* recording=new QLabel(this);
@@ -1512,23 +1507,15 @@ public:
         top->addWidget(recording);
         auto* stats=new QTimer(this);
         QElapsedTimer elapsed; elapsed.start();
-        connect(stats,&QTimer::timeout,this,[this,traffic,recording,elapsed]() mutable {
+        connect(stats,&QTimer::timeout,this,[this,recording,elapsed]() mutable {
             const auto ms=qMax<qint64>(1,elapsed.restart());
             recording->setVisible(joined && (clips.active() || clips.error()));
             recording->setText(clips.error()?tr("REC failed"):QString(QChar(0x25cf)));
-            if(!joined){traffic->clear();return;}
-            traffic->setText(tr("TX %1  RX %2 kb/s").arg(8*client->sentBytes/ms).arg(8*client->receivedBytes/ms));
+            if(!joined)return;
+            if(transferRates)transferRates(true,8*client->sentBytes/ms,8*client->receivedBytes/ms);
             client->sentBytes=client->receivedBytes=0;
         });
         stats->start(1000);
-        txLevel=new QProgressBar(this);
-        txLevel->setRange(0,1000);
-        txLevel->setFixedWidth(96);
-        txLevel->setFormat("TX %p%");
-        txLevel->hide();
-
-        top->addWidget(txLevel);
-        top->addWidget(traffic);
         // Use the standalone room's resources and stylesheet selectors.
         auto buttonGroup=[top]{
             auto* row=new QHBoxLayout;

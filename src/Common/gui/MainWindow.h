@@ -286,6 +286,8 @@ protected slots:
 
     virtual void updateLocalInputChannelsGeometry();
 
+    void showTransferRates(bool visible);
+    void updateTransferRates(qint64 upload, qint64 download);
     void setNetworkUsageUpdatePeriod(quint32 periodInMilliseconds);
 
 private slots:

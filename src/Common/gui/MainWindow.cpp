@@ -1543,6 +1543,11 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     stopCurrentRoomStream();
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
         static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password,videoSupportEnabled());
+    page->transferRates=[this](bool visible,qint64 upload,qint64 download){
+        if(visible)updateTransferRates(upload,download);
+        showTransferRates(visible);
+    };
+    connect(page,&QObject::destroyed,this,[this]{showTransferRates(false);});
     page->setProperty("vst3Remember",property("vst3Remember"));
     connect(this, &MainWindow::hostRecordingChanged, page, &vst3room::RoomPage::setRecording);
     connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
@@ -1783,11 +1788,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
     std::function<void(const QString&, bool)> saveLayout)
 {
     ui.allRoomsContent->setProperty("vst3RoomBrowser", true);
-    // The preview has no active room or network transfer statistics.
-    transmitTransferRateLabel->hide();
-    receiveTransferRateLabel->hide();
-    receiveIcon->hide();
-    transmitIcon->hide();
+    showTransferRates(false);
 
     // Match initializeWindowSize without showing a separate top-level window.
     ui.tabLayout->setContentsMargins(6, 6, 6, 6);
@@ -3468,37 +3469,37 @@ void MainWindow::timerEvent(QTimerEvent *)
     BlinkableButton::updateAllBlinkableButtons();
 
     // update network transfer rate labels
+    if (mainController->property("vst3ExternalMaster").toBool()) return; // RoomPage supplies host rates.
     static qint64 lastNetworkTransferRateUpdate = QDateTime::currentMSecsSinceEpoch();
 
-    bool showNetworkUsageLabels = mainController->isPlayingInNinjamRoom();
-    transmitTransferRateLabel->setVisible(showNetworkUsageLabels);
-    receiveTransferRateLabel->setVisible(showNetworkUsageLabels);
-    receiveIcon->setVisible(showNetworkUsageLabels);
-    transmitIcon->setVisible(showNetworkUsageLabels);
-
-    if (mainController->isPlayingInNinjamRoom()) {
+    const bool inRoom = mainController->isPlayingInNinjamRoom();
+    showTransferRates(inRoom);
+    if (inRoom) {
         const qint64 ellapsedTime = now - lastNetworkTransferRateUpdate;
         if (ellapsedTime >= networkUsageUpdatePeriod) {
-            QString transmitTransferRate = QString::number(mainController->getTotalUploadTransferRate() / 1024 * 8);
-            transmitTransferRateLabel->setText(transmitTransferRate.leftJustified(3, QChar(' ')));
-            QString transmitText = QString("%1 %2 Kbps")
-                                            .arg(tr("Uploading"))
-                                            .arg(transmitTransferRate);
-            transmitTransferRateLabel->setToolTip(transmitText);
-            transmitIcon->setToolTip(transmitTransferRateLabel->toolTip());
-
-            QString receiveTransferRate = QString::number(mainController->getTotalDownloadTransferRate() / 1024 * 8);
-            receiveTransferRateLabel->setText(receiveTransferRate.leftJustified(3, QChar(' ')));
-            QString receiveText = QString("%1 %2 Kbps")
-                                            .arg(tr("Downloading"))
-                                            .arg(receiveTransferRate);
-            receiveTransferRateLabel->setToolTip(receiveText);
-            receiveIcon->setToolTip(receiveTransferRateLabel->toolTip());
-
+            updateTransferRates(mainController->getTotalUploadTransferRate() / 1024 * 8,
+                                mainController->getTotalDownloadTransferRate() / 1024 * 8);
             lastNetworkTransferRateUpdate = now;
         }
     }
 
+}
+
+void MainWindow::showTransferRates(bool visible)
+{
+    for (auto *label : {transmitIcon, transmitTransferRateLabel, receiveIcon, receiveTransferRateLabel})
+        label->setVisible(visible);
+}
+
+void MainWindow::updateTransferRates(qint64 upload, qint64 download)
+{
+    auto update = [](QLabel *label, QLabel *icon, qint64 rate, const QString &direction) {
+        label->setText(QString::number(rate).leftJustified(3, QChar(' ')));
+        label->setToolTip(QString("%1 %2 Kbps").arg(direction).arg(rate));
+        icon->setToolTip(label->toolTip());
+    };
+    update(transmitTransferRateLabel, transmitIcon, upload, tr("Uploading"));
+    update(receiveTransferRateLabel, receiveIcon, download, tr("Downloading"));
 }
 
 void MainWindow::resizeEvent(QResizeEvent *ev)
