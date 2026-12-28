@@ -36,9 +36,12 @@ inline std::function<bool()> addDirectoryOptions(MainWindow* window, QDialog* pr
     if (edit) edit->setData(QVariant());
     auto* panel = new QWidget;
     layout->addWidget(panel);
-    panel->setObjectName("standaloneDirectory");
+    // Theme the entire scroll page, including the video checkbox and unused space.
+    auto* page = scroll->widget();
+    page->setObjectName("standaloneDirectory");
+    page->setAttribute(Qt::WA_StyledBackground);
     const auto c = listenColors(window->getMainController()->getTheme());
-    panel->setStyleSheet(QStringLiteral(
+    page->setStyleSheet(QStringLiteral(
         "QWidget#standaloneDirectory { background: %1; color: %3; }"
         "#standaloneDirectory QLabel, #standaloneDirectory QCheckBox { background: transparent; color: %3; }"
         "#standaloneDirectory QLineEdit, #standaloneDirectory QComboBox,"
