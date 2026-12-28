@@ -13,6 +13,9 @@
 #include "log/Logging.h"
 #include "audio/core/PluginDescriptor.h"
 #include "vst/VstPluginFinder.h"
+#ifdef JT_VST3_HOST
+#include "vst/Vst3Catalog.h"
+#endif
 #include "vst/VstPlugin.h"
 
 #include <QTimer>
@@ -609,12 +612,26 @@ void MainWindowStandalone::initializePluginFinder()
     controller->scanAudioUnitPlugins();
 #endif
 
-    // checking for new plugins...
-    if (controller->vstScanIsNeeded()) { // no vsts in database cache or new plugins detected in scan folders?
-        if (settings.getVstScanFolders().isEmpty())
-            controller->addDefaultPluginsScanPath();
-        controller->scanOnlyNewVstPlugins();
+    const bool scanVst2 = controller->vstScanIsNeeded();
+    if (scanVst2 && settings.getVstScanFolders().isEmpty())
+        controller->addDefaultPluginsScanPath();
+
+#ifdef JT_VST3_HOST
+    // An empty VST2 cache says nothing about standard VST3 locations.
+    if (!vst3::hasCompletedScan()) {
+        QTimer::singleShot(0, this, [this, scanVst2] {
+            const auto &settings = controller->getSettings();
+            auto next = [this, scanVst2] {
+                if (scanVst2)
+                    controller->scanOnlyNewVstPlugins();
+            };
+            vst3::scan(this, settings.getVstScanFolders(), settings.getBlackListedPlugins(), next, next);
+        });
+        return;
     }
+#endif
+    if (scanVst2)
+        controller->scanOnlyNewVstPlugins();
 }
 
 void MainWindowStandalone::setGlobalPreferences(const QList<bool> &midiInputsStatus, const QList<bool> &syncOutputsStatus,

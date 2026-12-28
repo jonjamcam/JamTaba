@@ -2,7 +2,7 @@
 
 ## Standalone
 
-Choose **Scan plugins** in the VST tab of Preferences. VST3 discovery
+Standalone scans VST3 automatically on first launch. A completed scan is cached even when it finds no plug-ins. A cancelled or failed first scan retries on the next launch. After installing new plug-ins, choose **Scan plugins** in the VST tab of Preferences. VST3 discovery
 includes standard folders automatically, then VST2 scans configured folders.
 Open an empty input FX slot and select an effect or instrument from the alphabetical list.
 Entries show V2, V3 or AU (macOS). Only scan trusted directories. Discovery runs

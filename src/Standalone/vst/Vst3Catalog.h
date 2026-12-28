@@ -54,8 +54,14 @@ inline QByteArray savedCatalog()
     return QSettings("Jamtaba Classic","VST3").value("effects").toByteArray();
 }
 
+inline bool hasCompletedScan()
+{
+    // The scanner emits this marker even when no instruments or effects are installed.
+    return savedCatalog().contains("JT-VST3-DONE");
+}
+
 inline void scan(QWidget* parent,const QStringList& folders,const QStringList& blacklist,
-                 std::function<void()> continueScan)
+                 std::function<void()> continueScan, std::function<void()> interrupted = {})
 {
     auto* progress=new QProgressDialog(QObject::tr("Scanning VST3 plugins…"),QObject::tr("Cancel"),0,0,parent);
     progress->setWindowModality(Qt::ApplicationModal);
@@ -65,17 +71,21 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
     env.insert("JT_VST3_SKIP",QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(blacklist)).toJson(QJsonDocument::Compact)));
     scanner->setProcessEnvironment(env);
     QObject::connect(progress,&QProgressDialog::canceled,scanner,&QProcess::kill);
-    QObject::connect(scanner,&QProcess::errorOccurred,progress,[progress](QProcess::ProcessError e){
+    QObject::connect(scanner,&QProcess::errorOccurred,progress,[progress,interrupted](QProcess::ProcessError e){
         if (e!=QProcess::FailedToStart) return;
         progress->deleteLater();
         QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Could not start VstScanner."));
+        if (interrupted) interrupted();
     });
     QObject::connect(scanner,QOverload<int,QProcess::ExitStatus>::of(&QProcess::finished),progress,
-        [progress,scanner,continueScan](int code,QProcess::ExitStatus status){
+        [progress,scanner,continueScan,interrupted](int code,QProcess::ExitStatus status){
             const bool canceled=progress->wasCanceled();
             progress->hide();
             progress->deleteLater();
-            if (canceled) return;
+            if (canceled) {
+                if (interrupted) interrupted();
+                return;
+            }
             const auto data=scanner->readAllStandardOutput();
             if (code || status!=QProcess::NormalExit || !data.contains("JT-VST3-DONE")) {
                 QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Scan failed. Previous plugins were kept."));
