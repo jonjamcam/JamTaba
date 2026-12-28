@@ -7,16 +7,18 @@
 #include <QTimer>
 #include <functional>
 
-// One hover target per musician, including the header and all channel strips.
-// Keep the preview inside the host window and out of its layout and hit testing.
+// Only the name and flag trigger the preview. Parenting it to the group
+// keeps it clipped to the musician even while scrolling or resizing.
 class RoomAvatarHover final : public QObject
 {
 public:
-    RoomAvatarHover(QWidget* group,
+    RoomAvatarHover(QWidget* group, QWidget* name, QWidget* flag,
                     std::function<login::ProfileAvatar()> lookup)
         : QObject(group), group(group), lookup(std::move(lookup))
     {
         group->installEventFilter(this);
+        name->installEventFilter(this);
+        if (flag) flag->installEventFilter(this);
         delay.setSingleShot(true);
         frameTimer.setSingleShot(true);
         connect(&delay, &QTimer::timeout, this, [this]{ refresh(); });
@@ -48,22 +50,29 @@ private:
     QTimer delay, frameTimer;
     login::ProfileAvatar avatar;
     int index = 0, loops = 0;
-    bool inside = false;
+    QPointer<QObject> inside;
 
-    bool eventFilter(QObject*, QEvent* event) override
+    bool eventFilter(QObject* watched, QEvent* event) override
     {
         switch (event->type()) {
         case QEvent::Enter:
-            inside = true;
+            if (watched == group) break;
+            inside = watched;
             delay.start(250);
             break;
         case QEvent::Hide:
         case QEvent::Leave:
-            inside = false;
+            if (watched != group && watched != inside) break;
+            inside.clear();
             delay.stop();
             clear();
             break;
-        case QEvent::Move:
+        case QEvent::ToolTip:
+            if (watched == inside && photo && photo->isVisible()) {
+                event->accept();
+                return true;
+            }
+            break;
         case QEvent::Resize:
             if (photo && photo->isVisible()) position();
             break;
@@ -93,10 +102,10 @@ private:
         index = 0;
         loops = avatar.repeats;
         if (!photo) {
-            photo = new QLabel(group->window());
+            photo = new QLabel(group);
             photo->setObjectName("roomAvatarPreview");
             photo->setAttribute(Qt::WA_TransparentForMouseEvents);
-            photo->setFixedSize(84,84);
+            photo->setScaledContents(true);
             photo->setAlignment(Qt::AlignCenter);
             photo->setStyleSheet("QLabel#roomAvatarPreview { background: #202020; border: 1px solid #888; padding: 0; }");
         }
@@ -108,12 +117,10 @@ private:
 
     void position()
     {
-        auto* host = group->window();
-        const auto top = group->mapTo(host, QPoint());
-        const int right = top.x() + group->width() + 4;
-        const int maxX = qMax(0,host->width()-photo->width());
-        const int x = right <= maxX ? right : top.x()-photo->width()-4;
-        photo->move(qBound(0,x,maxX),qBound(0,top.y(),qMax(0,host->height()-photo->height())));
+        const auto bounds = group->contentsRect();
+        const int side = qMin(82, qMin(bounds.width(), bounds.height()));
+        photo->setFixedSize(side,side);
+        photo->move(bounds.left() + (bounds.width()-side)/2, bounds.top());
     }
 
     void display()

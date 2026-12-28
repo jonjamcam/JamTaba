@@ -74,7 +74,7 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     identity->addStretch();
     topPanelLayout->addLayout(identity);
     if (auto* directory = mainController->getLoginService()) {
-        auto* hover = new RoomAvatarHover(this, [this, directory]() -> login::ProfileAvatar {
+        auto* hover = new RoomAvatarHover(this, userNameLabel, countryFlag, [this, directory]() -> login::ProfileAvatar {
             auto* service = this->mainController->getNinjamService();
             auto* server = service ? service->getCurrentServer() : nullptr;
             if (!server) return {};

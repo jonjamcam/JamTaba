@@ -813,7 +813,6 @@ class RoomPage final : public QWidget {
         outer->setContentsMargins(2,2,2,2);outer->setSpacing(2);
         auto* identity=new QHBoxLayout;
         identity->setSpacing(3);
-        if (attachPicture) attachPicture(frame,name);
         auto* names=new QVBoxLayout;
         names->setSpacing(0);
         const int width=(stripWidth()-8)*qMax(1,audioCount);
@@ -879,8 +878,9 @@ class RoomPage final : public QWidget {
             if(code.size()==2) flag.load(":/flags/flags/"+code+".png");
         }
         const auto countryName=country?country(name):QString();
+        QLabel* icon=nullptr;
         if(!flag.isNull()){
-            auto* icon=new QLabel;
+            icon=new QLabel;
             icon->setToolTip(Qt::convertFromPlainText(countryName));
             icon->setFixedWidth(20);
             icon->setPixmap(flag.scaledToWidth(18,Qt::SmoothTransformation));
@@ -896,6 +896,7 @@ class RoomPage final : public QWidget {
             countryText->setObjectName("countryLabel");
             place->addWidget(countryText,1);
         }
+        if (attachPicture) attachPicture(frame,userLabel,icon,name);
         names->addLayout(place);
         identity->addLayout(names,1);
         outer->addLayout(identity);
@@ -1230,7 +1231,7 @@ public:
 
     std::function<void(const QVariantMap&)> savePrefs;
     std::function<QString(const QString&)> country,flagCode;
-    std::function<void(QWidget*,const QString&)> attachPicture;
+    std::function<void(QWidget*,QWidget*,QWidget*,const QString&)> attachPicture;
     void redraw() {
         clearTracks();
         int musicianCount=0;

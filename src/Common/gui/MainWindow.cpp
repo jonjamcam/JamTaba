@@ -1514,9 +1514,9 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
         };
         page->country=[location](const QString& n){return location(n,false);};
         page->flagCode=[location](const QString& n){return location(n,true);};
-        page->attachPicture = [source,key](QWidget* group, const QString& musician) {
+        page->attachPicture = [source,key](QWidget* group, QWidget* name, QWidget* flag, const QString& musician) {
             if (!source) return;
-            auto* hover = new RoomAvatarHover(group, [source,key,musician] {
+            auto* hover = new RoomAvatarHover(group, name, flag, [source,key,musician] {
                 return source ? source->roomAvatar(key,musician) : login::ProfileAvatar{};
             });
             hover->bind(source);
