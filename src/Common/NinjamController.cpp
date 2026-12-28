@@ -1,4 +1,5 @@
 #include "NinjamController.h"
+#include <chrono>
 #include "MainController.h"
 
 #include "ninjam/client/Service.h"
@@ -805,6 +806,8 @@ void NinjamController::handleNewInterval()
     }
     //mutex.unlock();
 
+    emit sync08Boundary(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count(),currentBpm,currentBpi);
     emit startingNewInterval(); // update the UI
 
     mainController->syncWithNinjamIntervalStart(samplesInInterval);

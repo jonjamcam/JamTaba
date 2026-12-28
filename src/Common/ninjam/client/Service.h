@@ -84,6 +84,7 @@ namespace client
 
     signals:
         void sync06Received(QString sender, QString route, QByteArray data);
+        void sync08Upload(QString guid, int channel);
         void sync06Audio(QString sender, QString guid);
         void userChannelCreated(const User &user, const UserChannel &channel);
         void userChannelRemoved(const User &user, const UserChannel &channel);

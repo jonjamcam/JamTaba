@@ -95,6 +95,7 @@ signals:
     void currentBpiChanged(int newBpi);     // emitted when a scheduled bpi change is processed in interval start (first beat).
     void currentBpmChanged(int newBpm);
 
+    void sync08Boundary(qint64 timestamp, int bpm, int bpi);
     void intervalBeatChanged(int intervalBeat);
     void startingNewInterval();
     void startProcessing(int intervalPosition);

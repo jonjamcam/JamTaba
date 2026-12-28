@@ -1,5 +1,6 @@
 #pragma once
 #include "SyncPhone.h"
+#include "Sync08Exchange.h"
 #include "ninjam/client/Sync06.h"
 #include "ninjam/client/Service.h"
 #include "ninjam/client/ServerInfo.h"
@@ -23,12 +24,15 @@ class Sync06Window final : public QDialog {
     SyncPhone *phone = new SyncPhone;
     QLabel *status;
     ninjam::client::Service *service;
+    QCheckBox *share;
+    Sync08Exchange exchange;
     int tags = 0, matches = 0;
 
     void line(const QString &text) {
         logBox->appendPlainText(QTime::currentTime().toString("HH:mm:ss.zzz  ") + text.left(350).simplified());
     }
     void resetSession() {
+        share->setChecked(false);
         samples.clear(); tags = matches = 0;
         phone->reset();
         logBox->clear();
@@ -55,17 +59,22 @@ class Sync06Window final : public QDialog {
     }
 public:
     explicit Sync06Window(ninjam::client::Service *svc, QWidget *parent)
-        : QDialog(parent),service(svc) {
+        : QDialog(parent),service(svc), exchange(svc,[this](QString msg){line(msg);}) {
         using ninjam::client::Service;
-        setWindowTitle("Classic • Experimental sync monitor 07");
-        resize(830,650);
+        setWindowTitle("Classic • Experimental sync monitor 08");
+        resize(830,680);
         auto *layout=new QVBoxLayout(this);
         status=new QLabel(this);
         layout->addWidget(status);
         layout->addWidget(phone);
-        auto *note=new QLabel("Listening only. A probe sends one private request to a selected NINJAMplus user. "
-            "Delay uses the first local interval after audio download starts and your PC clock. "
-            "It is an estimate, not measured playback. Phone settings stay unchanged.",this);
+        share=new QCheckBox("Auto-discover and exchange timing with NINJAMplus peers in this room",this);
+        layout->addWidget(share);
+        connect(share,&QCheckBox::toggled,this,[this](bool enabled){
+            exchange.enable(enabled);
+            if (!enabled) line("Timing exchange off.");
+        });
+        auto *note=new QLabel("Enabling sends private probes and audio timing, checks time.windows.com and stays on "
+            "until unchecked or disconnected. Delay estimates use the next local interval, not exact playback.",this);
         note->setWordWrap(true);
         layout->addWidget(note);
         logBox=new QPlainTextEdit(this);
@@ -102,6 +111,7 @@ public:
         connect(service,&Service::sync06Received,this,[this](QString who,QString route,QByteArray data){
             const auto obj=QJsonDocument::fromJson(data).object();
             const QString type=obj.value("type").toString();
+            exchange.receive(who,route,obj);
             QString detail;
             if (type=="vdoRoom" && !service->isOffline())
                 phone->announce(who,obj.value("room").toString(),service->getConnectedUserName());
@@ -117,8 +127,9 @@ public:
             line(route+"  "+who+"  "+type+detail);
         });
     }
-    void boundary() {
-        const auto now=QDateTime::currentMSecsSinceEpoch();
+    void boundary(qint64 captured,int bpm,int bpi) {
+        exchange.boundary(captured,bpm,bpi);
+        const auto now=exchange.adjusted(captured);
         for (auto it=samples.begin();it!=samples.end();) {
             auto &s=it.value();
             if (s.boundaryMs && now-s.boundaryMs>120000) { it=samples.erase(it); continue; }

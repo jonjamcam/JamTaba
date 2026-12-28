@@ -331,7 +331,9 @@ void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, qui
         UploadIntervalData newInterval; // generate a new GUID
         audioIntervalsToUpload.insert(channelIndex, newInterval);
 
-        ninjamService->sendIntervalBegin(newInterval.getGUID(), channelIndex, true); // starting a new audio interval
+        ninjamService->sendIntervalBegin(newInterval.getGUID(), channelIndex, true);
+        if (!isVoiceChatActivated(channelIndex))
+            emit ninjamService->sync08Upload(QString::fromLatin1(newInterval.getGUID().toHex()),channelIndex);
     }
 
     if (audioIntervalsToUpload.contains(channelIndex)) {

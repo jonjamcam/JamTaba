@@ -2685,6 +2685,9 @@ void MainWindow::addNinjamPanelsInBottom()
 void MainWindow::wireNinjamSignals()
 {
     auto controller = mainController->getNinjamController();
+    if (auto *dialog=findChild<QDialog*>("sync06Monitor", Qt::FindDirectChildrenOnly))
+        connect(controller, &NinjamController::sync08Boundary, static_cast<Sync06Window*>(dialog),
+                &Sync06Window::boundary, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
     connect(controller, &NinjamController::preparedToTransmit, this, &MainWindow::startTransmission);
     connect(controller, &NinjamController::preparingTransmission, this, &MainWindow::prepareTransmission);
     connect(controller, &NinjamController::currentBpiChanged, this, &MainWindow::updateBpi);
@@ -4150,10 +4153,6 @@ void MainWindow::updateCurrentIntervalBeat(int beat)
     if (!ninjamPanel)
         return;
 
-    if (beat == 0) {
-        auto *monitor = findChild<QDialog*>("sync06Monitor", Qt::FindDirectChildrenOnly);
-        if (monitor) static_cast<Sync06Window*>(monitor)->boundary();
-    }
     ninjamPanel->setCurrentBeat(beat);
 }
 
