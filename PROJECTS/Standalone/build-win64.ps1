@@ -51,7 +51,7 @@ if (!$EditorOnly) {
         $process.Refresh()
         if ($process.HasExited) { throw "Standalone exited on startup ($($process.ExitCode))" }
         "Startup after 15s - title [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log
-        if ($process.MainWindowTitle -eq 'Fatal error!') {
+        if ($process.MainWindowTitle -in @('Fatal error!', 'Fatal error! - Jamtaba Classic')) {
             # main.cpp displays this modal when the hosted machine has no audio device.
             if (!$process.CloseMainWindow()) { throw 'Could not close audio warning' }
             Start-Sleep -Seconds 10
