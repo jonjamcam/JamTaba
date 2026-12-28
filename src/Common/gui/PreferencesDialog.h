@@ -28,7 +28,8 @@ public:
         TabMultiTrackRecording,
         TabMetronome,
         TabLooper,
-        TabRemember
+        TabRemember,
+        TabInterface
 
     };
 

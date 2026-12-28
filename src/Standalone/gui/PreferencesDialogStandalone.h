@@ -1,6 +1,7 @@
 #ifndef STANDALONE_PREFERENCES_DIALOG_H
 #define STANDALONE_PREFERENCES_DIALOG_H
 
+#include <functional>
 #include "gui/PreferencesDialog.h"
 #include "ui_PreferencesDialog.h"
 
@@ -72,6 +73,8 @@ protected:
     void populateAllTabs() override;
 
 private:
+    std::function<bool()> validateDirectory;
+    QList<PreferencesTab> tabOrder { TabAudio, TabMidi, TabSync, TabVST, TabMultiTrackRecording, TabMetronome, TabLooper, TabRemember };
     QComboBox *panLaw;
     QComboBox *meterRate;
 

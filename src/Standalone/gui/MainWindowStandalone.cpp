@@ -47,7 +47,7 @@ void MainWindowStandalone::initialize()
     ui.bottomPanelLayout->setAlignment(ui.masterControlsPanel, Qt::AlignCenter);
     ui.masterControlsLayout->setSpacing(2);
     ui.masterControlsLayout->addLayout(ui.masterFader->createFaderLayout(tr("Master")));
-    standalone::installDirectory(this, ui.menuPreferences, ui.actionRemember, controller->getLoginService());
+    standalone::installDirectory(this, ui.menuPreferences, ui.actionAudioPreferences, controller->getLoginService());
     if (auto *service = controller->getLoginService()) {
         ui.menuView->addSeparator();
         auto *refresh = ui.menuView->addAction(tr("Refresh room list"));

@@ -1,5 +1,6 @@
 #include "PreferencesDialogStandalone.h"
 #include "gui/MainWindow.h"
+#include "DirectoryOptions.h"
 #include <QCheckBox>
 #include <QVBoxLayout>
 
@@ -33,15 +34,21 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
     showAudioDriverControlPanelButton(showAudioControlPanelButton)
 {
     if (auto *window = qobject_cast<MainWindow *>(parent)) {
-        auto *page = new QWidget(ui->prefsTab);
+        auto *scroll = new QScrollArea(ui->prefsTab);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto *page = new QWidget;
+        scroll->setWidget(page);
         auto *layout = new QVBoxLayout(page);
         auto *video = new QCheckBox(tr("Enable video support"), page);
         video->setToolTip(tr("Disable camera sharing, video reception and video recording. Leave the room to change this setting."));
         video->setChecked(window->videoSupportEnabled());
         video->setEnabled(window->canChangeVideoSupport());
         layout->addWidget(video);
+        validateDirectory = standalone::addDirectoryOptions(window, this, scroll, layout);
         layout->addStretch();
-        ui->prefsTab->addTab(page, tr("Interface"));
+        tabOrder.insert(1, TabInterface);
+        ui->prefsTab->insertTab(1, scroll, tr("Interface"));
         connect(this, &QDialog::accepted, window, [window, video] {
             window->setVideoSupportEnabled(video->isChecked());
         });
@@ -95,7 +102,7 @@ void PreferencesDialogStandalone::initialize(PreferencesTab initialTab, const pe
         meterRate->addItem(tr("%1 Hz").arg(hz), hz); // Preserve custom rates.
     meterRate->setCurrentIndex(meterRate->findData(hz));
 
-    int tabIndex = static_cast<int>(initialTab);
+    const int tabIndex = tabOrder.indexOf(initialTab);
     ui->prefsTab->setCurrentIndex(tabIndex);
 }
 
@@ -507,6 +514,10 @@ void PreferencesDialogStandalone::changeAudioOutputDevice(int index)
 
 void PreferencesDialogStandalone::accept()
 {
+    if (validateDirectory && !validateDirectory()) {
+        ui->prefsTab->setCurrentIndex(tabOrder.indexOf(TabInterface));
+        return;
+    }
     const auto path = ui->lineEditLoopsFolder->text().trimmed();
     if (path != settings->getLooperFolder() && (!QFileInfo(path).isDir() || !QFileInfo(path).isWritable())) {
         QMessageBox::warning(this, tr("Looper"), tr("Choose a writable loops folder."));
@@ -584,7 +595,8 @@ void PreferencesDialogStandalone::populateVstTab()
 
 void PreferencesDialogStandalone::selectTab(int index)
 {
-    switch (static_cast<PreferencesTab>(index)) {
+    if (index < 0 || index >= tabOrder.size()) return;
+    switch (tabOrder.at(index)) {
     case PreferencesTab::TabAudio:
         populateAudioTab();
         break;
