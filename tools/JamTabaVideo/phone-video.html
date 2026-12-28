@@ -4,13 +4,13 @@
 <style>
 *{box-sizing:border-box}body{background:#0e1821;color:#eef6fa;font:16px/1.5 system-ui;margin:0}main{max-width:570px;margin:4vh auto;padding:20px}header{color:#69e4c0;font-weight:700;letter-spacing:.13em;font-size:12px}h1{font-size:32px;letter-spacing:-1px;margin:8px 0}p,small{color:#afc3d2}section{background:#172735;border:1px solid #304657;border-radius:18px;padding:18px}label{display:block;font-size:14px;font-weight:600}input,select,a,button{font:inherit;font-size:16px;padding:11px;border-radius:9px;width:100%;color:inherit;background:#0d1924;border:1px solid #41596a;margin:5px 0 14px;min-width:0}div{display:grid;grid-template-columns:1fr 1fr;gap:12px}div label{min-width:0}output{color:#74eac8;display:block;overflow-wrap:anywhere;margin:4px 0 14px}a,button{display:block;text-decoration:none;text-align:center;cursor:pointer;font-weight:700}a{background:#72e4bf;color:#092d25}a:not([href]),button:disabled{opacity:.45;cursor:default}textarea{width:100%;background:#0d1924;color:white}small{display:block}
 </style>
-<main><header>JAMTABA / EXPERIMENT 04</header>
+<main><header>JAMTABA / EXPERIMENT 05</header>
 <h1>Phone video</h1><p>Keep audio in JamTaba. Join the video room on your phone. Use a room you’re participating in.</p>
 <section>
 <label>Public NINJAM server<input id="host" placeholder="example.org:2050" autocapitalize="none" spellcheck="false"></label>
 <label>Shared VDO room (overrides server)<input id="room" placeholder="Optional for named servers" autocapitalize="none" spellcheck="false"></label>
 <label>Phone mode<select id="role"><option value="view">Watch only</option><option value="camera">Camera + receive</option></select></label>
-<section id="publish" hidden><label>JamTaba nickname<input id="nick" maxlength="48" autocapitalize="none" placeholder="Your display name"></label><small>Anyone in the VDO room may see your video. Allow camera only, choose your lens and start sharing in VDO.Ninja. Keep the phone microphone off.</small></section>
+<section id="publish" hidden><label>JamTaba nickname<input id="nick" maxlength="48" autocapitalize="none" placeholder="Your display name"></label><label>Outgoing video codec<select id="codec"><option value="">Auto (Test 04)</option><option value="h264">H.264</option><option value="vp8">VP8</option><option value="vp9">VP9</option><option value="av1">AV1</option></select></label><small>Close the old video tab and rejoin to apply. If video fails, select Auto. Your phone may use a fallback codec.</small><br><small>Anyone in the VDO room may see your video. Allow camera only, choose your lens and start sharing in VDO.Ninja. Keep the phone microphone off.</small></section>
 <label>Requested video delay<select id="mode"><option value="0">Live • check reception first</option><option value="1">One interval • manual estimate</option></select></label>
 <fieldset id="timing" hidden style="border:0;padding:0;margin:0"><div><label>BPM<input id="bpm" type="number" value="120" min="1" step="any"></label><label>Beats per interval<input id="bpi" type="number" value="16" min="1"></label></div>
 <label>Fine adjustment (ms)<input id="offset" type="number" value="0" step="50"></label>
@@ -24,7 +24,7 @@
 <small>If the scene stays empty, confirm someone is publishing VDO video and ask for the exact room name. This page cannot read NINJAMplus room announcements. Never enter a password.</small>
 </main>
 <script>
-function build(host,room,mode,bpm,bpi,offset,role,nick){
+function build(host,room,mode,bpm,bpi,offset,role,nick,codec){
  let token=room.trim();
  if(!token){
   const m=/^([a-z0-9-]+)(?:\.[a-z0-9-]+)*:(\d{1,5})$/i.exec(host.trim());
@@ -42,6 +42,7 @@ function build(host,room,mode,bpm,bpi,offset,role,nick){
  if(role==='camera'){
   if(!nick.trim())throw Error('Enter your JamTaba nickname.');
   target='room='+token+'&label='+encodeURIComponent(nick.trim())+'&audiodevice=0&chunkbitrate=1000&bitrate=1000&quality=1&mfr=30&chunknackattempts=8&chunknackdelay=250&chunkchunksize=4096&chunkcache=30000';
+  if(['h264','vp8','vp9','av1'].includes(codec))target+='&chunkcodec='+codec;
  }
  return {token,delay,url:'https://vdo.ninja/alpha/?'+target+'&noaudio=1&chunked=1000&chunkindex=1&chunknack=1&chunkedbuffer=500&chunkbufferadaptive=0&chunkbufferfloor=0&chunkbufferceil=180000&buffer2=0&buffer='+delay};
 }
@@ -53,7 +54,7 @@ function refresh(){
  el('open').textContent=camera?'Join with camera ↗':'Open video scene ↗';
  el('timing').hidden=el('mode').value==='0';
  try{
-  const r=build(...['host','room','mode','bpm','bpi','offset','role','nick'].map(id=>el(id).value));
+  const r=build(...['host','room','mode','bpm','bpi','offset','role','nick','codec'].map(id=>el(id).value));
   el('status').textContent=r.token+' • '+(r.delay/1000)+' s requested';
   el('open').href=r.url;el('link').value=r.url;el('copy').disabled=false;
  }catch(e){el('status').textContent=e.message;el('open').removeAttribute('href');el('copy').disabled=true}
