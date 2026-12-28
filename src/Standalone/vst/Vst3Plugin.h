@@ -7,6 +7,8 @@ class Plugin final : public audio::Plugin {
 public:
     static Plugin* create(const audio::PluginDescriptor&, int rate, const QByteArray& state);
     ~Plugin() override;
+    bool isVirtualInstrument() const override;
+    void setBypass(bool state) override;
     void start() override;
     void suspend() override;
     void resume() override;

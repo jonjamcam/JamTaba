@@ -124,6 +124,8 @@ struct Plugin::Engine {
     std::shared_ptr<Module> module;
     Handler handler;
     Changes changes;
+    std::unique_ptr<MidiInput> midi;
+    bool instrument=false;
     WithLoop<Frame> frame;
     Ref<IComponent> component;
     Ref<IAudioProcessor> processor;
@@ -155,6 +157,20 @@ struct Plugin::Engine {
         void* ptr=nullptr;
         if (module->factory->createInstance(id.constData(),INLINE_UID_OF(IComponent),&ptr)!=kResultOk || !ptr) return false;
         component.reset(static_cast<IComponent*>(ptr));
+        // Re-read the selected class on restore, including multi-class bundles.
+        auto factory=query<IPluginFactory2>(module->factory.get(),INLINE_UID_OF(IPluginFactory2));
+        if (factory) {
+            const int count=factory->countClasses();
+            if (count<0 || count>4096) return false;
+            for (int i=0;i<count;++i) {
+                PClassInfo2 info{};
+                if (factory->getClassInfo2(i,&info)!=kResultOk || std::memcmp(info.cid,id.constData(),16)) continue;
+                info.subCategories[sizeof(info.subCategories)-1]=0;
+                const auto tags=QByteArray(info.subCategories).split('|');
+                instrument=tags.contains("Instrument") || tags.contains("Synth");
+                break;
+            }
+        }
         component->setIoMode(kSimple);
         initialized=component->initialize(&module->host)==kResultOk;
         if (!initialized) return false;
@@ -202,6 +218,7 @@ struct Plugin::Engine {
     }
 
     void stop() {
+        if (running && midi) midi->reset=true;
         if (running) processor->setProcessing(false);
         running=false;
         if (active) component->setActive(false);
@@ -214,9 +231,15 @@ struct Plugin::Engine {
         rate=sampleRate;
         if (rate<=0) return false;
         SpeakerArrangement in=SpeakerArr::kStereo,out=in;
-        processor->setBusArrangements(&in,1,&out,1);
+        const bool noInput=component->getBusCount(kAudio,kInput)==0;
+        if (noInput && !instrument) return false;
+        processor->setBusArrangements(noInput?nullptr:&in,noInput?0:1,&out,1);
         for (auto direction:{kInput,kOutput}) {
             const auto count=component->getBusCount(kAudio,direction);
+            if (direction==kInput && !count && instrument) {
+                inputs.clear();
+                continue;
+            }
             SpeakerArrangement layout=0;
             if (count<1 || count>256 || processor->getBusArrangement(direction,0,layout)!=kResultOk || layout!=SpeakerArr::kStereo) return false;
             auto& buses=direction==kInput ? inputs : outputs;
@@ -233,8 +256,22 @@ struct Plugin::Engine {
                 buses[i].numChannels=bus.channelCount;
                 buses[i].channelBuffers32=inactiveChannels;
             }
-            for (int i=0;i<component->getBusCount(kEvent,direction);++i)
-                component->activateBus(kEvent,direction,i,false);
+        }
+        for (auto direction:{kInput,kOutput}) {
+            const int count=component->getBusCount(kEvent,direction);
+            if (count<0 || count>256 || (instrument && direction==kInput && !count)) return false;
+            for (int i=0;i<count;++i) {
+                const bool enable=instrument && direction==kInput && i==0;
+                if (component->activateBus(kEvent,direction,i,enable)!=kResultOk && enable) {
+                    BusInfo bus{};
+                    if (component->getBusInfo(kEvent,direction,i,bus)!=kResultOk ||
+                        !(bus.flags & BusInfo::kDefaultActive)) return false;
+                }
+            }
+            if (instrument && direction==kInput && count) {
+                if (!midi) midi.reset(new MidiInput);
+                midi->mapControls(controller.get());
+            }
         }
         ProcessSetup setup{kRealtime,kSample32,block,double(rate)};
         if (processor->setupProcessing(setup)!=kResultOk || component->setActive(true)!=kResultOk) return false;
@@ -255,6 +292,11 @@ Plugin* Plugin::create(const audio::PluginDescriptor& d,int rate,const QByteArra
     if (e.latency) qWarning()<<"VST3 latency (samples)"<<d.getName()<<e.latency;
     return plugin.release();
 }
+bool Plugin::isVirtualInstrument() const { return engine->instrument; }
+void Plugin::setBypass(bool state) {
+    if (state && engine->midi) engine->midi->reset=true;
+    audio::Plugin::setBypass(state);
+}
 void Plugin::start() { resume(); }
 void Plugin::resume() { if (!engine->running) engine->prepare(engine->rate); }
 void Plugin::suspend() { engine->stop(); }
@@ -263,7 +305,7 @@ void Plugin::setSampleRate(int rate) {
 }
 
 void Plugin::process(const audio::SamplesBuffer& input,audio::SamplesBuffer& output,
-                     std::vector<midi::MidiMessage>&) {
+                     std::vector<midi::MidiMessage>& messages) {
     auto& e=*engine;
     if (!e.running || input.getChannels()!=2 || output.getChannels()!=2) return;
     const auto length=qMin(input.getFrameLenght(),output.getFrameLenght());
@@ -273,19 +315,30 @@ void Plugin::process(const audio::SamplesBuffer& input,audio::SamplesBuffer& out
         float* dst[]={e.left,e.right};
         std::fill_n(e.left,frames,0.f);
         std::fill_n(e.right,frames,0.f);
-        auto& ins=e.inputs.front();
+        if (!e.inputs.empty()) {
+            e.inputs.front().silenceFlags=0;
+            e.inputs.front().channelBuffers32=src;
+        }
         auto& outs=e.outputs.front();
-        ins.silenceFlags=outs.silenceFlags=0;
-        ins.channelBuffers32=src; outs.channelBuffers32=dst;
+        outs.silenceFlags=0;
+        outs.channelBuffers32=dst;
         e.handler.drain(e.changes);
         ProcessData data;
         data.processMode=kRealtime; data.symbolicSampleSize=kSample32;
         data.numSamples=frames; data.numInputs=int32(e.inputs.size()); data.numOutputs=int32(e.outputs.size());
-        data.inputs=e.inputs.data(); data.outputs=e.outputs.data(); data.inputParameterChanges=&e.changes;
+        if (e.midi) {
+            e.midi->count=0;
+            if (!pos) e.midi->read(messages,e.changes);
+            data.inputEvents=e.midi.get();
+        }
+        data.inputs=e.inputs.empty()?nullptr:e.inputs.data(); data.outputs=e.outputs.data(); data.inputParameterChanges=&e.changes;
         if (e.processor->process(data)!=kResultOk) continue;
         for (int ch=0;ch<2;++ch) {
             auto* samples=output.getSamplesArray(ch)+pos;
-            if (outs.silenceFlags & (1u<<ch)) std::fill_n(samples,frames,0.f);
+            if (e.instrument && e.inputs.empty()) {
+                if (!(outs.silenceFlags & (1u<<ch)))
+                    for (int i=0;i<frames;++i) samples[i]+=dst[ch][i];
+            } else if (outs.silenceFlags & (1u<<ch)) std::fill_n(samples,frames,0.f);
             else std::copy_n(dst[ch],frames,samples);
         }
     }
@@ -351,6 +404,7 @@ void Plugin::closeEditor() {
 void Plugin::updateGui() {
     auto& e=*engine;
     const auto flags=e.handler.restart.exchange(0);
+    if ((flags & kMidiCCAssignmentChanged) && e.midi) e.midi->mapControls(e.controller.get());
     if (flags & kLatencyChanged) {
         e.latency=e.processor->getLatencySamples();
         qWarning()<<"VST3 latency changed (samples)"<<name<<e.latency;

@@ -205,6 +205,7 @@ void LocalInputNode::setToNoInput()
 void LocalInputNode::setMidiInputSelection(int midiDeviceIndex, int midiChannelIndex)
 {
     audioInputRange   = ChannelRange(-1, 0);// disable audio input
+    internalInputBuffer.setToStereo();
     midiInput.device  = midiDeviceIndex;
     midiInput.channel = midiChannelIndex;
     inputMode = MIDI;
@@ -243,7 +244,8 @@ void LocalInputNode::processReplacing(const SamplesBuffer &in, SamplesBuffer &ou
     *
     */
 
-    std::vector<midi::MidiMessage> filteredMidiBuffer(midiBuffer.size());
+    std::vector<midi::MidiMessage> filteredMidiBuffer;
+    filteredMidiBuffer.reserve(midiBuffer.size());
     internalInputBuffer.setFrameLenght(out.getFrameLenght());
     internalOutputBuffer.setFrameLenght(out.getFrameLenght());
     internalInputBuffer.zero();

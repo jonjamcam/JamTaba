@@ -42,8 +42,9 @@ QJsonArray effects(IPluginFactory2& factory)
         if (factory.getClassInfo2(i,&info)!=kResultOk || field(info.category)!=kVstAudioEffectClass)
             continue;
         const auto tags=field(info.subCategories).split('|');
-        if (!tags.contains("Fx") || tags.contains("Instrument") || tags.contains("Synth")
-            || tags.contains("Generator") || tags.contains("OnlyOfflineProcess")) continue;
+        const bool instrument=tags.contains("Instrument") || tags.contains("Synth");
+        if (tags.contains("OnlyOfflineProcess") ||
+            (!instrument && (!tags.contains("Fx") || tags.contains("Generator")))) continue;
         const QByteArray id(info.cid,sizeof(info.cid));
         const auto name=field(info.name);
         if (id==QByteArray(16,0) || seen.contains(id) || name.isEmpty()
@@ -51,7 +52,7 @@ QJsonArray effects(IPluginFactory2& factory)
         seen.insert(id);
         // Exact factory bytes for createInstance, not a display UUID.
         result.append(QJsonObject{{"classId",QString::fromLatin1(id.toHex())},
-            {"name",name},{"vendor",field(info.vendor).isEmpty()?maker:field(info.vendor)}});
+            {"name",name},{"instrument",instrument},{"vendor",field(info.vendor).isEmpty()?maker:field(info.vendor)}});
     }
     return result;
 }

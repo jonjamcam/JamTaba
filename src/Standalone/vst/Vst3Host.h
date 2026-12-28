@@ -6,6 +6,10 @@
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
+#include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
+#include "midi/MidiMessage.h"
+#include <bitset>
 #include <QByteArray>
 #include <algorithm>
 #include <atomic>
@@ -109,6 +113,104 @@ struct Changes : IParameterChanges {
         if (count==256) return nullptr;
         points[count].id=id;
         return &points[count++];
+    }
+};
+
+// The input driver supplies a batch without sample timestamps. Deliver it once
+// at offset zero, even when a large audio callback spans multiple process calls.
+struct MidiInput final : IEventList {
+    JT_HOST_INTERFACE(IEventList)
+    enum { capacity=4096 };
+    Event events[capacity];
+    int32 count=0;
+    std::atomic<ParamID> mappings[16][kCountCtrlNumber];
+    std::bitset<128> held[16];
+    std::atomic<bool> reset{false};
+
+    int32 PLUGIN_API getEventCount() override { return count; }
+    tresult PLUGIN_API getEvent(int32 index, Event& event) override {
+        if (index<0 || index>=count) return kInvalidArgument;
+        event=events[index];
+        return kResultOk;
+    }
+    tresult PLUGIN_API addEvent(Event& event) override {
+        if (count==capacity) return kResultFalse;
+        events[count++]=event;
+        return kResultOk;
+    }
+
+    // Query the controller outside the audio callback.
+    void mapControls(IEditController* controller) {
+        auto mapping=query<IMidiMapping>(controller,INLINE_UID_OF(IMidiMapping));
+        for (int16 ch=0; ch<16; ++ch) {
+            for (int cc=0; cc<kCountCtrlNumber; ++cc) {
+                ParamID id=kNoParamId;
+                if (mapping && mapping->getMidiControllerAssignment(0,ch,cc,id)!=kResultOk)
+                    id=kNoParamId;
+                mappings[ch][cc].store(id,std::memory_order_relaxed);
+            }
+        }
+    }
+    void control(Changes& changes,int ch,int cc,double value) {
+        const auto id=mappings[ch][cc].load(std::memory_order_relaxed);
+        if (id==kNoParamId) return;
+        int32 index=0;
+        if (auto* queue=changes.addParameterData(id,index))
+            queue->addPoint(0,value,index);
+    }
+    void note(int ch,int pitch,float velocity,bool on) {
+        Event event{};
+        event.flags=Event::kIsLive;
+        if (on) {
+            event.type=Event::kNoteOnEvent;
+            event.noteOn.channel=ch;
+            event.noteOn.pitch=pitch;
+            event.noteOn.velocity=velocity;
+            event.noteOn.noteId=-1;
+        } else {
+            event.type=Event::kNoteOffEvent;
+            event.noteOff.channel=ch;
+            event.noteOff.pitch=pitch;
+            event.noteOff.velocity=velocity;
+            event.noteOff.noteId=-1;
+        }
+        if (addEvent(event)==kResultOk) held[ch].set(pitch,on);
+        else reset=true;
+    }
+    void releaseNotes(Changes& changes,int ch) {
+        control(changes,ch,64,0);
+        for (int pitch=0; pitch<128; ++pitch)
+            if (held[ch].test(pitch)) note(ch,pitch,0,false);
+    }
+    void read(const std::vector<midi::MidiMessage>& messages,Changes& changes) {
+        if (reset.exchange(false))
+            for (int ch=0;ch<16;++ch) releaseNotes(changes,ch);
+        for (const auto& msg:messages) {
+            const int ch=msg.getChannel(), a=msg.getData1(), b=msg.getData2();
+            if (a>127 || b>127) continue;
+            switch (msg.getStatus() & 0xf0) {
+            case 0x80: case 0x90:
+                note(ch,a,b/127.f,msg.isNoteOn() && b!=0);
+                break;
+            case 0xa0: {
+                Event event{};
+                event.flags=Event::kIsLive;
+                event.type=Event::kPolyPressureEvent;
+                event.polyPressure.channel=ch;
+                event.polyPressure.pitch=a;
+                event.polyPressure.pressure=b/127.f;
+                event.polyPressure.noteId=-1;
+                addEvent(event);
+                break;
+            }
+            case 0xb0:
+                if (a==120 || a==123) releaseNotes(changes,ch);
+                control(changes,ch,a,b/127.);
+                break;
+            case 0xd0: control(changes,ch,kAfterTouch,a/127.); break;
+            case 0xe0: control(changes,ch,kPitchBend,(a+(b<<7))/16383.); break;
+            }
+        }
     }
 };
 

@@ -204,7 +204,10 @@ void RtMidiDriver::consumeMessagesFromStream(RtMidiIn *stream, int deviceIndex, 
     do {
         messageBytes.clear();
         stream->getMessage(&messageBytes);
-        if (messageBytes.size() == 3) { // Jamtaba is handling only the 3 bytes common midi messages. Uncommon midi messages will be ignored.
+        // Channel pressure has only one data byte. Pad the internal three-byte representation.
+        if (messageBytes.size() == 2 && (messageBytes[0] & 0xf0) == 0xd0)
+            messageBytes.push_back(0);
+        if (messageBytes.size() == 3) {
             outBuffer.push_back(midi::MidiMessage::fromVector(messageBytes, deviceIndex));
         }
         else {

@@ -24,7 +24,7 @@ public:
         std::memset(info->cid,i==5?1:i+1,16);
         std::strcpy(info->category,i==4?"Component Controller Class":kVstAudioEffectClass);
         std::strcpy(info->subCategories,i==2?"Instrument|Synth":i==3?"Fx|Generator":"Fx|Delay");
-        std::strcpy(info->name,i==0?"Echo":"Delay");
+        std::strcpy(info->name,i==0?"Echo":i==2?"Keys":"Delay");
         return kResultOk;
     }
     uint32 refs=1;

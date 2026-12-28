@@ -262,7 +262,7 @@ void FxPanelItem::loadSelectedPlugin()
         else {
 #ifdef JT_VST3_HOST
             if (descriptor.getCategory()==PluginDescriptor::VST3_Plugin)
-                QMessageBox::warning(this,"VST3",tr("Could not load %1. Check that the effect is installed and supports stereo 32-bit processing.").arg(descriptor.getName()));
+                QMessageBox::warning(this,"VST3",tr("Could not load %1. Check for a stereo 32-bit float output and, for instruments, a MIDI input.").arg(descriptor.getName()));
 #endif
             qCritical() << "Can´t instantiate the plugin " << descriptor.getName() << " -> " << descriptor.getPath();
         }

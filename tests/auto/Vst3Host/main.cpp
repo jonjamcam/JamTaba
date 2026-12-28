@@ -13,13 +13,38 @@ int main(int argc,char** argv)
     CHECK(results.open(QIODevice::ReadOnly));
     auto records=results.readAll();
     auto entries=vst3::catalog(records,{});
-    CHECK(entries.size()==1);
+    CHECK(entries.size()==2);
     auto d=audio::PluginDescriptor::fromString(entries.first().toString());
     CHECK(d.getName()=="Gain; test" && d.getPath()==entries.first().getPath());
     CHECK(vst3::catalog(records,{d.getPath().mid(33)}).isEmpty());
     using Instance=std::unique_ptr<vst3::Plugin>;
     Instance original(vst3::Plugin::create(d,48000,{}));
-    CHECK(original);
+    CHECK(original && !original->isVirtualInstrument());
+    Instance keys(vst3::Plugin::create(entries.last(),48000,{}));
+    CHECK(keys && keys->isVirtualInstrument());
+    auto play=[&](std::vector<midi::MidiMessage> messages,float velocity,float starts) {
+        audio::SamplesBuffer in(2,4123),out(2,4123);
+        in.zero();out.zero();
+        keys->process(in,out,messages);
+        for (int i=0;i<4123;++i) {
+            CHECK(out.get(0,i)==velocity);
+            CHECK(out.get(1,i)==starts);
+        }
+    };
+    const midi::MidiMessage on(0x7f3c92,0);
+    play({on},1,.125f);
+    play({},1,.125f);
+    play({midi::MidiMessage(0x4007b2,0)},64.f/127.f,.125f);
+    play({midi::MidiMessage(0x003c92,0)},0,.125f);
+    play({on},64.f/127.f,.25f);
+    play({midi::MidiMessage(0x403c82,0)},0,.25f);
+    play({on},64.f/127.f,.375f);
+    keys->setBypass(true);keys->setBypass(false);
+    play({},0,.375f);
+    keys->setSampleRate(44100);
+    play({on},64.f/127.f,.5f);
+    play({midi::MidiMessage(0x007bb2,0)},0,.5f);
+    keys.reset();
     auto state=original->getSerializedData();
     CHECK(state.size()>=12);
     float gain=0.25f;

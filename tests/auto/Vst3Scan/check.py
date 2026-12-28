@@ -56,5 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in ('Two FX.vst3', 'User FX.vst3'):
             classes = by_name[name]['classes']
             assert [(c['classId'], c['name'], c['vendor']) for c in classes] == [
-                ('01'*16, 'Echo', 'Test Vendor'), ('02'*16, 'Delay', 'Test Vendor')]
+                ('01'*16, 'Echo', 'Test Vendor'), ('02'*16, 'Delay', 'Test Vendor'),
+                ('03'*16, 'Keys', 'Test Vendor')]
+            assert [c['instrument'] for c in classes] == [False, False, True]
 print('VST3 discovery and process isolation checks passed')

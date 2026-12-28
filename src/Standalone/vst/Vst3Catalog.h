@@ -57,7 +57,7 @@ inline QByteArray savedCatalog()
 inline void scan(QWidget* parent,const QStringList& folders,const QStringList& blacklist,
                  std::function<void()> continueScan)
 {
-    auto* progress=new QProgressDialog(QObject::tr("Scanning VST3 effects…"),QObject::tr("Cancel"),0,0,parent);
+    auto* progress=new QProgressDialog(QObject::tr("Scanning VST3 plugins…"),QObject::tr("Cancel"),0,0,parent);
     progress->setWindowModality(Qt::ApplicationModal);
     progress->setMinimumDuration(0);
     auto* scanner=new QProcess(progress);
@@ -78,7 +78,7 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
             if (canceled) return;
             const auto data=scanner->readAllStandardOutput();
             if (code || status!=QProcess::NormalExit || !data.contains("JT-VST3-DONE")) {
-                QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Scan failed. Previous effects were kept."));
+                QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Scan failed. Previous plugins were kept."));
             } else {
                 QSettings("JamTaba Revival","VST3").setValue("effects",data);
             }

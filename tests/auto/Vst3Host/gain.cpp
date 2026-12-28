@@ -5,6 +5,7 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/gui/iplugview.h"
 #include <cstring>
+#include "pluginterfaces/vst/ivstevents.h"
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
@@ -14,7 +15,7 @@ extern "C" bool ModuleEntry(void* handle) { loaded=handle!=nullptr; return loade
 extern "C" bool ModuleExit() { loaded=false; return true; }
 #endif
 
-class Gain final :
+class Gain :
 #if defined(__linux__)
     public Linux::ITimerHandler,
 #endif
@@ -24,6 +25,7 @@ class Gain final :
     bool started=false;
     float gain=0.5f;
 public:
+    virtual ~Gain() = default;
     IPlugFrame* hostFrame=nullptr;
     IComponentHandler* handler=nullptr;
     bool visible=false;
@@ -138,6 +140,55 @@ public:
     }
     uint32 PLUGIN_API getTailSamples() override {return 0;}
 };
+// A second class in the same module. No audio inputs, one event input.
+// Left reports note velocity, right counts note starts to detect retriggers.
+class Keys final : public Gain, public IMidiMapping {
+    bool enabled=false;
+    float velocity=0,starts=0,volume=1;
+public:
+    uint32 PLUGIN_API addRef() override {return Gain::addRef();}
+    uint32 PLUGIN_API release() override {return Gain::release();}
+    tresult PLUGIN_API queryInterface(const TUID id,void** out) override {
+        if (std::memcmp(id,INLINE_UID_OF(IMidiMapping),16)) return Gain::queryInterface(id,out);
+        *out=static_cast<IMidiMapping*>(this);addRef();return kResultOk;
+    }
+    tresult PLUGIN_API getMidiControllerAssignment(int32 bus,int16 ch,CtrlNumber cc,ParamID& param) override {
+        if (bus || ch!=2 || cc!=7) return kResultFalse;
+        param=99;
+        return kResultOk;
+    }
+    int32 PLUGIN_API getBusCount(MediaType type,BusDirection dir) override {
+        return type==kAudio ? dir==kOutput : dir==kInput;
+    }
+    tresult PLUGIN_API activateBus(MediaType type,BusDirection dir,int32,TBool state) override {
+        if (type==kEvent && dir==kInput) enabled=state;
+        return kResultOk;
+    }
+    tresult PLUGIN_API process(ProcessData& d) override {
+        if (!enabled || d.numInputs || d.inputs || !d.inputEvents) return kResultFalse;
+        for (int i=0;i<d.inputEvents->getEventCount();++i) {
+            Event e{};
+            if (d.inputEvents->getEvent(i,e)!=kResultOk || e.sampleOffset || e.busIndex) return kResultFalse;
+            if (e.type==Event::kNoteOnEvent && e.noteOn.channel==2 && e.noteOn.pitch==60) {
+                velocity=e.noteOn.velocity;
+                starts+=.125f;
+            }
+            if (e.type==Event::kNoteOffEvent && e.noteOff.channel==2 && e.noteOff.pitch==60)
+                velocity=0;
+        }
+        if (d.inputParameterChanges->getParameterCount()) {
+            auto* q=d.inputParameterChanges->getParameterData(0);
+            int32 sample=0;
+            ParamValue v=0;
+            if (q->getParameterId()==99 && q->getPoint(0,sample,v)==kResultOk) volume=float(v);
+        }
+        for (int i=0;i<d.numSamples;++i) {
+            d.outputs[0].channelBuffers32[0][i]=velocity*volume;
+            d.outputs[0].channelBuffers32[1][i]=starts;
+        }
+        return kResultOk;
+    }
+};
 class Factory final : public IPluginFactory2 {
 public:
     uint32 PLUGIN_API addRef() override {return 1;}
@@ -147,18 +198,18 @@ public:
         *obj=this;return kResultOk;
     }
     tresult PLUGIN_API getFactoryInfo(PFactoryInfo* info) override {std::strcpy(info->vendor,"Test");return kResultOk;}
-    int32 PLUGIN_API countClasses() override {return 1;}
+    int32 PLUGIN_API countClasses() override {return 2;}
     tresult PLUGIN_API getClassInfo(int32,PClassInfo*) override {return kNotImplemented;}
-    tresult PLUGIN_API getClassInfo2(int32,PClassInfo2* info) override {
-        std::memset(info->cid,1,16);
+    tresult PLUGIN_API getClassInfo2(int32 i,PClassInfo2* info) override {
+        std::memset(info->cid,i+1,16);
         std::strcpy(info->category,kVstAudioEffectClass);
-        std::strcpy(info->subCategories,"Fx");
-        std::strcpy(info->name,"Gain; test");
+        std::strcpy(info->subCategories,i?"Instrument|Synth":"Fx");
+        std::strcpy(info->name,i?"Test keys":"Gain; test");
         return kResultOk;
     }
     tresult PLUGIN_API createInstance(FIDString cid,FIDString iid,void** out) override {
-        if (cid[0]!=1 || std::memcmp(iid,INLINE_UID_OF(IComponent),16)) return kNoInterface;
-        *out=static_cast<IComponent*>(new Gain);return kResultOk;
+        if ((cid[0]!=1 && cid[0]!=2) || std::memcmp(iid,INLINE_UID_OF(IComponent),16)) return kNoInterface;
+        *out=static_cast<IComponent*>(cid[0]==2?new Keys:new Gain);return kResultOk;
     }
 };
 extern "C" SMTG_EXPORT_SYMBOL IPluginFactory* PLUGIN_API GetPluginFactory() {
