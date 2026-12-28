@@ -7,18 +7,17 @@
 #include <QTimer>
 #include <functional>
 
-// Only the name and flag trigger the preview. Parenting it to the group
+// Only the name triggers the preview. Parenting it to the group
 // keeps it clipped to the musician even while scrolling or resizing.
 class RoomAvatarHover final : public QObject
 {
 public:
-    RoomAvatarHover(QWidget* group, QWidget* name, QWidget* flag,
+    RoomAvatarHover(QWidget* group, QWidget* name,
                     std::function<login::ProfileAvatar()> lookup)
         : QObject(group), group(group), lookup(std::move(lookup))
     {
         group->installEventFilter(this);
         name->installEventFilter(this);
-        if (flag) flag->installEventFilter(this);
         delay.setSingleShot(true);
         frameTimer.setSingleShot(true);
         connect(&delay, &QTimer::timeout, this, [this]{ refresh(); });

@@ -57,7 +57,6 @@ MainController::MainController(const Settings &settings) :
 {
     QDir cacheDir = Configurator::getInstance()->getCacheDir();
 
-    connect(&videoEncoder, &FFMpegMuxer::dataEncoded, this, &MainController::enqueueVideoDataToUpload);
 
     for (auto emojiCode: settings.getRecentEmojis())
         emojiManager.addRecent(emojiCode);
@@ -107,17 +106,23 @@ long MainController::getTotalUploadTransferRate() const
 
 void MainController::setVideoProperties(const QSize &resolution)
 {
+    if (!ninjamService->videoSupportEnabled())
+        return;
+    if (!videoEncoder) {
+        videoEncoder.reset(new FFMpegMuxer);
+        connect(videoEncoder.data(), &FFMpegMuxer::dataEncoded, this, &MainController::enqueueVideoDataToUpload);
+    }
     QSize bestResolution(resolution);
     if (resolution.width() > MainController::MAX_VIDEO_SIZE.width())
          bestResolution = MainController::MAX_VIDEO_SIZE;
 
-    videoEncoder.setVideoResolution(bestResolution);
-    videoEncoder.setVideoFrameRate(CAMERA_FPS);
+    videoEncoder->setVideoResolution(bestResolution);
+    videoEncoder->setVideoFrameRate(CAMERA_FPS);
 }
 
 QSize MainController::getVideoResolution() const
 {
-    return videoEncoder.getVideoResolution();
+    return videoEncoder ? videoEncoder->getVideoResolution() : MAX_VIDEO_SIZE;
 }
 
 void MainController::blockUserInChat(const QString &userNameToBlock)
@@ -179,7 +184,7 @@ void MainController::finishUploads()
 
 void MainController::quitFromNinjamServer(const QString &error)
 {
-    loginService.setRoomRefreshPaused(false);
+    loginService.setInJamRoom(false);
     qCWarning(jtCore) << error;
 
     stopNinjamController();
@@ -190,7 +195,7 @@ void MainController::quitFromNinjamServer(const QString &error)
 
 void MainController::disconnectFromNinjamServer(const ServerInfo &server)
 {
-    loginService.setRoomRefreshPaused(false);
+    loginService.setInJamRoom(false);
     Q_UNUSED(server);
 
     stopNinjamController();
@@ -210,13 +215,14 @@ void MainController::setupNinjamControllerSignals()
     connect(controller, &NinjamController::startingNewInterval, this, &MainController::handleNewNinjamInterval);
     connect(controller, &NinjamController::currentBpiChanged, this, &MainController::updateBpi);
     connect(controller, &NinjamController::currentBpmChanged, this, &MainController::updateBpm);
-    connect(controller, &NinjamController::startProcessing, this, &MainController::requestCameraFrame);
+    if (ninjamService->videoSupportEnabled())
+        connect(controller, &NinjamController::startProcessing, this, &MainController::requestCameraFrame);
 }
 
 void MainController::connectInNinjamServer(const ServerInfo &server)
 {
     qCDebug(jtCore) << "connected in ninjam server";
-    loginService.setRoomRefreshPaused(true);
+    loginService.setInJamRoom(true);
 
     stopNinjamController();
 
@@ -256,16 +262,16 @@ void MainController::handleNewNinjamInterval()
         clips.playRemote();
     }
 
-    if (mainWindow->cameraIsActivated())
-        videoEncoder.startNewInterval();
+    if (videoEncoder && mainWindow->cameraIsActivated())
+        videoEncoder->startNewInterval();
 }
 
 void MainController::processCapturedFrame(int frameID, const QImage &frame)
 {
     Q_UNUSED(frameID);
 
-    if (ninjamController && ninjamController->isPreparedForTransmit())
-        videoEncoder.encodeImage(frame); // video encoder will emit a signal when video frame is encoded
+    if (videoEncoder && ninjamController && ninjamController->isPreparedForTransmit())
+        videoEncoder->encodeImage(frame); // video encoder will emit a signal when video frame is encoded
 }
 
 void MainController::requestCameraFrame(int intervalPosition)
@@ -355,6 +361,7 @@ void MainController::finishVideoUpload()
 
 void MainController::enqueueVideoDataToUpload(const QByteArray &encodedData, bool isFirstPart)
 {
+    if (!ninjamService || !ninjamService->videoSupportEnabled()) return;
     auto server = ninjamService ? ninjamService->getCurrentServer() : nullptr;
     if (!server || !mainWindow || !mainWindow->cameraIsActivated())
         return;
@@ -1070,7 +1077,7 @@ void MainController::stopNinjamController()
     audioIntervalsToUpload.clear();
     videoIntervalToUpload.reset();
 
-    videoEncoder.finish(); // release memory used by video encoder
+    if (videoEncoder && ninjamService->videoSupportEnabled()) videoEncoder->finish(); // release memory used by video encoder
 }
 
 void MainController::setTranslationLanguage(const QString &languageCode)

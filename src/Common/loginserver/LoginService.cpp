@@ -137,27 +137,28 @@ void LoginService::startRoomDirectory()
 {
     if (directoryStarted) return;
     directoryStarted = true;
-    if (roomRefreshPaused || roomRequest) return;
+    if (automaticRefreshPaused() || roomRequest) return;
     refreshTimer->start(directoryPeriod());
     requestRooms(Directory::Ninbot);
 }
 
-void LoginService::setRoomRefreshPaused(bool paused)
+void LoginService::setInJamRoom(bool joined)
 {
-    if (roomRefreshPaused == paused) return;
-    roomRefreshPaused = paused;
+    if (inJamRoom == joined) return;
+    inJamRoom = joined;
+    emit directoryStampChanged();
     if (!directoryStarted) return;
-    if (paused) {
-        refreshTimer->stop();
-        auto* previous = roomRequest;
-        roomRequest = nullptr;
-        if (previous) previous->abort();
-    } else {
-        refreshTimer->start(directoryPeriod());
-        // Refresh once on leaving a room, unless a manual refresh is still running.
-        if (!roomRequest)
-            requestRooms(Directory::Ninbot);
+    if (joined) {
+        if (automaticRefreshPaused()) refreshTimer->stop();
+        if (roomRequest && pendingSource != Directory::Ninbot) {
+            auto* previous = roomRequest;
+            roomRequest = nullptr;
+            previous->abort();
+        }
+        return;
     }
+    refreshTimer->start(directoryPeriod());
+    if (!roomRequest) requestRooms(Directory::Ninbot);
 }
 
 void LoginService::refreshRoomList()
@@ -165,7 +166,7 @@ void LoginService::refreshRoomList()
     if (roomRequest) return;
     directoryStarted = true;
     retryStartupNinbot = false;
-    if (!roomRefreshPaused) refreshTimer->start(directoryPeriod());
+    if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
     requestRooms(Directory::Ninbot, true);
 }
 
@@ -179,20 +180,25 @@ void LoginService::setCockosOnlyForSession(bool enabled)
     auto* previous = roomRequest;
     roomRequest = nullptr; // abort() can emit finished synchronously.
     if (previous) previous->abort();
-    if (!directoryStarted || roomRefreshPaused) return;
+    if (!directoryStarted) return;
+    if (automaticRefreshPaused()) {
+        refreshTimer->stop();
+        return;
+    }
     refreshTimer->start(directoryPeriod());
     requestRooms(Directory::Ninbot);
 }
 
 void LoginService::requestRooms(Directory source, bool manual)
 {
-    if (roomRefreshPaused && !manual) return;
     if (source == Directory::Ninbot && skipNinbot) source = Directory::CockosText;
+    // Keep Ninbot polling in a jam, but never start automatic Cockos fallback there.
+    if (inJamRoom && !manual && source != Directory::Ninbot) return;
     if (source == Directory::CockosText && (!usingFallback || retryAfterManual)) {
         usingFallback = true;
         retryAfterManual = false;
         noticePending = !skipNinbot;
-        if (!roomRefreshPaused) refreshTimer->start(directoryPeriod());
+        if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
         emit directoryFallbackChanged(true);
     }
     QString url = LOGIN_SERVER_URL;
@@ -202,6 +208,7 @@ void LoginService::requestRooms(Directory source, bool manual)
         url = QStringLiteral("http://autosong.ninjam.com/server-list.php");
 
     auto* reply = httpClient.get(QNetworkRequest(QUrl(url)));
+    pendingSource = source;
     roomRequest = reply;
     reply->setReadBufferSize(1048577);
     connect(reply, &QNetworkReply::readyRead, reply, [reply] {
@@ -230,6 +237,10 @@ void LoginService::requestRooms(Directory source, bool manual)
             }
         }
         if (rooms.isEmpty() && source != Directory::CockosHtml) {
+            if (inJamRoom && !manual) {
+                lastRefreshFailed = true;
+                return;
+            }
             requestRooms(source == Directory::Ninbot ? Directory::CockosText : Directory::CockosHtml, manual);
             return;
         }
@@ -241,7 +252,7 @@ void LoginService::requestRooms(Directory source, bool manual)
             usingFallback = false;
             retryAfterManual = false;
             noticePending = false;
-            if (!roomRefreshPaused) refreshTimer->start(directoryPeriod());
+            if (!automaticRefreshPaused()) refreshTimer->start(directoryPeriod());
             emit directoryFallbackChanged(false);
         }
         // Only the Ninbot directory can populate the local stream cache.

@@ -67,6 +67,7 @@ public:
     Strip strips[64];
     std::atomic<int> clickPan{0};
     Meter clickMeter, roomMeter;
+    std::atomic<unsigned> outputMask{1};
     std::atomic<int> clickPair{0}, roomPair{0};
     std::atomic<bool> clickSolo{false}, clickMuted{false};
     std::atomic<int> firstLevel{100},midiOffset{0};

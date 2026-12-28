@@ -227,7 +227,7 @@ public:
     quint8 preferredMode; // store the last used looper mode
     QString loopsFolder; // where looper audio files will be saved
     bool encodingAudioWhenSaving;
-    bool postFader = false;
+    bool postFader = true;
     quint8 waveFilesBitDepth;
 
 private:

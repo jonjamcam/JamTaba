@@ -219,15 +219,16 @@ public:
     void setCockosOnlyForSession(bool enabled);
     void startRoomDirectory();
     void refreshRoomList();
-    void setRoomRefreshPaused(bool paused);
+    void setInJamRoom(bool joined);
     QString directoryStatus() const;
     QString directoryStamp() const {
-        if(!lastListReceived.isValid())return QString();
+        if(!lastListReceived.isValid() || (inJamRoom && lastListSource=="Ninbot"))return QString();
         return lastListSource+" "+lastListReceived.toString("HH:mm:ss");
     }
     bool refreshingRooms() const { return roomRequest != nullptr; }
 
 signals:
+    void directoryStampChanged();
     void profilePicturesChanged();
     void avatarReady(const QString &path);
     void directoryFallbackChanged(bool active);
@@ -245,7 +246,8 @@ private:
     static const int COCKOS_REFRESH_PERIOD = 30000;
     int directoryPeriod() const { return usingFallback && !skipNinbot ? COCKOS_REFRESH_PERIOD : REFRESH_PERIOD; }
     QTimer *refreshTimer;
-    bool roomRefreshPaused = false;
+    bool inJamRoom = false;
+    bool automaticRefreshPaused() const { return inJamRoom && skipNinbot; }
     bool directoryStarted = false;
     bool retryStartupNinbot = false;
 
@@ -272,6 +274,7 @@ private:
 #endif
     void fetchAvatars();
     bool skipNinbot = false;
+    Directory pendingSource = Directory::Ninbot;
     QNetworkReply *roomRequest = nullptr;
     void handleVersionJson(const QJsonObject &root);
 

@@ -74,7 +74,7 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     identity->addStretch();
     topPanelLayout->addLayout(identity);
     if (auto* directory = mainController->getLoginService()) {
-        auto* hover = new RoomAvatarHover(this, userNameLabel, countryFlag, [this, directory]() -> login::ProfileAvatar {
+        auto* hover = new RoomAvatarHover(this, userNameLabel, [this, directory]() -> login::ProfileAvatar {
             auto* service = this->mainController->getNinjamService();
             auto* server = service ? service->getCurrentServer() : nullptr;
             if (!server) return {};
@@ -98,21 +98,23 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     styleSheet += "stop: 1 rgba(0, 0, 0, 0));";
     userNameLabel->setStyleSheet(styleSheet);
 
-    QIcon webcamIcon = IconFactory::createWebcamIcon(getTintColor());
-    videoWidget = new VideoWidget(this, webcamIcon);
-    videoWidget->setVisible(false); // video preview will be visible when the first received frame is decoded
+    if (mainController->getNinjamService()->videoSupportEnabled()) {
+        QIcon webcamIcon = IconFactory::createWebcamIcon(getTintColor());
+        videoWidget = new VideoWidget(this, webcamIcon);
+        videoWidget->setVisible(false); // video preview will be visible when the first received frame is decoded
 
-    connect(videoWidget, &VideoWidget::visibilityChanged, [=](bool visible) {
+        connect(videoWidget, &VideoWidget::visibilityChanged, [=](bool visible) {
 
-        if (visible) {
-            if (tracksLayoutEnum == TracksLayout::GridLayout)
-                setupGridLayout();
-            else if (tracksLayoutEnum == TracksLayout::VerticalLayout)
-                setupVerticalLayout();
-            else
-                setupHorizontalLayout();
-        }
-    });
+            if (visible) {
+                if (tracksLayoutEnum == TracksLayout::GridLayout)
+                    setupGridLayout();
+                else if (tracksLayoutEnum == TracksLayout::VerticalLayout)
+                    setupVerticalLayout();
+                else
+                    setupHorizontalLayout();
+            }
+        });
+    }
 
     //connect(mainController, &MainController::ipResolved, this, &NinjamTrackGroupView::updateGeoLocation);
     connect(mainController, SIGNAL(ipResolved(QString)), this, SLOT(updateGeoLocation(QString)));
@@ -122,7 +124,8 @@ NinjamTrackGroupView::NinjamTrackGroupView(MainController *mainController, long 
     connect(mainController, &MainController::userUnblockedInChat, this, &NinjamTrackGroupView::hideChatBlockIcon);
 
     auto ninjamController = mainController->getNinjamController();
-    connect(ninjamController, &controller::NinjamController::startingNewInterval, this, &NinjamTrackGroupView::startVideoStream);
+    if (videoWidget)
+        connect(ninjamController, &controller::NinjamController::startingNewInterval, this, &NinjamTrackGroupView::startVideoStream);
 
     setupVerticalLayout();
 }
@@ -142,6 +145,7 @@ QColor NinjamTrackGroupView::getTintColor() const
 
 void NinjamTrackGroupView::addVideoInterval(const QByteArray &encodedVideoData)
 {
+    if (!videoWidget) return;
 
     const auto tracks = getTracks<NinjamTrackView *>();
     for (auto track : tracks) {
@@ -329,18 +333,18 @@ void NinjamTrackGroupView::setupGridLayout()
 {
     mainLayout->removeWidget(topPanel);
     mainLayout->removeItem(tracksLayout);
-    mainLayout->removeWidget(videoWidget);
+    if (videoWidget) mainLayout->removeWidget(videoWidget);
 
-    auto topPanelRowSpan = videoWidget->isVisible() ? 1 : mainLayout->rowCount();
-    auto topPanelCollumn = videoWidget->isVisible() ? 1 : 0;
+    auto topPanelRowSpan = isShowingVideo() ? 1 : mainLayout->rowCount();
+    auto topPanelCollumn = isShowingVideo() ? 1 : 0;
     mainLayout->addWidget(topPanel, 0, topPanelCollumn, topPanelRowSpan, 1);
 
-    if (videoWidget->isVisible()) {
+    if (isShowingVideo()) {
         mainLayout->addWidget(videoWidget, 0, 0, 2, 1);
         videoWidget->setMaximumHeight(NinjamTrackGroupView::MAX_HEIGHT_IN_GRID_LAYOUT);
     }
 
-    auto tracksLayoutRow = videoWidget->isVisible() ? 1 : 0;
+    auto tracksLayoutRow = isShowingVideo() ? 1 : 0;
     mainLayout->addLayout(tracksLayout, tracksLayoutRow, 1, 1, 1);
 
     resetMainLayoutStretch();
@@ -360,11 +364,11 @@ void NinjamTrackGroupView::setupHorizontalLayout()
 {
     mainLayout->removeWidget(topPanel);
     mainLayout->removeItem(tracksLayout);
-    mainLayout->removeWidget(videoWidget);
+    if (videoWidget) mainLayout->removeWidget(videoWidget);
 
     mainLayout->addWidget(topPanel,    0, 0, 1, 1);
     mainLayout->addLayout(tracksLayout,      0, 1, 1, 1);
-    mainLayout->addWidget(videoWidget, 0, 2, 1, 1);
+    if (videoWidget) mainLayout->addWidget(videoWidget, 0, 2, 1, 1);
 
     mainLayout->setSpacing(0);
 
@@ -383,11 +387,11 @@ void NinjamTrackGroupView::setupVerticalLayout()
 {
     mainLayout->removeWidget(topPanel);
     mainLayout->removeItem(tracksLayout);
-    mainLayout->removeWidget(videoWidget);
+    if (videoWidget) mainLayout->removeWidget(videoWidget);
 
     mainLayout->addWidget(topPanel, 0, 0, 1, 1);
     mainLayout->addLayout(tracksLayout, 1, 0, 1, 1);
-    mainLayout->addWidget(videoWidget, 2, 0, 1, 1);
+    if (videoWidget) mainLayout->addWidget(videoWidget, 2, 0, 1, 1);
 
     mainLayout->setSpacing(0);
 

@@ -73,7 +73,7 @@ private:
     QString userIP;
     TracksLayout tracksLayoutEnum;
 
-    VideoWidget *videoWidget;
+    VideoWidget *videoWidget = nullptr;
     QByteArray encodedVideoData;
     quint64 lastVideoRender;
     QList<QList<QImage>> decodedImages;

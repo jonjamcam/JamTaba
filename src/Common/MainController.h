@@ -390,7 +390,7 @@ protected:
 
     virtual void syncWithNinjamIntervalStart(uint intervalLenght);
 
-    FFMpegMuxer videoEncoder;
+    QScopedPointer<FFMpegMuxer> videoEncoder;
 
 private:
     void setAllTracksActivation(bool activated);

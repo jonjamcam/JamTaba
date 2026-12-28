@@ -2,7 +2,7 @@
     This file contain common stylesheet to all tracks: local tracks, ninjam tracks and track groups.
 */
 
-/* Basic boost (-12, 0, +12) button stylesheet:
+/* Basic boost button stylesheet:
 --------------------------------------*/
 BoostSpinBox
 {
@@ -19,6 +19,24 @@ BoostSpinBox > QToolButton
     max-width: 12px;
     max-height: 12px;
 }
+
+#boostSpinBox > QToolButton:enabled:hover:!pressed,
+#roomStrip #roomBoost > QToolButton:enabled:hover:!pressed
+{
+    border-image: none;
+    border: 1px solid;
+    border-color: palette(light) palette(dark) palette(dark) palette(light);
+    background: palette(button);
+    padding: 0px;
+}
+
+QLabel#recordingIndicator
+{
+    color: #ef3038;
+    background: transparent;
+    font-weight: bold;
+}
+
 
 /* Gain arrows are momentary controls. Keep their geometry on press. */
 #boostSpinBox > QToolButton:enabled:pressed,

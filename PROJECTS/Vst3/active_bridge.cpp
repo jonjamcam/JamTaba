@@ -1,3 +1,4 @@
+#include "gui/OutputSelector.h"
 #include "gui/ListenColors.h"
 #include "gui/ListenUrlCheck.h"
 #include "gui/Vst3Receive.h"
@@ -918,6 +919,7 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
     if (!guard.owns_lock() || !activeSession || activeSession != owner || rate != activeSession->plugin->getSampleRate()) return false;
     auto* cue=cues[0]; // Temporary solo monitor until the output mix.
     auto& bus=activeSession->receive;
+    bus.outputMask.store(available, std::memory_order_relaxed);
     bus.hostTempo=bpm;
     bus.hostMusic=musical;
     bus.hostPlaying=playing;
@@ -1131,7 +1133,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
         session.prefs.readRoot(browserState);
         auto* loopController=session.plugin->getController();
         const auto loopPrefs=browserState.value("vst3Looper").toObject();
-        loopController->storeLooperPostFader(loopPrefs.value("postFader").toBool(false));
+        loopController->storeLooperPostFader(loopPrefs.value("postFader").toBool(true));
         if(!loopPrefs.isEmpty()){
             loopController->storeLooperAudioEncodingFlag(loopPrefs.value("ogg").toBool());
             loopController->storeLooperBitDepth(loopPrefs.value("bits").toInt()==32?32:16);
@@ -1228,6 +1230,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     output->addItems({QObject::tr("Stereo 1/2"), QObject::tr("Stereo 3/4"),
                                       QObject::tr("Stereo 5/6"), QObject::tr("Stereo 7/8")});
                     output->setCurrentIndex(pair);
+                    outputSelector::followHost(output, session.receive.outputMask);
                     QObject::connect(output, QOverload<int>::of(&QComboBox::activated), editor,
                         [&session, i, key, layoutTimer](int index) {
                             session.loops[i].loopPair.store(index);
@@ -1388,6 +1391,9 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     countryList->setObjectName("vst3MapCountryList");
                     countryList->setToolTip("Individual country markers always show their tooltips.");
                     displayLayout->addWidget(countryList);
+                    auto* videoSupport = new QCheckBox("Enable video support", displayPage);
+                    videoSupport->setToolTip("Disable camera sharing and video reception. Leave the room to change this setting.");
+                    displayLayout->addWidget(videoSupport);
                     auto* pictures = new QCheckBox("Show musician profile pictures", displayPage);
                     pictures->setToolTip("Download public profile pictures from Ninbot for maps and room tracks.");
                     displayLayout->addWidget(pictures);
@@ -1670,10 +1676,12 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         dialog->accept();
                     });
                     auto openPrefs = [loadExtras, refreshPictureStatus, pictureTimer, loadUrls, dialog, modes, fader, rate, meterTimer, quality, &session,
-                                      countryList, pictures, cockosOnly, window = preview.get(), tabs = form.prefsTab](int tab) {
+                                      videoSupport, countryList, pictures, cockosOnly, window = preview.get(), tabs = form.prefsTab](int tab) {
                         tabs->setCurrentIndex(tab);
                         if (!dialog->isVisible()) {
                             loadExtras();
+                            videoSupport->setChecked(window->videoSupportEnabled());
+                            videoSupport->setEnabled(window->canChangeVideoSupport());
                             countryList->setChecked(window->property("vst3MapCountryList").toBool());
                             loadUrls();
                             auto* directory = session.plugin->getController()->getLoginService();
@@ -1729,7 +1737,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         manual->setFocus();
                     });
                     QObject::connect(displayAction, &QAction::triggered, dialog, [openPrefs] { openPrefs(1); });
-                    QObject::connect(dialog, &QDialog::accepted, dialog, [countryList, pictures, cockosOnly, window = preview.get(), &session, layoutTimer] {
+                    QObject::connect(dialog, &QDialog::accepted, dialog, [videoSupport, countryList, pictures, cockosOnly, window = preview.get(), &session, layoutTimer] {
                         if (auto* directory = session.plugin->getController()->getLoginService()) {
                             if (cockosOnly->isChecked() != directory->cockosOnlyForSession()) {
                                 directory->setCockosOnlyForSession(cockosOnly->isChecked());
@@ -1740,6 +1748,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                                 session.prefs.pendingLayout.insert("vst3ProfilePictures", pictures->isChecked());
                             }
                         }
+                        window->setVideoSupportEnabled(videoSupport->isChecked());
                         const bool enabled = countryList->isChecked();
                         if (enabled != window->property("vst3MapCountryList").toBool()) {
                             window->setProperty("vst3MapCountryList", enabled);

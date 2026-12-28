@@ -1,3 +1,4 @@
+#include "gui/OutputSelector.h"
 #include "gui/widgets/Slider.h"
 #include "audio/core/LocalInputNode.h"
 #include "gui/LocalTrackGroupView.h"
@@ -387,6 +388,7 @@ static int populateOutputPairs(QComboBox* box, int first, int channels, const QS
     const auto saved = standalone::DirectorySettings().value(key, 0);
     const int pair = saved.toString() == "true" ? 1 : saved.toInt();
     box->setCurrentIndex(pair >= 0 && pair < count ? pair : 0);
+    outputSelector::showPairChoice(box, count > 1);
     return box->currentIndex();
 }
 
@@ -444,10 +446,10 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     roomRow->insertSpacing(0, mute->width() + roomRow->spacing());
     roomRow->addWidget(mute);
     auto* roomOutputRow = new QHBoxLayout;
-    roomOutputRow->addWidget(new QLabel(tr("Output"), strip));
     auto* roomOutput = new QComboBox(strip);
     roomOutput->setAccessibleName(tr("Room output"));
     roomOutput->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
+    roomOutputRow->addWidget(outputSelector::label(roomOutput, tr("Output")));
     roomOutputRow->addWidget(roomOutput, 1);
     stack->addLayout(roomOutputRow);
     auto* metronome = room->getMetronomePanel();
@@ -456,7 +458,7 @@ NinjamRoomWindow *MainWindowStandalone::createNinjamWindow(const login::RoomInfo
     auto* click = new QComboBox(metronome);
     click->setAccessibleName(tr("Metronome output"));
     click->setToolTip(tr("Auxiliary pairs bypass Master. Enable them in Audio preferences."));
-    outputRow->addWidget(new QLabel(tr("Output"), metronome));
+    outputRow->addWidget(outputSelector::label(click, tr("Output")));
     outputRow->addWidget(click, 1);
 
     standalone::DirectorySettings prefs;

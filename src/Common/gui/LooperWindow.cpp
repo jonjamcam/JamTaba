@@ -1,3 +1,4 @@
+#include "gui/OutputSelector.h"
 #include "LooperWindow.h"
 #include "ui_LooperWindow.h"
 #include "NinjamController.h"
@@ -259,7 +260,7 @@ QComboBox *LooperWindow::addOutputSelector()
     output->setObjectName("looperOutput");
     output->setAccessibleName(tr("Looper output"));
     output->setToolTip(tr("Select the local monitor pair. Auxiliary pairs bypass Master and can share other outputs. Room transmission is unchanged."));
-    ui->horizontalLayout->insertWidget(2, new QLabel(tr("Output"), this));
+    ui->horizontalLayout->insertWidget(2, outputSelector::label(output, tr("Output")));
     ui->horizontalLayout->insertWidget(3, output);
     return output;
 }

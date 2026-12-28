@@ -158,6 +158,11 @@ void Service::handleAllReceivedMessages()
     totalDownloadMeasurer.addTransferedBytes(bytesProcessed);
 }
 
+bool Service::isOffline() const
+{
+    return !currentServer && (!socket || socket->state() == QAbstractSocket::UnconnectedState);
+}
+
 void Service::clear()
 {
     initialized = false;
@@ -268,13 +273,29 @@ void Service::process(const UserInfoChangeNotifyMessage &msg)
 {
     //msg.printDebug(qDebug());
 
-    for (const User &user : msg.getUsers()) {
+    for (const User &incoming : msg.getUsers()) {
+        User user = incoming;
+        bool excludeVideo = false;
+        if (!videoEnabled) {
+            for (const auto &channel : incoming.getChannels()) {
+                // Only the legacy Video slot is reserved. Ordinary stereo and voice stay available.
+                if (channel.getIndex() == 1 && channel.isActive() && !channel.isVoiceChatChannel()
+                    && channel.getName().trimmed().compare("Video", Qt::CaseInsensitive) == 0) {
+                    user.updateChannelReceiveStatus(1, false);
+                    excludeVideo = true;
+                }
+            }
+        }
         if (!currentServer->containsUser(user)) {
             currentServer->addUser(user);
         }
 
         const auto previous = currentServer->getUser(user.getFullName());
         handleUserChannels(user);
+        if (excludeVideo) {
+            setChannelReceiveStatus(user.getFullName(), 1, false);
+            continue;
+        }
 
         // A name or icon edit is metadata only. Refresh the subscription mask
         // once for actual additions/removals, preserving other channels' choices.
@@ -306,6 +327,22 @@ void Service::setChannelReceiveStatus(const QString &userFullName, quint8 channe
 
 void Service::process(const DownloadIntervalBegin &msg)
 {
+    if (!videoEnabled && msg.isVideo()) {
+        // isVideo() also matches stop markers and unknown codecs. Only unsubscribe
+        // confirmed video, leaving audio subscriptions intact during transmit pauses.
+        const auto name = msg.getUserName();
+        if (!msg.shouldBeStopped() && msg.getFourCC() == "JTBv" && msg.getChannelIndex() == 1
+            && currentServer && currentServer->containsUser(name)) {
+            const auto user = currentServer->getUser(name);
+            if (user.hasChannel(1) && !user.getChannel(1).isVoiceChatChannel()) {
+                const auto channel = user.getChannel(1);
+                currentServer->removeUserChannel(name, channel);
+                emit userChannelRemoved(user, channel);
+                setChannelReceiveStatus(name, 1, false);
+            }
+        }
+        return;
+    }
     if (!msg.shouldBeStopped() && (msg.isAudio() || msg.isVideo())) {
         quint8 channelIndex = msg.getChannelIndex();
         QString userFullName = msg.getUserName();
@@ -344,7 +381,7 @@ void Service::process(const DownloadIntervalWrite &msg)
             emit videoIntervalCompleted(user, download.getEncodedData());
             downloads.remove(msg.getGUID());
         }
-    } else {
+    } else if (videoEnabled) {
         qCritical() << "GUID is not in map!";
     }
 }
@@ -487,6 +524,8 @@ void Service::handleUserChannels(const User &remoteUser)
                 }
             }
         } else {
+            if (!localUser.hasChannel(serverChannel.getIndex()))
+                continue;
             currentServer->removeUserChannel(remoteUser.getFullName(), serverChannel);
             emit userChannelRemoved(localUser, serverChannel);
         }

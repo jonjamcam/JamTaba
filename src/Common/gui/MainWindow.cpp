@@ -146,7 +146,11 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     initializeTranslator();
     initializeThemeMenu();
     initializeMeteringOptions();
-    initializeCameraWidget();
+    const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
+    mainController->getNinjamService()->setVideoSupportEnabled(videoSettings.value(client, true).toBool());
+    if (videoSupportEnabled())
+        initializeCameraWidget();
     setupWidgets();
     setupSignals();
 
@@ -222,6 +226,8 @@ void MainWindow::setupMainTabCornerWidgets()
     auto* directoryLabel=new QLabel(frame);
     directoryLabel->setObjectName("roomDirectoryStamp");
     recordingIndicator = new QLabel(frame);
+    recordingIndicator->setObjectName("recordingIndicator");
+    recordingIndicator->setAccessibleName(tr("Recording"));
     recordingIndicator->hide();
     frameLayout->addWidget(recordingIndicator);
     frameLayout->addWidget(directoryLabel);
@@ -263,6 +269,7 @@ void MainWindow::setCameraComboVisibility(bool show)
 
 void MainWindow::initializeCamera(const QString &cameraDeviceName)
 {
+    if (!videoSupportEnabled()) return;
     if (camera) {
         camera->unload();
         camera->deleteLater();
@@ -303,10 +310,11 @@ void MainWindow::initializeCamera(const QString &cameraDeviceName)
 
         //getBestSupportedFrameRate();
 
-        mainController->setVideoProperties(bestResolution);
+        if (!previewOnly) mainController->setVideoProperties(bestResolution);
     }
     else {
         qCritical() << "Camera resolutions list is empty!";
+        if (!previewOnly) mainController->setVideoProperties(MainController::MAX_VIDEO_SIZE);
     }
 
     setCameraComboVisibility(camera->state() == QCamera::ActiveState);
@@ -349,6 +357,37 @@ QSize MainWindow::getBestCameraResolution(const QList<QSize> resolutions) const
     return bestResolution;
 }
 
+bool MainWindow::videoSupportEnabled() const
+{
+    return mainController && mainController->getNinjamService()->videoSupportEnabled();
+}
+
+bool MainWindow::canChangeVideoSupport() const
+{
+    return mainController && !mainController->isPlayingInNinjamRoom()
+        && mainController->getNinjamService()->isOffline()
+        && !ui.contentTabWidget->findChild<QWidget*>("vst3RoomPage");
+}
+
+void MainWindow::setVideoSupportEnabled(bool enabled)
+{
+    if (!canChangeVideoSupport() || enabled == videoSupportEnabled())
+        return;
+
+    const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
+    videoSettings.setValue(client, enabled);
+    mainController->getNinjamService()->setVideoSupportEnabled(enabled);
+    if (!enabled && cameraView)
+        releaseCameraPreview();
+    if (enabled && !cameraView)
+        initializeCameraWidget();
+    if (cameraView) {
+        cameraView->setEnabled(enabled);
+        cameraView->setVisible(enabled);
+    }
+}
+
 void MainWindow::releaseCameraPreview()
 {
     QSignalBlocker quiet(cameraView);
@@ -369,6 +408,7 @@ void MainWindow::releaseCameraPreview()
 
 void MainWindow::setVstCameraPreviewEnabled(bool enabled)
 {
+    if (!videoSupportEnabled()) return;
     if (!cameraView || !mainController || !mainController->property("vst3ExternalMaster").toBool())
         return;
 
@@ -395,6 +435,7 @@ void MainWindow::setVstCameraPreviewEnabled(bool enabled)
 
 void MainWindow::changeCameraStatus(bool activated)
 {
+    if (!videoSupportEnabled()) return;
     const bool hostPreview = mainController->property("vst3ExternalMaster").toBool();
     if (!activated) {
 #ifdef JAMTABA_STANDALONE
@@ -453,7 +494,7 @@ void MainWindow::changeCameraStatus(bool activated)
 
         connect(videoFrameGrabber, &CameraFrameGrabber::frameAvailable, this, [this](const QImage &frame) {
 
-            if (mainController && (previewOnly || !mainController->isPlayingInNinjamRoom())) {
+            if (videoSupportEnabled() && (previewOnly || !mainController->isPlayingInNinjamRoom())) {
                 if (cameraView)
                     cameraView->setCurrentFrame(frame);
                 if (previewOnly && cameraView && cameraView->isActivated())
@@ -493,6 +534,7 @@ void MainWindow::changeCameraStatus(bool activated)
 
 void MainWindow::selectNewCamera(int cameraIndex)
 {
+    if (!videoSupportEnabled()) return;
     QString cameraDeviceName = cameraCombo->itemData(cameraIndex).toString();
     initializeCamera(cameraDeviceName);
     if (!camera || camera->state() != QCamera::ActiveState)
@@ -1245,9 +1287,11 @@ void MainWindow::initializeLoginService()
     auto updateStamp=[this,loginService]{
         if(auto* label=ui.contentTabWidget->findChild<QLabel*>("roomDirectoryStamp")){
             label->setText(loginService->directoryStamp());
+            label->setVisible(!label->text().isEmpty());
             label->setToolTip(tr("Last successful room list refresh"));
         }
     };
+    connect(loginService,&LoginService::directoryStampChanged,this,updateStamp);
     connect(loginService,&LoginService::roomsListAvailable,this,updateStamp);
     QTimer::singleShot(0,this,updateStamp);
 
@@ -1480,7 +1524,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     }
     stopCurrentRoomStream();
     auto* page = new vst3room::RoomPage(tabs, room.getName(), room.getPort(), name,
-        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password);
+        static_cast<vst3room::Receive*>(property("vst3Receive").value<void*>()),property("roomPrefs").toMap(),password,videoSupportEnabled());
     page->setProperty("vst3Remember",property("vst3Remember"));
     connect(this, &MainWindow::hostRecordingChanged, page, &vst3room::RoomPage::setRecording);
     connect(this, &MainWindow::hostCameraChanged, page, &vst3room::RoomPage::setCameraEnabled);
@@ -1499,7 +1543,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     page->setCameraEnabled(cameraView && cameraView->isActivated());
     if (auto* directory = mainController->getLoginService()) {
         const QPointer<LoginService> source(directory);
-        page->directoryPause = [source](bool paused) { if (source) source->setRoomRefreshPaused(paused); };
+        page->directoryRoomState = [source](bool joined) { if (source) source->setInJamRoom(joined); };
         const auto key = room.getUniqueName();
         auto location = [source,key](const QString& musician,bool flag) -> QString {
             if(!source) return {};
@@ -1517,14 +1561,15 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
         };
         page->country=[location](const QString& n){return location(n,false);};
         page->flagCode=[location](const QString& n){return location(n,true);};
-        page->attachPicture = [source,key](QWidget* group, QWidget* name, QWidget* flag, const QString& musician) {
+        page->attachPicture = [source,key](QWidget* group, QWidget* name, const QString& musician) {
             if (!source) return;
-            auto* hover = new RoomAvatarHover(group, name, flag, [source,key,musician] {
+            auto* hover = new RoomAvatarHover(group, name, [source,key,musician] {
                 return source ? source->roomAvatar(key,musician) : login::ProfileAvatar{};
             });
             hover->bind(source);
         };
-        connect(directory, &LoginService::roomsListAvailable, page, &vst3room::RoomPage::redraw);
+        // Refreshing the directory must not recreate the mixer controls every minute.
+        connect(directory, &LoginService::roomsListAvailable, page, [page] { page->refreshLocations(); });
     }
     // Keep one master, including its existing gain and metering connections.
     auto* footer=page->roomBottom;
@@ -3335,7 +3380,7 @@ void MainWindow::timerEvent(QTimerEvent *)
 
     if (recordingIndicator) {
         const bool error = mainController->recordingError();
-        recordingIndicator->setText(error ? tr("REC failed") : tr("REC"));
+        recordingIndicator->setText(error ? tr("REC failed") : QString(QChar(0x25cf)));
         recordingIndicator->setToolTip(error ? tr("Check the recording folder and disk space")
                                             : tr("Recording music channels to clipsort.log"));
         recordingIndicator->setVisible(error || mainController->recordingActive());

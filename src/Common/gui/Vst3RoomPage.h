@@ -1,4 +1,5 @@
 #pragma once
+#include "gui/OutputSelector.h"
 #include <cmath>
 #include "gui/IconFactory.h"
 #include "MetronomeButtons.h"
@@ -181,9 +182,13 @@ protected:
             msg.getChannelIndex() >= 32 || msg.getGUID()==QByteArray(16,0)) return;
         if(!msg.isAudio()){
             const auto user=msg.getUserName();
-            if(video && msg.getFourCC()=="JTBv" && msg.getChannelIndex()==1 &&
+            if(msg.getFourCC()=="JTBv" && msg.getChannelIndex()==1 &&
                getCurrentServer()->containsUser(user)){
                 if(!videoUsers.contains(user) && videoDetected)videoDetected(user);
+                if(!video){
+                    Service::process(msg);
+                    return;
+                }
                 const auto at=bus->schedule(60000.0*getCurrentServer()->getBpi()/getCurrentServer()->getBpm());
                 video->beginDownload(user,msg.getGUID(),at);
             }
@@ -896,7 +901,7 @@ class RoomPage final : public QWidget {
             countryText->setObjectName("countryLabel");
             place->addWidget(countryText,1);
         }
-        if (attachPicture) attachPicture(frame,userLabel,icon,name);
+        if (attachPicture) attachPicture(frame,userLabel,name);
         names->addLayout(place);
         identity->addLayout(names,1);
         outer->addLayout(identity);
@@ -1231,8 +1236,22 @@ public:
 
     std::function<void(const QVariantMap&)> savePrefs;
     std::function<QString(const QString&)> country,flagCode;
-    std::function<void(QWidget*,QWidget*,QWidget*,const QString&)> attachPicture;
+    std::function<void(QWidget*,QWidget*,const QString&)> attachPicture;
+    QMap<QString, QPair<QString,QString>> displayedLocations;
+    QMap<QString, QPair<QString,QString>> locations() const {
+        QMap<QString, QPair<QString,QString>> result;
+        if (country && flagCode)
+            for (auto it=musicians.cbegin(); it!=musicians.cend(); ++it) {
+                const QString name=User(it.key()).getName();
+                result.insert(name,qMakePair(country(name),flagCode(name)));
+            }
+        return result;
+    }
+    void refreshLocations() {
+        if (joined && displayedLocations!=locations()) redraw();
+    }
     void redraw() {
+        displayedLocations=locations();
         clearTracks();
         int musicianCount=0;
         for (auto it = musicians.cbegin(); it != musicians.cend(); ++it) {
@@ -1241,8 +1260,9 @@ public:
             ++musicianCount;
             const auto& channels=it.value();
             if(channels.isEmpty()) continue;
-            const bool hasVideo=video && channels.contains(videoWire) && client->videoUsers.contains(it.key());
-            auto* strips=group(user.getName(),it.key(),channels.size()-(hasVideo?1:0),hasVideo);
+            const bool hasVideo=channels.contains(videoWire) && client->videoUsers.contains(it.key());
+            if(hasVideo && !video && channels.size()==1)continue;
+            auto* strips=group(user.getName(),it.key(),channels.size()-(hasVideo?1:0),hasVideo && video);
             for(auto ch=channels.cbegin(); ch!=channels.cend(); ++ch) {
                 if(hasVideo && ch.key()==videoWire)continue;
                 const QString label=ch.value().trimmed().isEmpty()
@@ -1262,7 +1282,7 @@ private:
         recordedBoundary=-1;
         if(video)video->shutdown();
         videoUpload.clear();
-        if (directoryPause) directoryPause(false);
+        if (directoryRoomState) directoryRoomState(false);
         endTx(false);
         setProperty("loopRoomActive",false);
         joined = false;
@@ -1401,7 +1421,7 @@ public:
         timer->start(15);
     }
     void setCameraEnabled(bool enabled){
-        cameraRequested=enabled;
+        cameraRequested=video && enabled;
         if(!video)return;
         // Close the second audio upload before advertising the legacy Video slot.
         if(enabled && dual && toggleInput)toggleInput->click();
@@ -1420,14 +1440,14 @@ public:
     void submitCameraFrame(const QImage& frame){
         if(video && joined && !ended)video->submitFrame(frame);
     }
-    std::function<void(bool)> directoryPause;
+    std::function<void(bool)> directoryRoomState;
     ~RoomPage() override {
         if(video){delete video;video=nullptr;}
-        if(directoryPause)directoryPause(false);
+        if(directoryRoomState)directoryRoomState(false);
         disableClock();
         if(!ended && receive){ended=true;endTx(false);receive->reset();}
     }
-    RoomPage(QTabWidget* tabs, const QString& host, int port, const QString& name, Receive* bus=nullptr,QVariantMap settings={},QString password={})
+    RoomPage(QTabWidget* tabs, const QString& host, int port, const QString& name, Receive* bus=nullptr,QVariantMap settings={},QString password={},bool enableVideo=true)
         : QWidget(tabs), receive(bus) {
         prefs=settings;
         roomKey=host.toLower()+":"+QString::number(port);
@@ -1450,13 +1470,20 @@ public:
         traffic->setToolTip(tr("Encoded audio and video sent and received in kilobits per second"));
         top->setSpacing(4);
 
+        auto* recording=new QLabel(this);
+        recording->setObjectName("recordingIndicator");
+        recording->setAccessibleName(tr("Recording"));
+        recording->setToolTip(tr("Recording music channels to clipsort.log"));
+        recording->hide();
+        top->addWidget(recording);
         auto* stats=new QTimer(this);
         QElapsedTimer elapsed; elapsed.start();
-        connect(stats,&QTimer::timeout,this,[this,traffic,elapsed]() mutable {
+        connect(stats,&QTimer::timeout,this,[this,traffic,recording,elapsed]() mutable {
             const auto ms=qMax<qint64>(1,elapsed.restart());
+            recording->setVisible(joined && (clips.active() || clips.error()));
+            recording->setText(clips.error()?tr("REC failed"):QString(QChar(0x25cf)));
             if(!joined){traffic->clear();return;}
-            const QString rec=clips.error()?tr("REC failed  "):clips.active()?tr("REC  "):QString();
-            traffic->setText(rec+tr("TX %1  RX %2 kb/s").arg(8*client->sentBytes/ms).arg(8*client->receivedBytes/ms));
+            traffic->setText(tr("TX %1  RX %2 kb/s").arg(8*client->sentBytes/ms).arg(8*client->receivedBytes/ms));
             client->sentBytes=client->receivedBytes=0;
         });
         stats->start(1000);
@@ -1530,7 +1557,7 @@ public:
         licence->setToolTip(tr("Read the server licence"));
         licence->setAccessibleName(licence->toolTip());
         licence->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::MinimumExpanding);
-        if(receive){
+        if(receive && enableVideo){
             video=new VideoPanel(this,*receive);
             video->onFailure=[this]{
                 finishVideo();
@@ -1965,9 +1992,10 @@ public:
                 receive->clickPair=index;
                 remember("clickOutput",index);
             });
-            outputRow->addWidget(new QLabel(tr("Output")));
+            outputRow->addWidget(outputSelector::label(clickOutput,tr("Output")));
             outputRow->addWidget(clickOutput,1);
             controls->addLayout(outputRow);
+            outputSelector::followHost(clickOutput,receive->outputMask);
             auto* sounds=new QHBoxLayout;
             auto* kitBox=new QComboBox;
             kitBox->setObjectName("roomClickKit");
@@ -2200,8 +2228,7 @@ public:
             roomMix->addWidget(new QLabel(tr("room")),0,Qt::AlignHCenter);
             roomMix->addLayout(mix);
             auto* roomOutputRow=new QHBoxLayout;
-            roomOutputRow->addWidget(new QLabel(tr("Output")));
-            auto* roomOutput=new QComboBox;
+            auto* roomOutput=new QComboBox(masterPanel);
             roomOutput->setAccessibleName(tr("Room output"));
             roomOutput->addItems({tr("Stereo 1/2"),tr("Stereo 3/4"),tr("Stereo 5/6"),tr("Stereo 7/8")});
             roomOutput->setToolTip(tr("1/2 follows Master. Enable auxiliary pairs in the host to bypass Master."));
@@ -2211,8 +2238,10 @@ public:
                 receive->roomPair=index;
                 remember("roomAux",index);
             });
+            roomOutputRow->addWidget(outputSelector::label(roomOutput,tr("Output")));
             roomOutputRow->addWidget(roomOutput,1);
             roomMix->addLayout(roomOutputRow);
+            outputSelector::followHost(roomOutput,receive->outputMask);
             rightGroup->addLayout(roomMix);
             auto* syncDaw=new QPushButton(syncLabel()); hostButton=syncDaw;
             syncDaw->setCheckable(true);
@@ -2629,6 +2658,7 @@ private:
         };
         client->bus = receive;
         client->video=video;
+        client->setVideoSupportEnabled(video != nullptr);
         client->setParent(this);
         ended = false;
         pendingMask=lobbyMask&(dual?3u:1u);
@@ -2645,7 +2675,7 @@ private:
             if(video){video->start();setCameraEnabled(cameraRequested);}
             if(!video || !video->sharing)announce();
             setProperty("loopRoomActive",true);
-            if (directoryPause) directoryPause(true);
+            if (directoryRoomState) directoryRoomState(true);
             roomLog.close();logStart=QDateTime::currentDateTime();
             syncTransmit();
             watchdog.stop();
@@ -2710,7 +2740,7 @@ private:
             auto& channels = musicians[user.getFullName()];
             for (const auto& ch : user.getChannels()) {
                 if(ch.getIndex()==videoWire){
-                    if(ch.isActive() && ch.getName().trimmed().compare("Video",Qt::CaseInsensitive)==0)
+                    if(ch.isActive() && !ch.isVoiceChatChannel() && ch.getName().trimmed().compare("Video",Qt::CaseInsensitive)==0)
                         client->reserveVideo(user.getFullName());
                     else if(client->videoUsers.remove(user.getFullName()) && video)
                         video->removePlayer(user.getFullName());

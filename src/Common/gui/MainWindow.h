@@ -118,6 +118,9 @@ public:
     QImage pickCameraFrame() const;
 
     bool cameraIsActivated() const;
+    bool videoSupportEnabled() const;
+    bool canChangeVideoSupport() const;
+    void setVideoSupportEnabled(bool enabled);
     void setVstCameraPreviewEnabled(bool enabled);
 
     void closeAllFloatingWindows();

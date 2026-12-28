@@ -1,4 +1,7 @@
 #include "PreferencesDialogStandalone.h"
+#include "gui/MainWindow.h"
+#include <QCheckBox>
+#include <QVBoxLayout>
 
 #include <QMessageBox>
 #include "QFileDialog"
@@ -29,6 +32,21 @@ PreferencesDialogStandalone::PreferencesDialogStandalone(QWidget *parent,
     midiDriver(midiDriver),
     showAudioDriverControlPanelButton(showAudioControlPanelButton)
 {
+    if (auto *window = qobject_cast<MainWindow *>(parent)) {
+        auto *page = new QWidget(ui->prefsTab);
+        auto *layout = new QVBoxLayout(page);
+        auto *video = new QCheckBox(tr("Enable video support"), page);
+        video->setToolTip(tr("Disable camera sharing, video reception and video recording. Leave the room to change this setting."));
+        video->setChecked(window->videoSupportEnabled());
+        video->setEnabled(window->canChangeVideoSupport());
+        layout->addWidget(video);
+        layout->addStretch();
+        ui->prefsTab->addTab(page, tr("Interface"));
+        connect(this, &QDialog::accepted, window, [window, video] {
+            window->setVideoSupportEnabled(video->isChecked());
+        });
+    }
+
     panLaw = new QComboBox(ui->tabAudio);
     panLaw->setObjectName("localPanLaw");
     panLaw->addItem(tr("Original JamTaba (-3 dB center)"));

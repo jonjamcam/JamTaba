@@ -71,6 +71,9 @@ namespace client
         void voteToChangeBPM(quint16 newBPM);
         void voteToChangeBPI(quint16 newBPI);
 
+        bool isOffline() const;
+        bool videoSupportEnabled() const { return videoEnabled; }
+        void setVideoSupportEnabled(bool enabled) { videoEnabled = enabled; }
         inline ServerInfo *getCurrentServer() const { return currentServer.data(); }
 
         static QStringList getBotNamesList();
@@ -119,6 +122,7 @@ namespace client
         void handleSocketConnection();
 
     private:
+        bool videoEnabled = true;
         QScopedPointer<ServerMessagesHandler> messagesHandler;
 
         static const long DEFAULT_KEEP_ALIVE_PERIOD = 3000;
