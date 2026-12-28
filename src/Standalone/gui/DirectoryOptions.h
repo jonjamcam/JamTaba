@@ -9,7 +9,7 @@
 namespace standalone {
 struct DirectorySettings : QSettings
 {
-    DirectorySettings() : QSettings(IniFormat, UserScope, "JamTaba Revival", "Standalone") {}
+    DirectorySettings() : QSettings(IniFormat, UserScope, "Jamtaba Classic", "Standalone") {}
 };
 
 inline void installDirectory(MainWindow* window, QMenu* menu, QAction* audio, login::LoginService* service)

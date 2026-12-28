@@ -3,6 +3,6 @@ Type=Application
 Exec=_DEST_DIR/Jamtaba2.sh
 Name=Jamtaba Classic
 GenericName=Jamtaba Classic - Play online music jam sessions.
-Icon=Jamtaba2.png
+Icon=JamtabaClassic.png
 Terminal=false
 Categories=Music

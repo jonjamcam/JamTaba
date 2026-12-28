@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PRODUCTS = ("Jamtaba2.app", "JamTaba.component", "JamTabaRevival.vst3")
+PRODUCTS = ("Jamtaba2.app", "JamTaba.component", "JamtabaClassic.vst3")
 VIEW = Path("JamTaba.component/Contents/Resources/CocoaJamTabaView.bundle")
 CPUS = {"arm64", "x86_64"}
 SYSTEM = ("/usr/lib/", "/System/Library/")

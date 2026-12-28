@@ -51,7 +51,7 @@ inline QList<audio::PluginDescriptor> catalog(const QByteArray& records,const QS
 
 inline QByteArray savedCatalog()
 {
-    return QSettings("JamTaba Revival","VST3").value("effects").toByteArray();
+    return QSettings("Jamtaba Classic","VST3").value("effects").toByteArray();
 }
 
 inline void scan(QWidget* parent,const QStringList& folders,const QStringList& blacklist,
@@ -80,7 +80,7 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
             if (code || status!=QProcess::NormalExit || !data.contains("JT-VST3-DONE")) {
                 QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Scan failed. Previous plugins were kept."));
             } else {
-                QSettings("JamTaba Revival","VST3").setValue("effects",data);
+                QSettings("Jamtaba Classic","VST3").setValue("effects",data);
             }
             continueScan();
         });

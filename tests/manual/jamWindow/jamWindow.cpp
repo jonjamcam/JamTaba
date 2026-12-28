@@ -19,7 +19,7 @@
 int main(int argc, char *argv[])
 {
 
-    QApplication::setApplicationName("JamTaba 2");
+    QApplication::setApplicationName("Jamtaba Classic");
     QApplication::setApplicationVersion(APP_VERSION);
 
     QApplication app(argc, argv);

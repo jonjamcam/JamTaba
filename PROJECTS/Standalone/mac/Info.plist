@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIdentifier</key><string>com.jamtaba.revival.standalone</string>
+    <key>CFBundleIdentifier</key><string>com.jamtaba.classic.standalone</string>
     <key>CFBundleName</key><string>Jamtaba Classic</string>
     <key>CFBundleExecutable</key><string>Jamtaba2</string>
     <key>CFBundleIconFile</key><string>Jamtaba.icns</string>

@@ -406,7 +406,7 @@ struct StereoMeter {
 // Merge only the first local gain. Never replace a malformed file.
 namespace Vst3Profile {
 static QString iniPath() {
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "VST3").fileName();
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, "Jamtaba Classic", "VST3").fileName();
 }
 static QString profilePath(const QString& ini) {
     return QFileInfo(ini).absoluteDir().absoluteFilePath("Vst3Plugin/Jamtaba64.json");
@@ -843,7 +843,7 @@ extern "C" void* openDiagnosticSession(int rate, void* owner) {
         QThread::currentThread() != QCoreApplication::instance()->thread()) return nullptr;
     trace32("Qt resources");
     initializeJamTabaResources();
-    const QString root = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).absoluteFilePath("JamTaba Revival");
+    const QString root = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).absoluteFilePath("Jamtaba Classic");
     const auto ini = Vst3Profile::iniPath();
     if (!Vst3Profile::migrate(ini, QDir(root).absoluteFilePath("Vst3Plugin/Jamtaba64.json")))
         trace32("profile migration failed");
@@ -1588,7 +1588,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         recordClips->setChecked(prefs.value("recordClips",false).toBool());
                         recordClips->setProperty("opened",recordClips->isChecked());
                         recordPath->setText(prefs.value("clipFolder",QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-                                                       + "/JamTaba/Jams").toString());
+                                                       + "/Jamtaba Classic/Jams").toString());
                         recordPath->setProperty("opened",recordPath->text());
                         sound->setCurrentIndex(qMax(0,sound->findData(prefs.value("clickKit").toString())));
                         firstLevel->setValue(prefs.value("firstLevel",100).toInt());

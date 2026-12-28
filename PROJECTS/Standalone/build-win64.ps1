@@ -57,7 +57,7 @@ if (!$EditorOnly) {
             Start-Sleep -Seconds 10
             $process.Refresh()
         }
-        if ($process.HasExited -or !$process.Responding -or $process.MainWindowTitle -notlike 'JamTaba*') {
+        if ($process.HasExited -or !$process.Responding -or $process.MainWindowTitle -notlike 'Jamtaba Classic*') {
             throw "Expected responsive JamTaba window, got [$($process.MainWindowTitle)] exit [$($process.ExitCode)]"
         }
         "Main window [$($process.MainWindowTitle)] responding [$($process.Responding)]" | Tee-Object package/startup.log -Append
@@ -70,7 +70,7 @@ $editor = Start-Process -FilePath "$pwd/package/Jamtaba2-ThemeEditor.exe" -Argum
 try {
     Start-Sleep -Seconds 5
     $editor.Refresh()
-    if ($editor.HasExited -or !$editor.Responding -or $editor.MainWindowTitle -notlike 'JamTaba Theme Editor*') {
+    if ($editor.HasExited -or !$editor.Responding -or $editor.MainWindowTitle -notlike 'Jamtaba Classic Theme Editor*') {
         throw "Expected responsive theme editor, got [$($editor.MainWindowTitle)]"
     }
     "Theme editor [$($editor.MainWindowTitle)] responding [$($editor.Responding)]" | Tee-Object package/startup.log -Append

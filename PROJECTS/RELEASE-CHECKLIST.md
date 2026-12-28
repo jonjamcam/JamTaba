@@ -8,7 +8,7 @@ branch are outside this release.
 | Platform input | Standalone input | Expected output |
 | --- | --- | --- |
 | windows | true | Standalone, VstScanner and Theme Editor |
-| windows | false | JamTabaRevival.vst3 and validator log |
+| windows | false | JamtabaClassic.vst3 and validator log |
 | linux | true | x86_64 standalone, VstScanner and Theme Editor |
 | macos | true | Universal Jamtaba2.app with both scanners and Theme Editor, AU and VST3 |
 

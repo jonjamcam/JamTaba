@@ -7,7 +7,7 @@ The Windows standalone package includes Jamtaba2-ThemeEditor.exe. Open
 in the default Windows standalone installation if it is not beside the host.
 Running the editor directly opens the shared theme library when available.
 Start either client once to create it. **Theme → Open themes folder** shows
-the location. On Windows it is `%LOCALAPPDATA%\JamTaba Revival\Themes`.
+the location. On Windows it is `%LOCALAPPDATA%\Jamtaba Classic\Themes`.
 
 1. Choose a theme. **Duplicate** creates a new theme from the current preview.
    Keep the suffix _nm for night maps.

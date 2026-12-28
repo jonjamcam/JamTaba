@@ -32,10 +32,10 @@ try {
     Invoke-Checked 'nmake' @('/NOLOGO')
     $core = (Resolve-Path "$work/release/JamTabaPluginCore.lib").Path
     Invoke-Checked 'cmake' @('-S',$PSScriptRoot,'-B',$out,'-G','Visual Studio 17 2022','-A','x64',"-DVST3_SDK_ROOT:PATH=$sdk","-DCMAKE_PREFIX_PATH:PATH=$qt","-DPLUGIN_CORE_LIB:FILEPATH=$core",'-DSMTG_CREATE_PLUGIN_LINK=OFF')
-    Invoke-Checked 'cmake' @('--build',$out,'--config','Release','--target','JamTabaRevival','validator','--parallel','4')
+    Invoke-Checked 'cmake' @('--build',$out,'--config','Release','--target','JamtabaClassic','validator','--parallel','4')
     $validator = Get-ChildItem $out -Recurse -Filter validator.exe | Select-Object -First 1
     if (!$validator) { throw 'Validator missing' }
-    $bundle = (Resolve-Path "$out/VST3/Release/JamTabaRevival.vst3").Path
+    $bundle = (Resolve-Path "$out/VST3/Release/JamtabaClassic.vst3").Path
     & $validator.FullName $bundle 2>&1 | Tee-Object -FilePath "$root/validator.log"
     if ($LASTEXITCODE -ne 0) { throw "Validator failed ($LASTEXITCODE)" }
     Write-Output "Validated $bundle"

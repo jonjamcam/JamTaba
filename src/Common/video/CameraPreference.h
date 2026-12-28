@@ -8,14 +8,14 @@ namespace cameraPreference {
 inline QString device(const QString &client)
 {
     QSettings settings(QSettings::IniFormat, QSettings::UserScope,
-                       QStringLiteral("JamTaba Revival"), QStringLiteral("Camera"));
+                       QStringLiteral("Jamtaba Classic"), QStringLiteral("Camera"));
     return settings.value(client).toString();
 }
 
 inline void remember(const QString &client, const QString &device)
 {
     QSettings settings(QSettings::IniFormat, QSettings::UserScope,
-                       QStringLiteral("JamTaba Revival"), QStringLiteral("Camera"));
+                       QStringLiteral("Jamtaba Classic"), QStringLiteral("Camera"));
     settings.setValue(client, device);
 }
 }

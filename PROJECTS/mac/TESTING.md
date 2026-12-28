@@ -10,7 +10,7 @@ Use a blank project, headphones and a private room for the initial checks.
    Apple Silicon (M1 and later) uses arm64. Intel uses x86_64.
 2. Extract the ZIP with Archive Utility. Keep each bundle intact.
 3. Put Jamtaba2.app in Applications. Put JamTaba.component in
-   ~/Library/Audio/Plug-Ins/Components and JamTabaRevival.vst3 in
+   ~/Library/Audio/Plug-Ins/Components and JamtabaClassic.vst3 in
    ~/Library/Audio/Plug-Ins/VST3. Move older copies outside scan paths.
 4. Restart the host and rescan. This is an ad-hoc signed development build.
    If Gatekeeper or a host rejects it, record the exact warning. Do not

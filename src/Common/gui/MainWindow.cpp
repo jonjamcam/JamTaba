@@ -147,7 +147,7 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     initializeThemeMenu();
     initializeMeteringOptions();
     const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
-    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "Jamtaba Classic", "VideoSupport");
     mainController->getNinjamService()->setVideoSupportEnabled(videoSettings.value(client, true).toBool());
     if (!videoSupportEnabled())
         updateLocalTrackLayout();
@@ -392,7 +392,7 @@ void MainWindow::setVideoSupportEnabled(bool enabled)
         return;
 
     const QString client = mainController->property("vst3ExternalMaster").toBool() ? "VST3" : "Standalone";
-    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "JamTaba Revival", "Video");
+    QSettings videoSettings(QSettings::IniFormat, QSettings::UserScope, "Jamtaba Classic", "VideoSupport");
     videoSettings.setValue(client, enabled);
     mainController->getNinjamService()->setVideoSupportEnabled(enabled);
     updateLocalTrackLayout();
@@ -759,8 +759,6 @@ void MainWindow::initializeThemeMenu()
     editor += ".exe";
     if (!QFileInfo::exists(editor))
         editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba Classic/Standalone/Jamtaba2-ThemeEditor.exe";
-    if (!QFileInfo::exists(editor))
-        editor = qEnvironmentVariable("ProgramFiles") + "/Jamtaba2 beta/Standalone/Jamtaba2-ThemeEditor.exe";
 #elif defined(Q_OS_MAC)
     if (!QFileInfo::exists(editor))
         editor = "/Applications/Jamtaba2.app/Contents/MacOS/Jamtaba2-ThemeEditor";

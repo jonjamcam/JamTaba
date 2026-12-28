@@ -153,10 +153,8 @@ void LooperSettings::setDefaultLooperFilesPath()
 {
     qCDebug(jtSettings) << "LooperSettings setDefaultLooperFilesPath";
 
-    QString userDocuments = QStandardPaths::displayName(QStandardPaths::DocumentsLocation);
-    QDir pathDir(QDir::homePath());
-    QDir documentsDir(pathDir.absoluteFilePath(userDocuments));
-    loopsFolder = QDir(documentsDir).absoluteFilePath("JamTaba/Looper");
+    QDir documentsDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    loopsFolder = QDir(documentsDir).absoluteFilePath("Jamtaba Classic/Looper");
     QDir saveDir(loopsFolder);
     if (!saveDir.exists()) {
         saveDir.mkpath(".");
@@ -438,10 +436,8 @@ void MultiTrackRecordingSettings::read(const QJsonObject &in)
 QString MultiTrackRecordingSettings::getDefaultRecordingPath()
 {
     qCDebug(jtSettings) << "MultiTrackRecordingSettings getDefaultRecordingPath";
-    QString userDocuments = QStandardPaths::displayName(QStandardPaths::DocumentsLocation);
-    QDir pathDir(QDir::homePath());
-    QDir documentsDir(pathDir.absoluteFilePath(userDocuments));
-    QDir jamTabaDir = QDir(documentsDir).absoluteFilePath("JamTaba");
+    QDir documentsDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    QDir jamTabaDir = QDir(documentsDir).absoluteFilePath("Jamtaba Classic");
 
     return QDir(jamTabaDir).absoluteFilePath("Jams"); // using 'Jams' as default recording folder (issue #891)
 }

@@ -14,7 +14,7 @@ From the repository root run:
 ./PROJECTS/Vst3/build-win64.ps1 -QtRoot C:/qt-static -SdkRoot C:/sdk
 ~~~
 
-The script builds the Qt core, links the VST3 bundle and runs the Steinberg validator. The output is build-vst3-win64/VST3/Release/JamTabaRevival.vst3. No dependencies are downloaded by the script.
+The script builds the Qt core, links the VST3 bundle and runs the Steinberg validator. The output is build-vst3-win64/VST3/Release/JamtabaClassic.vst3. No dependencies are downloaded by the script.
 
 ## Host checks
 

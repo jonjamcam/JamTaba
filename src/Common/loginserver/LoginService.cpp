@@ -258,7 +258,7 @@ void LoginService::requestRooms(Directory source, bool manual)
         // Only the Ninbot directory can populate the local stream cache.
         // Cockos lookups are local, and never trigger network probes.
         QSettings links(QSettings::IniFormat, QSettings::UserScope,
-                        QStringLiteral("JamTaba Revival"), QStringLiteral("ListenCache"));
+                        QStringLiteral("Jamtaba Classic"), QStringLiteral("ListenCache"));
         links.setFallbacksEnabled(false);
         auto streams = links.value("streams").toMap();
         bool dirty = false;

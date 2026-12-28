@@ -1,6 +1,6 @@
 #!/bin/bash
 
-destDir=$(eval echo ~${SUDO_USER})/Jamtaba2
+destDir=$(eval echo ~${SUDO_USER})/JamtabaClassic
 
 #create the directory and set permissions
 install -d -m 0777 $destDir
@@ -16,15 +16,15 @@ cp -rp . $destDir
 sed -i "s|_DEST_DIR|$destDir|" Jamtaba2.desktop
 
 #copy the .desktop file to Applications folder
-cp Jamtaba2.desktop /usr/share/applications/
+cp Jamtaba2.desktop /usr/share/applications/JamtabaClassic.desktop
 
 
 #copy the icon
-cp Jamtaba2.png /usr/share/icons/
+cp Jamtaba2.png /usr/share/icons/JamtabaClassic.png
 
 #permissions
-chmod 777 $destDir/Jamtaba2
+chmod 755 $destDir/Jamtaba2
 chmod 777 $destDir/VstScanner
 chmod 777 $destDir/uninstaller.sh
-chmod 777 /usr/share/applications/Jamtaba2.desktop
-chmod 777 /usr/share/icons/Jamtaba2.png
+chmod 644 /usr/share/applications/JamtabaClassic.desktop
+chmod 644 /usr/share/icons/JamtabaClassic.png

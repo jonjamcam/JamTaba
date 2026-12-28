@@ -101,7 +101,7 @@ for product in app au vst3; do
             for cpu in arm64 x86_64; do
                 validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
                 test -x "$validator"
-                arch -"$cpu" "$validator" "$dest/JamTabaRevival.vst3" | tee "$dest/validator-$cpu.txt"
+                arch -"$cpu" "$validator" "$dest/JamtabaClassic.vst3" | tee "$dest/validator-$cpu.txt"
             done
         fi
     )

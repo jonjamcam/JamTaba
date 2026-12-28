@@ -502,7 +502,7 @@ class RoomPage final : public QWidget {
     unsigned recordedGeneration = 0;
     QString clipFolder() const {
         return prefs.value("clipFolder",QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-                           + "/JamTaba/Jams").toString();
+                           + "/Jamtaba Classic/Jams").toString();
     }
     void updateRecording() {
         if (!joined || ended || !receive || !prefs.value("recordClips",false).toBool() || clips.error()) return;
@@ -573,7 +573,7 @@ class RoomPage final : public QWidget {
     QAction* autoSaveChat=nullptr;
     QString chatFolder() const {
         const auto docs=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-        return docs.isEmpty()?QString():QDir(docs).filePath("JamTaba Revival/Chat Logs");
+        return docs.isEmpty()?QString():QDir(docs).filePath("Jamtaba Classic/Chat Logs");
     }
     void archiveMessage(QString line){
         if(!joined || !autoSaveChat || !autoSaveChat->isChecked())return;

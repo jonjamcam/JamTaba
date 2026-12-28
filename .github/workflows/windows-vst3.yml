@@ -113,7 +113,7 @@ jobs:
         with:
           name: JamtabaClassic-64-win64-${{ github.sha }}
           path: |
-            build-vst3-win64/VST3/Release/JamTabaRevival.vst3/**
+            build-vst3-win64/VST3/Release/JamtabaClassic.vst3/**
             libs/notices/
             PROJECTS/Vst3/BUILD64.md
           if-no-files-found: error
@@ -130,7 +130,7 @@ jobs:
           if ('${{ inputs.standalone }}' -eq 'true') {
             Compress-Archive -Path package/* -DestinationPath test.zip
           } else {
-            Compress-Archive -Path build-vst3-win64/VST3/Release/JamTabaRevival.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
           }
           Get-FileHash test.zip | Format-List
           openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem

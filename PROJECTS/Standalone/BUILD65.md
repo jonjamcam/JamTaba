@@ -3,7 +3,7 @@
 Extract the package to a new folder. Keep VstScanner.exe beside Jamtaba2.exe.
 Back up your standalone settings before testing. Build 65 uses the original
 standalone audio and plugin settings. Additional room and directory options
-are in the user-scoped JamTaba Revival/Standalone INI file.
+are in the user-scoped Jamtaba Classic/Standalone INI file.
 
 ## Test checklist
 

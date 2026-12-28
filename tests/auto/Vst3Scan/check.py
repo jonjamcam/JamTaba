@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as tmp:
     install(factory, root, 'Two FX')
     install(factory, user, 'User FX')
     install(broken, root, 'Broken')
-    install(broken, root, 'JamTabaRevival')
+    install(broken, root, 'JamtabaClassic')
     shutil.copy(broken, root / 'Legacy.dll')
     (root / 'Empty.vst3').mkdir()
     # Only Windows can redirect both system and user roots into this sandbox.

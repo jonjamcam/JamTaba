@@ -6,7 +6,7 @@
       theme and restart to check that the old copy is not imported again.
 - [ ] Verify standalone, VST3 and the editor use the same folder. On Windows
       open **Theme → Open themes folder** and check
-      `%LOCALAPPDATA%\JamTaba Revival\Themes`.
+      `%LOCALAPPDATA%\Jamtaba Classic\Themes`.
 - [ ] Save an edit in one client and check the other sees it after restarting.
 
 - [ ] Check that opening the folder leaves the selected theme unchanged.
