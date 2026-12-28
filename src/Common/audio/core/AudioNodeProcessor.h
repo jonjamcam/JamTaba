@@ -2,6 +2,7 @@
 #define _AUDIO_NODE_PROCESSOR_H_
 
 #include <QObject>
+#include <atomic>
 #include "midi/MidiMessage.h"
 
 
@@ -33,7 +34,7 @@ public:
     virtual bool canGenerateMidiMessages() const;
 
 protected:
-    bool bypassed;
+    std::atomic<bool> bypassed;
 
 };
 

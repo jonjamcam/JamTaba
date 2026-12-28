@@ -5,6 +5,10 @@
 #include "audio/PortAudioDriver.h"
 #include "audio/core/LocalInputNode.h"
 #include "vst/VstPlugin.h"
+#ifdef JT_VST3_HOST
+#include "vst/Vst3Plugin.h"
+#include "vst/Vst3Catalog.h"
+#endif
 #include "vst/VstHost.h"
 #include "vst/VstPluginFinder.h"
 #include "audio/core/PluginDescriptor.h"
@@ -88,7 +92,15 @@ QMap<QString, QList<audio::PluginDescriptor> > MainControllerStandalone::getPlug
 {
     QMap<QString, QList<audio::PluginDescriptor> > descriptors;
 
-    for (const auto &descriptor : pluginsDescriptors)
+    const auto* available=&pluginsDescriptors;
+#ifdef JT_VST3_HOST
+    QList<audio::PluginDescriptor> vst3Effects;
+    if (category==PluginDescriptor::VST3_Plugin) {
+        vst3Effects=vst3::catalog(vst3::savedCatalog(),settings.getBlackListedPlugins());
+        available=&vst3Effects;
+    }
+#endif
+    for (const auto &descriptor : *available)
     {
         if (descriptor.getCategory() == category)
         {
@@ -108,9 +120,22 @@ QMap<QString, QList<audio::PluginDescriptor> > MainControllerStandalone::getPlug
 }
 
 audio::Plugin *MainControllerStandalone::addPlugin(quint32 inputTrackIndex, quint32 pluginSlotIndex,
-                                                   const audio::PluginDescriptor &descriptor)
+                                                   const audio::PluginDescriptor &descriptor,
+                                                   const QByteArray& state, bool bypassed)
 {
-    auto plugin = createPluginInstance(descriptor);
+    audio::Plugin* plugin=nullptr;
+    if (descriptor.getCategory()==PluginDescriptor::VST3_Plugin) {
+#ifdef JT_VST3_HOST
+        if (vst3::excluded(descriptor.getPath().mid(33),settings.getBlackListedPlugins())) return nullptr;
+        plugin=vst3::Plugin::create(descriptor,audioDriver->getSampleRate(),state);
+        if (plugin) plugin->setBypass(bypassed);
+#else
+        Q_UNUSED(state);
+        Q_UNUSED(bypassed);
+#endif
+    } else {
+        plugin=createPluginInstance(descriptor);
+    }
     if (plugin)
     {
         plugin->start();
@@ -120,6 +145,13 @@ audio::Plugin *MainControllerStandalone::addPlugin(quint32 inputTrackIndex, quin
     return plugin;
 }
 
+bool MainControllerStandalone::swapPlugins(int input, Plugin* first, Plugin* second)
+{
+    QMutexLocker locker(&mutex);
+    auto* node=getInputTrack(input);
+    return node && node->swapProcessors(first,second);
+}
+
 void MainControllerStandalone::removePlugin(int inputTrackIndex, audio::Plugin *plugin)
 {
     QMutexLocker locker(&mutex);
@@ -127,8 +159,11 @@ void MainControllerStandalone::removePlugin(int inputTrackIndex, audio::Plugin *
     try
     {
         auto trackNode = getInputTrack(inputTrackIndex);
-        if (trackNode)
-            trackNode->removeProcessor(plugin);
+        if (trackNode && trackNode->detachProcessor(plugin)) {
+            locker.unlock();
+            std::unique_ptr<audio::Plugin> retired(plugin);
+            retired->suspend();
+        }
     }
     catch (...)
     {

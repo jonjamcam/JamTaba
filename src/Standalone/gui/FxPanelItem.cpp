@@ -1,4 +1,8 @@
 #include "FxPanelItem.h"
+#include "FxPanel.h"
+#ifdef JT_VST3_HOST
+#include "vst/Vst3Catalog.h"
+#endif
 #include "gui/plugins/Guis.h"
 #include "audio/core/Plugins.h"
 #include "MainController.h"
@@ -129,6 +133,9 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
 
     QList<PluginDescriptor::Category> categories;
     categories << PluginDescriptor::VST_Plugin;
+#ifdef JT_VST3_HOST
+    categories << PluginDescriptor::VST3_Plugin;
+#endif
 #ifdef Q_OS_MAC
     categories << PluginDescriptor::AU_Plugin;
 #endif
@@ -139,8 +146,16 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
         QMenu *categoryMenu = &menu;
         if (categories.size() > 1) {
             QString categoryName = audio::PluginDescriptor::categoryToString(category);
-            categoryMenu = new QMenu(categoryName);
-            menu.addMenu(categoryMenu);
+            categoryMenu = menu.addMenu(categoryName);
+#ifdef JT_VST3_HOST
+            if (category==PluginDescriptor::VST3_Plugin) {
+                categoryMenu->addAction(tr("Scan VST3 effects…"),this,[this]{
+                    const auto& settings=mainController->getSettings();
+                    vst3::scan(window(),settings.getVstScanFolders(),settings.getBlackListedPlugins());
+                });
+                categoryMenu->addSeparator();
+            }
+#endif
         }
 
         auto plugins = mainController->getPluginsDescriptors(category);
@@ -149,8 +164,7 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
             bool canCreateManufacturerMenu = !manufacturer.isEmpty() && plugins[manufacturer].size() > 1; // when the manufacturer has only one plugin this plugin is showed in the Root menu
             QMenu *parentMenu = categoryMenu;
             if (canCreateManufacturerMenu) {
-                parentMenu = new QMenu(manufacturer);
-                categoryMenu->addMenu(parentMenu);
+                parentMenu = categoryMenu->addMenu(manufacturer);
             }
 
             for (const auto &pluginDescriptor  : plugins[manufacturer]) {
@@ -174,6 +188,26 @@ void FxPanelItem::on_contextMenu(QPoint p)
         menu.connect(&menu, SIGNAL(triggered(QAction *)), this, SLOT(on_actionMenuTriggered(QAction *)));
         menu.addAction(tr("bypass"));
         menu.addAction(tr("remove"));
+#ifdef JT_VST3_HOST
+        if (auto* panel=qobject_cast<FxPanel*>(parentWidget())) {
+            const auto items=panel->getItems();
+            const int current=items.indexOf(this);
+            for (int direction : {-1,1}) {
+                for (int i=current+direction; i>=0 && i<items.size(); i+=direction) {
+                    auto* other=items.at(i);
+                    if (!other->plugin) continue;
+                    menu.addAction(direction<0 ? tr("Move up") : tr("Move down"),this,[this,other]{
+                        if (mainController->swapPlugins(localTrackView->getInputIndex(),plugin,other->plugin)) {
+                            auto* previous=plugin;
+                            setPlugin(other->plugin);
+                            other->setPlugin(previous);
+                        }
+                    });
+                    break;
+                }
+            }
+        }
+#endif
         menu.move(mapToGlobal(p));
         menu.exec();
     }
@@ -207,6 +241,10 @@ void FxPanelItem::loadSelectedPlugin()
             }
         }
         else {
+#ifdef JT_VST3_HOST
+            if (descriptor.getCategory()==PluginDescriptor::VST3_Plugin)
+                QMessageBox::warning(this,"VST3",tr("Could not load %1. Check that the effect is installed and supports stereo 32-bit processing.").arg(descriptor.getName()));
+#endif
             qCritical() << "Can´t instantiate the plugin " << descriptor.getName() << " -> " << descriptor.getPath();
         }
     }

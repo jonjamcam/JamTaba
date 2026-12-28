@@ -287,11 +287,12 @@ void MainWindowStandalone::restoreLocalSubchannelPluginsList(
         qint32 pluginSlotIndex = subChannelView->getPluginFreeSlotIndex();
         if (pluginSlotIndex >= 0) {
             auto pluginInstance
-                = controller->addPlugin(inputTrackIndex, pluginSlotIndex, descriptor);
+                = controller->addPlugin(inputTrackIndex, pluginSlotIndex, descriptor, plugin.data, plugin.bypassed);
             if (pluginInstance) {
                 try
                 {
-                    pluginInstance->restoreFromSerializedData(plugin.data);
+                    if (category!=audio::PluginDescriptor::VST3_Plugin)
+                        pluginInstance->restoreFromSerializedData(plugin.data);
                 }
                 catch (...)
                 {

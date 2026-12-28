@@ -19,7 +19,7 @@ foreach ($project in $projects) {
     Push-Location "$root/build/$project"
     try {
         $hostArgs = @()
-        if ($project -eq 'VstScanner' -and $Vst3HostSdk) {
+        if ($project -ne 'ThemeEditor' -and $Vst3HostSdk) {
             $hostArgs = @("VST3_HOST_SDK=$($Vst3HostSdk.Replace('\','/'))")
         }
         qmake "$root/PROJECTS/$project/$project.pro" @hostArgs -spec win32-msvc 'CONFIG+=release' 'CONFIG-=debug' "INCLUDEPATH+=$PSScriptRoot/compat" 'INCLUDEPATH+=C:/jt/audio/include' -after 'QMAKE_CXXFLAGS_RELEASE-=-GL' 'QMAKE_LFLAGS_RELEASE-=/LTCG' 'LIBS+=-lbcrypt -lsetupapi -luuid -loleaut32 -lavrt -lksuser -lMfplat -lmfuuid -lD3D9 -lMf -lDxva2 -lMfreadwrite -levr -lWtsapi32 -lwmcodecdspuuid'

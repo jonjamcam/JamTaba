@@ -110,8 +110,9 @@ namespace controller
         void removePlugin(int inputTrackIndex, Plugin *PLUGIN);
         QMap<QString, QList<PluginDescriptor> > getPluginsDescriptors(
             PluginDescriptor::Category category);
+        bool swapPlugins(int input, Plugin* first, Plugin* second);
         Plugin *addPlugin(quint32 inputTrackIndex, quint32 pluginSlotIndex,
-                          const PluginDescriptor &descriptor);
+                          const PluginDescriptor &descriptor, const QByteArray& state = {}, bool bypassed = false);
 
         std::vector<midi::MidiMessage> pullMidiMessagesFromPlugins() override;
 

@@ -14,7 +14,8 @@ public:
         Native_Plugin,
         VST_Plugin,
         AU_Plugin,
-        Invalid_Plugin
+        Invalid_Plugin,
+        VST3_Plugin = 4
     };
 
     PluginDescriptor(const QString &name, Category category, const QString &manufacturer, const QString &path = "");

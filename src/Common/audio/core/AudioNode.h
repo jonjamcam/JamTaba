@@ -37,7 +37,8 @@ public:
     virtual bool disconnect(AudioNode &otherNode);
 
     virtual void addProcessor(AudioNodeProcessor *newProcessor, quint32 slotIndex);
-    void removeProcessor(AudioNodeProcessor *processor);
+    bool detachProcessor(AudioNodeProcessor *processor);
+    bool swapProcessors(AudioNodeProcessor* first, AudioNodeProcessor* second);
     void suspendProcessors();
     void resumeProcessors();
     virtual void updateProcessorsGui();

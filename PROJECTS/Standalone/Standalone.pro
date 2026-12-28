@@ -169,3 +169,10 @@ unix:jt_system_deps {
     PKGCONFIG += portaudio-2.0 vorbisfile vorbisenc vorbis ogg libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc
     INCLUDEPATH += $$system(pkg-config --variable=includedir miniupnpc)/miniupnpc
 }
+
+win32:contains(QT_ARCH, x86_64):!isEmpty(VST3_HOST_SDK) {
+    INCLUDEPATH += $$VST3_HOST_SDK
+    DEFINES += JT_VST3_HOST
+    HEADERS += vst/Vst3Host.h vst/Vst3Plugin.h vst/Vst3Catalog.h
+    SOURCES += vst/Vst3Plugin.cpp
+}

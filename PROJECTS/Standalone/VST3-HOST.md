@@ -1,19 +1,19 @@
 # Standalone VST3 host development
 
-## Discovery milestone
+## Windows x64 standalone
 
-The Windows x64 scanner has an opt-in diagnostic mode. The existing VST2 scan
-and effect menu are unchanged. No code from the VST3 scanner runs on the mixer
-thread. This mode reports metadata candidates only. It does not activate DSP
-or prove a plug-in accepts stereo audio. The probe runs with the user's
-permissions. Process isolation contains crashes and hangs but is not a security
-sandbox. Only scan trusted directories.
+Open an empty input FX slot, choose **VST3 → Scan VST3 effects**, then
+reopen the menu and select an effect. The scan includes the standard roots
+and configured VST folders. Only scan trusted directories. Discovery runs
+in separate worker processes with the user's permissions. Loaded effects
+run inside JamTaba and a faulty plug-in can crash the application.
 
-Use the MIT-licensed Steinberg pluginterfaces revision
-`31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c` from VST3 3.8.0. The existing
-JamTaba VST3 export project uses its own SDK and stays independent.
+The host supports stereo 32-bit float audio effects with native Windows
+editors. Extra buses are disabled. Instruments, MIDI routing, sidechain
+routing and plug-in delay compensation are outside this implementation.
+The host is optional and enabled by the Windows standalone workflow.
 
-In a Windows x64 developer shell with the usual build dependencies installed:
+## Developer build
 
 ```powershell
 git clone https://github.com/steinbergmedia/vst3_pluginterfaces.git C:/jt/host/pluginterfaces
@@ -29,30 +29,16 @@ the 16 raw factory class ID bytes together as the identity. Names are display
 metadata. Factory2 metadata must advertise Fx. Unclassified legacy factories
 are currently skipped. The worker timeout is 15 seconds per module.
 
-## Integration audit and remaining work
+## Windows acceptance checks
 
-* Discovery uses the external VstScanner executable. Keep the JSON protocol
-  separate from PluginFinder's VST2 line parser. Buffer partial lines, support
-  cancellation and the blacklist, and only promote validated candidates to
-  the slot menu. Preserve existing numeric category values and old saved slots.
-* FxPanelItem passes serialized PluginDescriptor values to
-  MainControllerStandalone::createPluginInstance. Introduce a separate VST3
-  adapter deriving from audio::Plugin. Keep all class IDs even for identical
-  names in the same bundle. Do not use the display name as the restore key.
-* MainWindowStandalone::restoreLocalSubchannelPluginsList currently restores
-  after addPlugin starts and inserts the processor. Restore the VST3 component
-  and controller before activation and before publishing it to the audio thread.
-  Version and bound the state blobs. Handle missing modules and class IDs.
-* AudioNode chains effects before the input fader and skips bypassed slots.
-  Negotiate main stereo buses and 32-bit processing, reject MIDI-only devices,
-  disable unused buses, and preallocate buffers and parameter queues before
-  activation. Respect changing ASIO block lengths. Avoid allocations, module
-  loading, GUI calls and state serialization in process(). Retire processors
-  outside the callback. No latency compensation exists in this chain. Report
-  plug-in delay and handle latency changes before claiming timing parity.
-* Use the native HWND editor and controller connection points. Test resize,
-  focus, reopening, automation, sample rate changes, removal, reordering,
-  and state recall in another session with actual Windows effects.
+- Load VST2 and VST3 effects into one chain. Compare bypass, move up/down
+  and removal using effects whose order changes the sound.
+- Open and resize the native editor, change a parameter, close and reopen.
+  Check keyboard focus and verify the sound tracks edits.
+- Restart with saved input effects. Confirm class identity, order, bypass
+  and parameter state. Repeat with a missing module.
+- Change ASIO buffer size and sample rate. Check audio continuity and CPU.
+- Verify an existing VST2-only configuration still loads.
 
 ## Regression fixture
 
@@ -62,3 +48,12 @@ SDK include root. Define TEST_FAILURE for the second build. Run
 The scanner can be the Windows executable or a Qt Core harness compiled from
 tests/auto/Vst3Scan/main.cpp and src/Scanners/VstScanner/Vst3Scan.cpp.
 The harness exercises factory enumeration and worker isolation without ASIO.
+
+The isolated host fixture uses tests/auto/Vst3Host/gain.cpp as a shared
+library named Gain.vst3. Redirect scanner --vst3-list Gain.vst3 (using the
+absolute module path) to a file and pass that file to the main.cpp harness.
+Link Qt5 Widgets, Vst3Plugin.cpp, Plugins.cpp, PluginDescriptor.cpp,
+AudioNodeProcessor.cpp, SamplesBuffer.cpp and the moc output of Plugins.h.
+The fixture checks the catalog, state, editor lifecycle, parameter delivery,
+inactive bus pointers and stereo processing across varying block sizes.
+Its synthetic editor cannot verify real HWND embedding or ASIO behavior.

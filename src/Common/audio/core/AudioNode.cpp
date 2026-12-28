@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <iterator>
 #include "AudioNode.h"
 #include "PanGains.h"
 #include "AudioDriver.h"
@@ -231,17 +233,26 @@ void AudioNode::addProcessor(AudioNodeProcessor *newProcessor, quint32 slotIndex
     processors[slotIndex] = newProcessor;
 }
 
-void AudioNode::removeProcessor(AudioNodeProcessor *processor)
+// Called with the controller's audio lock held. Keep vendor shutdown outside it.
+bool AudioNode::detachProcessor(AudioNodeProcessor* processor)
 {
-    assert(processor);
-    processor->suspend();
-    for (int i = 0; i < MAX_PROCESSORS_PER_TRACK; ++i) {
-        if (processors[i] == processor){
-            processors[i] = nullptr;
-            break;
+    for (auto& slot : processors) {
+        if (slot && slot==processor) {
+            slot=nullptr;
+            return true;
         }
     }
-    delete processor;
+    return false;
+}
+
+bool AudioNode::swapProcessors(AudioNodeProcessor* first, AudioNodeProcessor* second)
+{
+    if (!first || !second || first==second) return false;
+    auto a=std::find(std::begin(processors),std::end(processors),first);
+    auto b=std::find(std::begin(processors),std::end(processors),second);
+    if (a==std::end(processors) || b==std::end(processors)) return false;
+    std::iter_swap(a,b);
+    return true;
 }
 
 void AudioNode::suspendProcessors()

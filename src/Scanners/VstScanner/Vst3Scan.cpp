@@ -148,7 +148,9 @@ int run(const QStringList& arguments)
     }
     if (arguments.value(0)!="--vst3-list") return 2;
     QStringList roots=arguments.mid(1);
-    if (roots.isEmpty()) {
+    const bool defaults=roots.removeAll("--defaults")>0;
+    const auto skip=QJsonDocument::fromJson(qgetenv("JT_VST3_SKIP")).array();
+    if (defaults || roots.isEmpty()) {
         for (auto key : {"CommonProgramFiles","LOCALAPPDATA"}) {
             const auto root=qEnvironmentVariable(key);
             if (!root.isEmpty())
@@ -162,7 +164,14 @@ int run(const QStringList& arguments)
         if (path.isEmpty() || item.isSymLink() || seen.contains(path.toCaseFolded())) continue;
         seen.insert(path.toCaseFolded());
         if (!item.suffix().compare("vst3",Qt::CaseInsensitive)) {
-            if (!binary(item).isEmpty()) scanOne(path);
+            const auto file=binary(item);
+            bool excluded=false;
+            for (const auto& entry:skip) {
+                const auto blocked=QDir::fromNativeSeparators(entry.toString());
+                if (!blocked.compare(path,Qt::CaseInsensitive) || !blocked.compare(file,Qt::CaseInsensitive))
+                    excluded=true;
+            }
+            if (!excluded && !file.isEmpty()) scanOne(path);
             continue; // A bundle is one module, never descend into its Contents.
         }
         if (!item.isDir()) continue;
@@ -173,6 +182,7 @@ int run(const QStringList& arguments)
                 roots.append(entries.filePath());
         }
     }
+    std::puts("JT-VST3-DONE");
     return 0;
 }
 }

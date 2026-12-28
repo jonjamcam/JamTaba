@@ -2,6 +2,8 @@
 
 #include <QStringList>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonArray>
 
 using audio::PluginDescriptor;
 
@@ -30,11 +32,18 @@ PluginDescriptor::~PluginDescriptor()
 
 QString PluginDescriptor::toString() const
 {
+    if (category==VST3_Plugin)
+        return "VST3:"+QString::fromUtf8(QJsonDocument(QJsonArray{name,manufacturer,path}).toJson(QJsonDocument::Compact));
     return name + ";" + PluginDescriptor::categoryToString(category) + ";" + path + ";" + manufacturer;
 }
 
 PluginDescriptor PluginDescriptor::fromString(const QString &str)
 {
+    if (str.startsWith("VST3:[")) {
+        const auto fields=QJsonDocument::fromJson(str.mid(5).toUtf8()).array();
+        if (fields.size()!=3) return {};
+        return PluginDescriptor(fields[0].toString(),VST3_Plugin,fields[1].toString(),fields[2].toString());
+    }
     QStringList parts = str.split(";");
     if (parts.size() != 4)
         return PluginDescriptor(); // returning invalid descriptor
@@ -54,6 +63,7 @@ QString PluginDescriptor::categoryToString(PluginDescriptor::Category category)
 {
     switch (category)
     {
+        case Category::VST3_Plugin: return "VST3";
         case Category::AU_Plugin:       return "AU";
 
         case Category::VST_Plugin:      return "VST";
