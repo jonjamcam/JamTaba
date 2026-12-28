@@ -16,6 +16,9 @@
 
 using namespace persistence;
 
+// Stored room layouts use 0 for vertical, 1 for horizontal and 2 for grid.
+static constexpr quint8 defaultTracksLayout = 0;
+
 #if defined(Q_OS_WIN64) || defined(Q_OS_MAC64)
 QString Settings::fileName = "Jamtaba64.json";
 #else
@@ -1114,7 +1117,7 @@ bool Settings::readFile(const QList<SettingsObject *> &sections)
         else
             this->ninjamIntervalProgressShape = 0;
 
-        tracksLayoutOrientation = root["tracksLayoutOrientation"].toInt(0); // vertical as fallback value;
+        tracksLayoutOrientation = root["tracksLayoutOrientation"].toInt(defaultTracksLayout);
 
         if (root.contains("usingNarrowTracks"))
             this->usingNarrowedTracks = root["usingNarrowTracks"].toBool(false);
@@ -1296,7 +1299,7 @@ void Settings::load()
 }
 
 Settings::Settings() :
-    tracksLayoutOrientation(Qt::Vertical),
+    tracksLayoutOrientation(defaultTracksLayout),
     masterFaderGain(1.0),
     translation("en"), // english as default language
     theme("Navy_nm"), // flat as default theme,

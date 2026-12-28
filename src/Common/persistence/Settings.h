@@ -432,7 +432,7 @@ private:
     QString theme;                      // the style sheet used
     int ninjamIntervalProgressShape;    // Circle, Ellipe or Line
     float masterFaderGain;              // last master fader gain
-    quint8 tracksLayoutOrientation;     // horizontal or vertical
+    quint8 tracksLayoutOrientation;     // vertical, horizontal or grid
     bool usingNarrowedTracks;           // narrow or wide tracks?
     bool publicChatActivated;
 
