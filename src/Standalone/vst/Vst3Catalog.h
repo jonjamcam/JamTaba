@@ -10,6 +10,7 @@
 #include <QProgressDialog>
 #include <QSettings>
 #include <QSet>
+#include <functional>
 
 namespace vst3 {
 inline bool excluded(const QString& path,const QStringList& blacklist)
@@ -53,7 +54,8 @@ inline QByteArray savedCatalog()
     return QSettings("JamTaba Revival","VST3").value("effects").toByteArray();
 }
 
-inline void scan(QWidget* parent,const QStringList& folders,const QStringList& blacklist)
+inline void scan(QWidget* parent,const QStringList& folders,const QStringList& blacklist,
+                 std::function<void()> continueScan)
 {
     auto* progress=new QProgressDialog(QObject::tr("Scanning VST3 effects…"),QObject::tr("Cancel"),0,0,parent);
     progress->setWindowModality(Qt::ApplicationModal);
@@ -69,7 +71,7 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
         QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Could not start VstScanner.exe."));
     });
     QObject::connect(scanner,QOverload<int,QProcess::ExitStatus>::of(&QProcess::finished),progress,
-        [progress,scanner,blacklist](int code,QProcess::ExitStatus status){
+        [progress,scanner,continueScan](int code,QProcess::ExitStatus status){
             const bool canceled=progress->wasCanceled();
             progress->hide();
             progress->deleteLater();
@@ -77,12 +79,10 @@ inline void scan(QWidget* parent,const QStringList& folders,const QStringList& b
             const auto data=scanner->readAllStandardOutput();
             if (code || status!=QProcess::NormalExit || !data.contains("JT-VST3-DONE")) {
                 QMessageBox::warning(progress->parentWidget(),"VST3",QObject::tr("Scan failed. Previous effects were kept."));
-                return;
+            } else {
+                QSettings("JamTaba Revival","VST3").setValue("effects",data);
             }
-            QSettings("JamTaba Revival","VST3").setValue("effects",data);
-            QMessageBox::information(progress->parentWidget(),"VST3",
-                QObject::tr("Found %1 VST3 effects. Reopen the FX menu to select one.")
-                .arg(catalog(data,blacklist).size()));
+            continueScan();
         });
     QStringList args{"--vst3-list","--defaults"};
     for (const auto& dir:folders) if (!dir.isEmpty() && QDir(dir).exists()) args.append(dir);

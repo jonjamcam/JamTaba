@@ -1,7 +1,8 @@
 #include "FxPanelItem.h"
 #include "FxPanel.h"
 #ifdef JT_VST3_HOST
-#include "vst/Vst3Catalog.h"
+#include <QMessageBox>
+#include <algorithm>
 #endif
 #include "gui/plugins/Guis.h"
 #include "audio/core/Plugins.h"
@@ -131,11 +132,30 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
 {
     QMenu menu;
 
+#ifdef JT_VST3_HOST
+    QList<PluginDescriptor> plugins;
+    for (auto format : {PluginDescriptor::VST_Plugin, PluginDescriptor::VST3_Plugin}) {
+        const auto byVendor = mainController->getPluginsDescriptors(format);
+        for (const auto &entries : byVendor)
+            plugins.append(entries);
+    }
+    std::stable_sort(plugins.begin(), plugins.end(), [](const PluginDescriptor &a, const PluginDescriptor &b) {
+        return a.getName().compare(b.getName(), Qt::CaseInsensitive) < 0;
+    });
+
+    for (const auto &plugin : plugins) {
+        QString label = plugin.getName();
+        label.replace("&", "&&"); // Escape Qt menu mnemonics in vendor-supplied names.
+        label += plugin.getCategory() == PluginDescriptor::VST3_Plugin
+            ? QStringLiteral("\tV3") : QStringLiteral("\tV2");
+        auto *action = menu.addAction(label, this, SLOT(loadSelectedPlugin()));
+        action->setData(plugin.toString());
+    }
+    if (plugins.isEmpty())
+        menu.addAction(tr("Scan plugins in Preferences"))->setEnabled(false);
+#else
     QList<PluginDescriptor::Category> categories;
     categories << PluginDescriptor::VST_Plugin;
-#ifdef JT_VST3_HOST
-    categories << PluginDescriptor::VST3_Plugin;
-#endif
 #ifdef Q_OS_MAC
     categories << PluginDescriptor::AU_Plugin;
 #endif
@@ -147,15 +167,6 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
         if (categories.size() > 1) {
             QString categoryName = audio::PluginDescriptor::categoryToString(category);
             categoryMenu = menu.addMenu(categoryName);
-#ifdef JT_VST3_HOST
-            if (category==PluginDescriptor::VST3_Plugin) {
-                categoryMenu->addAction(tr("Scan VST3 effects…"),this,[this]{
-                    const auto& settings=mainController->getSettings();
-                    vst3::scan(window(),settings.getVstScanFolders(),settings.getBlackListedPlugins());
-                });
-                categoryMenu->addSeparator();
-            }
-#endif
         }
 
         auto plugins = mainController->getPluginsDescriptors(category);
@@ -174,6 +185,7 @@ void FxPanelItem::showPluginsListMenu(const QPoint &p)
         }
     }
 
+#endif
     menu.move(mapToGlobal(p));
     menu.exec();
 }

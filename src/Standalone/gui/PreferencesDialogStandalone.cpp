@@ -7,6 +7,10 @@
 #include "audio/core/AudioDriver.h"
 #include "midi/MidiDriver.h"
 #include "gui/ScanFolderPanel.h"
+#ifdef JT_VST3_HOST
+#include "vst/Vst3Catalog.h"
+#include <QPointer>
+#endif
 
 using audio::AudioDriver;
 using midi::MidiDriver;
@@ -106,11 +110,31 @@ void PreferencesDialogStandalone::setupSignals()
 
     connect(ui->buttonAddVstScanFolder, SIGNAL(clicked(bool)), this, SLOT(showDialogToAddVstScanFolder()));
 
+#ifdef JT_VST3_HOST
+    ui->buttonVstRefresh->hide();
+    auto *scan = ui->buttonClearVstAndScan;
+    scan->setText(tr("Scan plugins"));
+    scan->setToolTip(tr("Scan configured folders for VST2 and VST3 plugins and include standard VST3 folders."));
+    scan->setAccessibleDescription(scan->toolTip());
+    connect(scan, &QPushButton::clicked, this, [this] {
+        // Finish the isolated VST3 scan before starting the existing VST2 progress dialog.
+        QPointer<PreferencesDialogStandalone> dialog(this);
+        vst3::scan(this, settings->getVstScanFolders(), settings->getBlackListedPlugins(), [dialog] {
+            if (!dialog) return;
+            if (dialog->settings->getVstScanFolders().isEmpty())
+                dialog->populateVstTab();
+            else
+                emit dialog->startingFullPluginsScan();
+        });
+    });
+#else
     connect(ui->buttonClearVstAndScan, SIGNAL(clicked(bool)), this, SIGNAL(
                 startingFullPluginsScan()));
 
     connect(ui->buttonVstRefresh, SIGNAL(clicked(bool)), this,
             SIGNAL(startingOnlyNewPluginsScan()));
+
+#endif
 
     connect(ui->buttonAddVstToBlackList, SIGNAL(clicked(bool)), this,
             SLOT(addBlackListedPlugins()));
@@ -520,10 +544,21 @@ void PreferencesDialogStandalone::populateVstTab()
     // populate the VST list
     ui->vstListWidget->clear();
     ui->labelVstScanStatus->clear();
+#ifdef JT_VST3_HOST
+    QStringList names;
+    for (const auto &path : settings->getVstPluginsPaths())
+        names << PluginDescriptor::getVstPluginNameFromPath(path) + QStringLiteral("  [V2]");
+    for (const auto &plugin : vst3::catalog(vst3::savedCatalog(), settings->getBlackListedPlugins()))
+        names << plugin.getName() + QStringLiteral("  [V3]");
+    names.sort(Qt::CaseInsensitive);
+    ui->vstListWidget->setPlainText(names.join('\n'));
+#else
     for (const QString &path : settings->getVstPluginsPaths()) {
         QString pluginName = PluginDescriptor::getVstPluginNameFromPath(path);
         addFoundedVstPlugin(pluginName);
     }
+
+#endif
 
     // update black listed plugins
     updateBlackBox();

@@ -2,9 +2,10 @@
 
 ## Windows x64 standalone
 
-Open an empty input FX slot, choose **VST3 → Scan VST3 effects**, then
-reopen the menu and select an effect. The scan includes the standard roots
-and configured VST folders. Only scan trusted directories. Discovery runs
+Choose **Scan plugins** in the VST tab of Preferences. VST3 discovery
+includes standard folders automatically, then VST2 scans configured folders.
+Open an empty input FX slot and select an effect from the alphabetical list.
+Each entry shows V2 or V3. Only scan trusted directories. Discovery runs
 in separate worker processes with the user's permissions. Loaded effects
 run inside JamTaba and a faulty plug-in can crash the application.
 
