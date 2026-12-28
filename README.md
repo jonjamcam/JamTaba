@@ -4,47 +4,33 @@ Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) serve
 
 ## Current downloads
 
-> [!WARNING]
-> **Linux Beta4 has known installation problems.** We recommend waiting for the next Linux build unless you’re helping test the installers.
->
-> Installation failed on Linux Mint because the required FFmpeg 4 libraries were unavailable. If you see dependency errors, stop the installation. Do not downgrade system libraries or force package installation.
+**Linux users can now test Beta5 as a single portable AppImage.** It includes Qt and FFmpeg so you can skip the Beta4 installation steps and leave your system libraries alone. Windows and macOS remain on Beta3.
 
-Windows and macOS users can continue using Beta3.
-
-| Platform | Installer | Includes |
+| Platform | Download | Includes |
 | --- | --- | --- |
-| Arch Linux x86_64 | [Beta4 · testing only · .pkg.tar.zst](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst) | Standalone and VST scanner |
-| Ubuntu 22.04 amd64 | [Beta4 · testing only · .deb](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/jamtaba2-beta4-amd64.deb) | Standalone and VST scanner |
+| Linux x86_64 | [Beta5 · AppImage](https://github.com/jonjamcam/JamTaba/releases/download/Beta5/JamTaba2-Beta5-x86_64.AppImage) | Standalone and VST scanner |
 | macOS 26 Tahoe or later, Apple Silicon and Intel | [Beta3 · .pkg](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/JamTaba-Mac-Beta-55b88107.pkg) | Standalone and Audio Unit |
 | Windows 10/11 x64 | [Beta3 · .exe](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/Jamtaba2-beta-55b88107-x64-Setup.exe) | Standalone, VST scanner and VST3 |
 
-## Linux Beta4 installation for testers
+## Run Beta5 on Linux
 
-Download the package for your distribution above. Open a terminal in the folder where you saved it. To verify the download, save [SHA256SUMS](https://github.com/jonjamcam/JamTaba/releases/download/Beta4/SHA256SUMS) in the same folder and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that your installer is listed as `OK` before continuing.
-
-### Arch Linux
-
-Use the native package directly. No conversion with `debtap` is needed.
+Download the AppImage above and [SHA256SUMS](https://github.com/jonjamcam/JamTaba/releases/download/Beta5/SHA256SUMS) into the same folder. Open a terminal there and run these commands to verify the file, make it executable and start JamTaba.
 
 ```bash
-sudo pacman -U ./jamtaba2-beta-bin-4.55b88107-1-x86_64.pkg.tar.zst
+sha256sum -c SHA256SUMS &&
+chmod +x JamTaba2-Beta5-x86_64.AppImage &&
+./JamTaba2-Beta5-x86_64.AppImage
 ```
 
-**Cancel if Pacman asks to remove `gcc-libs`.** Check that you selected the Beta4 file above. Avoid forcing file overwrites. Beta4 keeps its compatible Qt WebSockets and MiniUPnPc libraries in JamTaba’s own directory.
-
-### Ubuntu 22.04
+If you see a FUSE error, run the AppImage in extraction mode.
 
 ```bash
-sudo apt install ./jamtaba2-beta4-amd64.deb
+./JamTaba2-Beta5-x86_64.AppImage --appimage-extract-and-run
 ```
 
-This build requires FFmpeg 4 libraries. Compatibility with other Ubuntu releases and Debian-based distributions is unconfirmed.
+You don’t need `sudo`, `debtap` or the older Beta4 packages. The Beta4 Debian installer can fail on Linux Mint because it requires older FFmpeg libraries.
 
-### Test the installation
-
-Open **Jamtaba2 beta** from the applications menu. If it fails to start, run `/opt/jamtaba2-beta/Jamtaba2` in a terminal to see diagnostic messages.
-
-Both packages passed automated installation and shared library checks. We’re looking for reports from real audio setups. Please include your distribution and version, installer filename, audio interface, and the first step that failed. Copy the exact error message and remove any personal information before sharing.
+[Automated startup tests](https://github.com/jonjamcam/JamTaba/actions/runs/52195746412) opened the main window on Linux Mint 22, Ubuntu 22.04 and 24.04, and Arch Linux using virtual audio and extraction mode. We’d like feedback on real audio interfaces, MIDI, video and live sessions. Please include your distribution and version, device model and any terminal errors, with personal information removed.
 
 ## Install Beta3 on macOS or Windows
 
@@ -56,7 +42,7 @@ Both packages passed automated installation and shared library checks. We’re l
 ## Documentation and source
 
 - [User manual](https://github.com/elieserdejesus/JamTaba/wiki)
-- [Beta4 Linux release notes](https://github.com/jonjamcam/JamTaba/releases/tag/Beta4) and [Beta3 features and installation details](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3)
-- [Beta4 source](https://github.com/jonjamcam/JamTaba/tree/Beta4) and [Linux build and packaging workflow](https://github.com/jonjamcam/JamTaba/blob/Beta4/.github/workflows/linux-beta4.yml)
+- [Beta5 Linux release notes](https://github.com/jonjamcam/JamTaba/releases/tag/Beta5) and [Beta3 features and installation details](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3)
+- [Beta5 source](https://github.com/jonjamcam/JamTaba/tree/Beta5) and [Linux build and packaging workflow](https://github.com/jonjamcam/JamTaba/blob/Beta5/.github/workflows/linux-beta5.yml)
 - [Beta3 application source](https://github.com/jonjamcam/JamTaba/tree/55b88107e612dffee9a54288c1af18a9971e8f48)
 - [Legacy Qt build instructions for the master branch](https://github.com/jonjamcam/JamTaba/blob/8a3557a84543a480161fbeeb53051917516ea67c/README.md#tools-and-dependencies)
