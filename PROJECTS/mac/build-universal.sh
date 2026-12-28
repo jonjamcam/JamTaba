@@ -121,6 +121,11 @@ for cpu in arm64 x86_64; do
 done
 cp PROJECTS/mac/TESTING.md "$package/"
 if [[ -n "${CERT:-}" ]]; then
+    if [[ "${RC1_INSTALLER:-false}" == true ]]; then
+        test "$failed" -eq 0 || exit 1
+        bash PROJECTS/mac/package-rc1.sh "$package" "$JT_WORK/Classic-RC1"
+        package="$JT_WORK/Classic-RC1"
+    fi
     ditto -c -k --keepParent "$package" "$JT_WORK/test.zip"
     shasum -a 256 "$JT_WORK/test.zip"
     ssl=/opt/homebrew/opt/openssl@3/bin/openssl

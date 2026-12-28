@@ -93,3 +93,23 @@ unzip -tq "$RUN_ID/Universal.zip"
 
 Compare the hash with the Mac job log. Send the verified ZIP privately to
 the tester, including TESTING.md and validator logs for each included plug-in.
+
+## RC1 installer
+
+Use public master and the recipient certificate described above. Keep the
+private key outside the repository. Dispatch only when ready to compile.
+
+```sh
+gh workflow run windows-vst3.yml -R jonjamcam/JamTaba --ref master \
+  -f platform=macos -f mac_rc1=true -f distribute=false \
+  -f test_certificate="$(openssl x509 -in recipient.pem -outform DER | openssl base64 -A)"
+```
+
+Check the run SHA before distribution. RC1 requires all three products and
+both architectures to pass. Download and decrypt as above. The RC1 ZIP
+contains the installer, checksum, minimum OS report and testing notes.
+Validator output remains in the Actions logs. Verify SHA256SUMS after
+extraction and test installation on a clean Mac before publishing.
+Ad-hoc signatures and an unsigned installer can trigger Gatekeeper.
+Developer ID signing and Apple notarization are separate release steps.
+No automatic release or experimental video branch is involved.

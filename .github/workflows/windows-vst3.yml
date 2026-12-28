@@ -11,6 +11,10 @@ on:
         type: boolean
         description: 'Build the standalone app and scanner instead of VST3'
         default: false
+      mac_rc1:
+        description: 'Mac only, package RC1 installer instead of loose bundles (requires test_certificate)'
+        type: boolean
+        default: false
       test_certificate:
         description: 'Optional base64 DER public certificate for an encrypted private REAPER test copy'
         type: string
@@ -206,8 +210,14 @@ jobs:
       - name: Build and verify Universal 2 app, AU and VST3
         id: mac_build
         if: runner.os == 'macOS'
-        run: bash PROJECTS/mac/build-universal.sh
+        run: |
+          if [[ "$RC1_INSTALLER" == true && -z "$CERT" ]]; then
+            echo "::error::RC1 requires a recipient certificate"
+            exit 1
+          fi
+          bash PROJECTS/mac/build-universal.sh
         env:
+          RC1_INSTALLER: ${{ inputs.mac_rc1 }}
           CERT: ${{ inputs.test_certificate }}
       - name: Save verified Mac downloads even if a later build step failed
         if: "!cancelled() && runner.os == 'macOS' && steps.mac_cache.outputs.cache-hit != 'true' && steps.mac_build.outputs.deps_ready == 'true'"
