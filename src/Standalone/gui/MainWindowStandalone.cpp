@@ -612,9 +612,9 @@ void MainWindowStandalone::initializePluginFinder()
     controller->scanAudioUnitPlugins();
 #endif
 
-    const bool scanVst2 = controller->vstScanIsNeeded();
-    if (scanVst2 && settings.getVstScanFolders().isEmpty())
+    if (settings.getVstScanFolders().isEmpty())
         controller->addDefaultPluginsScanPath();
+    const bool scanVst2 = !settings.getVstScanFolders().isEmpty() && controller->vstScanIsNeeded();
 
 #ifdef JT_VST3_HOST
     // An empty VST2 cache says nothing about standard VST3 locations.

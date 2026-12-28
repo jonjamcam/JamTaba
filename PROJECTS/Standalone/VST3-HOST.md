@@ -51,6 +51,8 @@ are currently skipped. The worker timeout is 15 seconds per module.
 
 ## Acceptance checks on each platform
 
+- On Windows start with an empty folder list and a VST2 DLL in Program Files/VstPlugins. Confirm the folder appears once and the plug-in is available without a manual scan. Repeat with a missing legacy installer folder and a duplicate native VSTPluginsPath. A saved custom folder list should remain unchanged.
+
 - Switch from mono audio to MIDI. Play a chord and check both stereo channels.
   Release the keys, then bypass while holding a note and release it during
   bypass. Confirm the note stays silent when the instrument is enabled again.

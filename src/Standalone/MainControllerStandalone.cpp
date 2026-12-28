@@ -602,38 +602,43 @@ audio::Plugin *MainControllerStandalone::createPluginInstance(
 
 QStringList MainControllerStandalone::getSteinbergRecommendedPaths()
 {
-    /*
-    On a 64-bit OS
-
-    64-bit plugins path = HKEY_LOCAL_MACHINE\SOFTWARE\VST
-    32-bit plugins path = HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\VST
-    */
-
     QStringList vstPaths;
 
 #ifdef Q_OS_WIN
+    // NativeFormat follows the process bitness. Do not force the 32-bit
+    // Wow6432Node registry view in a 64-bit host.
+    QSettings user("HKEY_CURRENT_USER\\SOFTWARE\\VST", QSettings::NativeFormat);
+    QSettings machine("HKEY_LOCAL_MACHINE\\SOFTWARE\\VST", QSettings::NativeFormat);
+    vstPaths << user.value("VSTPluginsPath").toString()
+             << machine.value("VSTPluginsPath").toString();
 
-    #ifdef _WIN64 // 64 bits
-    QSettings wowSettings("HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\VST\\",
-                          QSettings::NativeFormat);
-    vstPaths.append(wowSettings.value("VSTPluginsPath").toString());
-    #else // 32 bits
-    QSettings settings("HKEY_LOCAL_MACHINE\\SOFTWARE\\VST\\", QSettings::NativeFormat);
-    vstPaths.append(settings.value("VSTPluginsPath").toString());
-    #endif
+    const QString programFiles = qEnvironmentVariable("ProgramFiles");
+    if (!programFiles.isEmpty()) {
+        const QDir programs(programFiles);
+        vstPaths << programs.filePath("VstPlugins")
+                 << programs.filePath("VST2")
+                 << programs.filePath("Steinberg/VstPlugins")
+                 << programs.filePath("Steinberg/VST2");
+    }
+    const QString commonFiles = qEnvironmentVariable("CommonProgramFiles");
+    if (!commonFiles.isEmpty()) {
+        const QDir common(commonFiles);
+        vstPaths << common.filePath("VST2") << common.filePath("VstPlugins")
+                 << common.filePath("Steinberg/VstPlugins");
+    }
 #endif
 
 #ifdef Q_OS_MACX
     vstPaths.append("/Library/Audio/Plug-Ins/VST");
-    vstPaths.append("~/Library/Audio/Plug-Ins/VST");
+    vstPaths.append(QDir::home().filePath("Library/Audio/Plug-Ins/VST"));
 #endif
 
 #ifdef Q_OS_LINUX
     // Steinberg VST 2.4 docs are saying nothing about default paths for VST plugins in Linux. But I see these paths
     // in a Linux plugin documentation...
 
-    vstPaths.append("~/.vst/");
-    vstPaths.append("/user/lib/vst");
+    vstPaths.append(QDir::home().filePath(".vst"));
+    vstPaths.append("/usr/lib/vst");
 #endif
 
     return vstPaths;
@@ -641,22 +646,26 @@ QStringList MainControllerStandalone::getSteinbergRecommendedPaths()
 
 void MainControllerStandalone::addDefaultPluginsScanPath()
 {
+    if (!settings.getVstScanFolders().isEmpty())
+        return;
+
     QStringList vstPaths;
+#ifdef Q_OS_WIN
+    QSettings installer("HKEY_CURRENT_USER\\SOFTWARE\\Jamtaba", QSettings::NativeFormat);
+    vstPaths << installer.value("VST2InstallDir").toString();
+#endif
+    vstPaths.append(getSteinbergRecommendedPaths());
 
-    // first try read the path store in registry by Jamtaba installer.
-    // If this value is not founded use the Steinberg recommended paths.
-    QSettings jamtabaRegistryEntry("HKEY_CURRENT_USER\\SOFTWARE\\Jamtaba", QSettings::NativeFormat);
-    QString vst2InstallDir = jamtabaRegistryEntry.value("VST2InstallDir").toString();
-
-    if (!vst2InstallDir.isEmpty())
-        vstPaths.append(vst2InstallDir);
-    else
-        vstPaths.append(getSteinbergRecommendedPaths());
-
-    for (const QString &vstPath : vstPaths)
-    {
-        if (!vstPath.isEmpty() && QDir(vstPath).exists())
-            addPluginsScanPath(vstPath);
+    QStringList added;
+    for (const auto &candidate : vstPaths) {
+        const QFileInfo folder(QDir::fromNativeSeparators(candidate.trimmed()));
+        if (!folder.isAbsolute() || !folder.isDir())
+            continue;
+        const QString path = folder.canonicalFilePath();
+        if (path.isEmpty() || QDir(path).isRoot() || added.contains(path, Qt::CaseInsensitive))
+            continue;
+        added.append(path);
+        addPluginsScanPath(path);
     }
 }
 
