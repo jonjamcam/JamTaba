@@ -88,7 +88,7 @@ namespace client
 
         void addUser(const User &user);
 
-        void removeUser(const QString &fullUserName);
+        User removeUser(const QString &fullUserName);
 
         inline quint16 getBpi() const
         {

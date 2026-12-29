@@ -567,10 +567,9 @@ void Service::process(const ServerToClientChatMessage &msg)
     }
     case ChatCommandType::PART:
     {
-        QString userLeavingTheServer = msg.getArguments().at(0);
-        if (currentServer)
-            currentServer->removeUser(userLeavingTheServer);
-        emit userExited(User(userLeavingTheServer));
+        const QString name = msg.getArguments().at(0);
+        const User departing = currentServer ? currentServer->removeUser(name) : User(name);
+        emit userExited(departing);
         break;
     }
     case ChatCommandType::PRIVMSG:

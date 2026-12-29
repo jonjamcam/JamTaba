@@ -143,3 +143,32 @@ void TestServerInfo::renameKeepsReceiveState()
     QVERIFY(!updated.getChannel(1).isActive());
     QVERIFY(updated.getChannel(1).isVoiceChatChannel());
 }
+
+void TestServerInfo::departureKeepsRemainingChannels()
+{
+    ServerInfo server("localhost", 2049, 2);
+    const QString name("player@one");
+    const QString other("player@two");
+    server.addUser(User(other));
+    server.addUserChannel(other, UserChannel("Bass", 0, 0, true));
+
+    for (int removed = 0; removed <= 2; ++removed) {
+        server.addUser(User(name));
+        for (int i = 0; i < 2; ++i) {
+            const UserChannel channel("Audio", i, 0, true);
+            server.addUserChannel(name, channel);
+            if (i < removed)
+                server.removeUserChannel(name, channel);
+        }
+        const User departing = server.removeUser(name);
+        QCOMPARE(departing.getFullName(), name);
+        QCOMPARE(departing.getChannelsCount(), 2 - removed);
+        for (int i = 0; i < 2; ++i)
+            QCOMPARE(departing.hasChannel(i), i >= removed);
+        QVERIFY(!server.containsUser(name));
+        QVERIFY(server.getUser(other).hasChannel(0));
+        const User duplicate = server.removeUser(name);
+        QCOMPARE(duplicate.getFullName(), name);
+        QCOMPARE(duplicate.getChannelsCount(), 0);
+    }
+}

@@ -71,9 +71,13 @@ void ServerInfo::removeUserChannel(const QString &userFullName, const UserChanne
     }
 }
 
-void ServerInfo::removeUser(const QString &fullUserName)
+User ServerInfo::removeUser(const QString &fullUserName)
 {
-    users.remove(fullUserName);
+    // PART can arrive before the server marks individual channels inactive.
+    // Return only channels still registered, keeping the name for chat on a late PART.
+    if (users.contains(fullUserName))
+        return users.take(fullUserName);
+    return User(fullUserName);
 }
 
 void ServerInfo::addUserChannel(const QString &userFullName, const UserChannel &newChannel)
