@@ -228,6 +228,7 @@ public:
     QString loopsFolder; // where looper audio files will be saved
     bool encodingAudioWhenSaving;
     bool postFader = true;
+    bool timeStretch = true;
     quint8 waveFilesBitDepth;
 
 private:
@@ -594,6 +595,8 @@ public:
     quint8 getLooperPreferredLayersCount() const;
     QString getLooperSavePath() const;
     bool getLooperPostFader() const { return looperSettings.postFader; }
+    bool getLooperTimeStretch() const { return looperSettings.timeStretch; }
+    void setLooperTimeStretch(bool enabled) { looperSettings.timeStretch = enabled; }
     void setLooperPostFader(bool enabled) { looperSettings.postFader = enabled; }
     bool getLooperAudioEncodingFlag() const;
     QString getLooperFolder() const;

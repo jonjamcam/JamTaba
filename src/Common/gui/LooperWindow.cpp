@@ -236,8 +236,11 @@ void LooperWindow::updateDrawings()
     // Drain every layer, including hidden slots, to avoid replaying old peaks.
     for (auto it = layerViews.cbegin(); it != layerViews.cend(); ++it) {
         const float peak = looper->takeLayerPeak(it.key());
-        if (it.value().wavePanel->isVisible())
-            it.value().controlsLayout->gainSlider->setPeak(peak, 0.f);
+        if (it.value().wavePanel->isVisible()) {
+            auto controls = it.value().controlsLayout;
+            controls->gainSlider->setPeak(peak, 0.f);
+            controls->refreshFades(looper->layerFades(it.key()), looper->layerIsValid(it.key()));
+        }
     }
 
     // update peak meters
@@ -337,6 +340,8 @@ void LooperWindow::setLooper(audio::Looper *looper)
 void LooperWindow::connectLooperSignals()
 {
     connect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
+    connect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
+    connect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateDrawings);
     connect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     connect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     connect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);
@@ -350,6 +355,8 @@ void LooperWindow::connectLooperSignals()
 void LooperWindow::disconnectLooperSignals()
 {
     disconnect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
+    disconnect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
+    disconnect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateDrawings);
     disconnect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     disconnect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     disconnect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);
@@ -464,11 +471,50 @@ void LooperWindow::LayerControlsLayout::setMuteButtonVisibility(bool show)
     }
 }
 
+void LooperWindow::LayerControlsLayout::refreshFades(int flags, bool populated)
+{
+    fadeIn->setChecked(flags & Looper::FadeIn);
+    fadeOut->setChecked(flags & Looper::FadeOut);
+    fadeIn->setEnabled(populated);
+    fadeOut->setEnabled(populated);
+    undoFades->setEnabled(flags != 0);
+}
+
 LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 layerIndex)
     : QHBoxLayout()
 {
-    const int mainLayoutSpacing = 12;
-    setSpacing(mainLayoutSpacing);
+    setSpacing(6);
+    auto buttons = new QHBoxLayout();
+    buttons->setSpacing(1);
+    auto addFadeButton = [buttons](const QString &symbol, const QString &description, bool toggle) {
+        auto button = new QPushButton(symbol);
+        button->setAutoDefault(false);
+        button->setCheckable(toggle);
+        button->setFixedSize(24, 24);
+        button->setToolTip(description);
+        button->setAccessibleName(description);
+        button->setStyleSheet("QPushButton { padding: 0; } QPushButton:checked {"
+                              " background-color: palette(highlight); color: palette(highlighted-text);"
+                              " border: 1px solid palette(highlighted-text); }");
+        buttons->addWidget(button);
+        return button;
+    };
+    fadeIn = addFadeButton(QStringLiteral("\u25e2"), tr("Fade in first 2 ms"), true);
+    fadeOut = addFadeButton(QStringLiteral("\u25e3"), tr("Fade out last 2 ms"), true);
+    undoFades = addFadeButton(QStringLiteral("\u21b6"), tr("Undo both fades on this layer"), false);
+    addLayout(buttons);
+    auto apply = [this, looper, layerIndex](int flags) {
+        looper->setLayerFades(layerIndex, flags);
+        refreshFades(looper->layerFades(layerIndex), looper->layerIsValid(layerIndex));
+    };
+    auto toggle = [this, apply]() {
+        apply((fadeIn->isChecked() ? Looper::FadeIn : 0) |
+              (fadeOut->isChecked() ? Looper::FadeOut : 0));
+    };
+    connect(fadeIn, &QPushButton::clicked, this, toggle);
+    connect(fadeOut, &QPushButton::clicked, this, toggle);
+    connect(undoFades, &QPushButton::clicked, this, [apply]() { apply(0); });
+    refreshFades(looper->layerFades(layerIndex), looper->layerIsValid(layerIndex));
 
     gainSlider = new AudioSlider();
     gainSlider->setStereo(false);
@@ -562,11 +608,12 @@ void LooperWindow::updateControls()
 {
     if (looper) {
         ui->buttonRec->setChecked(looper->isRecording() || looper->isWaitingToRecord());
-        ui->buttonRec->setEnabled(looper->canRecord());
+        ui->buttonRec->setEnabled(!looper->isStretching() && looper->canRecord());
 
         ui->buttonPlay->setChecked(looper->isPlaying());
         bool canEnablePlayButton = !looper->isWaitingToRecord() && !looper->isRecording();
-        ui->buttonPlay->setEnabled(canEnablePlayButton);
+        ui->buttonPlay->setEnabled(!looper->isStretching() && canEnablePlayButton);
+        ui->buttonPlay->setToolTip(looper->isStretching() ? tr("Time-stretching…") : tr("Play / Stop"));
 
         ui->comboBoxPlayMode->setEnabled(looper->isPlaying() || looper->isStopped());
         ui->labelPlayMode->setEnabled(ui->comboBoxPlayMode->isEnabled());
@@ -574,7 +621,7 @@ void LooperWindow::updateControls()
         updateMaxLayersControls();
 
         ui->saveButton->setEnabled(looper->canSave());
-        ui->loadButton->setEnabled(looper->isStopped());
+        ui->loadButton->setEnabled(!looper->isStretching() && looper->isStopped());
 
         ui->resetButton->setEnabled(looper->isStopped() || looper->isPlaying());
 
@@ -644,12 +691,6 @@ void LooperWindow::updateButtons()
         // disable mute buttons for non-locked layers
         bool canDisableMuteButton = looper->getOption(Looper::PlayLockedLayers) && !looper->layerIsLocked(l);
         layerView.controlsLayout->enableMuteButton(!canDisableMuteButton);
-
-        auto *muteButton = layerView.controlsLayout->muteButton;
-        if (muteButton->isBlinking() && !looper->isPlaying()) {
-            looper->nextMuteState(l);
-            muteButton->stopBlink();
-        }
     }
 
     // update play button
@@ -833,32 +874,44 @@ void LooperWindow::showSaveDialogs()
     if(!looper || (!roomFrames && !mainController->isPlayingInNinjamRoom()))
         return;
 
+    const auto settings = mainController->getSettings();
+    const QString savePath = settings.getLooperSavePath();
+    const QString title = tr("Save loop");
     QString loopFileName = looper->getLoopName();
-    QString originalLoopName = loopFileName;
-
-    // show the save dialog
-    const QString title = tr("Saving looper layers ...");
-    bool dialogAccepted;
-    loopFileName = QInputDialog::getText(this, title, tr("Loop file name:"), QLineEdit::Normal, QString(loopFileName), &dialogAccepted);
-
-    if (!dialogAccepted || loopFileName.isEmpty()) {
-        qDebug() << "Save looper dialog canceled";
-        return; // user canceled or deleted the loop file name
-    }
-
-    // user is overwriting?
-    if (loopFileName == originalLoopName) {
-        QString text = tr("Loop file already exists. Do you want to overwrite?");
-        int button = QMessageBox::question(this, title, text,  QMessageBox::Yes|QMessageBox::Default, QMessageBox::No|QMessageBox::Escape);
-        if (button != QMessageBox::Yes) {
-            qDebug() << "Overwrite looper dialog canceled";
-            return; // user canceled the overwrite dialog
+    for (;;) {
+        bool accepted = false;
+        loopFileName = QInputDialog::getText(this, title, tr("Loop file name:"),
+                                             QLineEdit::Normal, loopFileName, &accepted).trimmed();
+        if (!accepted || !looper || loopFileName.isEmpty()) return;
+        loopFileName = file::sanitizeFileName(loopFileName);
+        if (loopFileName == "." || loopFileName == "..") continue;
+        const QString path = QDir(savePath).absoluteFilePath(loopFileName);
+        if (!QFileInfo::exists(path + ".json") && !QFileInfo::exists(path)) break;
+        if (!looper->canSave()) return;
+        const int origin = looper->stretchOrigin();
+        const int renderedBpm = looper->stretchBpm();
+        QString warning = tr("Replace the existing loop “%1”?").arg(loopFileName);
+        if (origin) {
+            warning += "\n\n" + tr("This loop contains time-stretched audio. Replacing the file will overwrite "
+                "the saved audio. Choose Save As to keep both versions.\n"
+                "Source tempo: %1 BPM. Current render: %2 BPM.")
+                .arg(origin).arg(looper->stretchBpm());
         }
+        QMessageBox box(QMessageBox::Warning, origin ? tr("Time-stretched loop") : title,
+                        warning, QMessageBox::Cancel, this);
+        box.setTextFormat(Qt::PlainText);
+        auto *saveAs = box.addButton(tr("Save As…"), QMessageBox::ActionRole);
+        auto *replace = box.addButton(tr("Replace"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(saveAs);
+        box.exec();
+        if (!looper) return;
+        if (box.clickedButton() == saveAs) continue;
+        if (box.clickedButton() != replace) return;
+        if (looper->stretchOrigin() != origin || looper->stretchBpm() != renderedBpm) continue;
+        break;
     }
-
-    auto settings = mainController->getSettings();
+    if (!looper->canSave() || (!roomFrames && !mainController->isPlayingInNinjamRoom())) return;
     auto ninjamController = mainController->getNinjamController();
-    QString savePath = settings.getLooperSavePath();
     bool encodeInOggVorbis = mainController->getLooperAudioEncodingFlag();
     float vorbisQuality = settings.getEncodingQuality();
     uint sampleRate = mainController->getSampleRate();
@@ -868,8 +921,11 @@ void LooperWindow::showSaveDialogs()
 
     LoopSaver loopSaver(savePath, looper);
 
-    loopFileName = file::sanitizeFileName(loopFileName);
-    loopSaver.save(loopFileName, bpm, bpi, encodeInOggVorbis, vorbisQuality, sampleRate, bitDepth);
+    if (!loopSaver.save(loopFileName, bpm, bpi, encodeInOggVorbis, vorbisQuality, sampleRate, bitDepth)) {
+        QMessageBox::warning(this, title, tr("Could not save the loop. Check the folder and free disk space."));
+        return;
+    }
+    updateDrawings();
 
     looper->setLoopName(loopFileName);
 

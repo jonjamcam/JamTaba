@@ -92,6 +92,10 @@ void LooperWavePanel::updateDrawings()
         return;
 
     peaksArray = looper->getLayerPeaks(layerID, samplesPerPixel);
+    const int origin = looper->stretchOrigin(layerID);
+    const int bpm = looper->stretchBpm();
+    setToolTip(origin && bpm ? tr("Time-stretched from %1 to %2 BPM (%3% duration). Unsaved.")
+        .arg(origin).arg(bpm).arg(100.0 * origin / bpm, 0, 'f', 1) : QString());
 
     update();
 }
@@ -192,7 +196,9 @@ void LooperWavePanel::paintEvent(QPaintEvent *ev)
     const QColor transparentColor(peaksColor.red(), peaksColor.green(), peaksColor.blue(), 80);
 
     QColor previousPeakColor(peaksColor);
-    if (!useHighlightPainting) // not-current layers are painted with a transparent black color
+    if (looper->stretchOrigin(layerID))
+        peaksColor = QColor(255, 176, 32, useHighlightPainting ? 255 : 180);
+    else if (!useHighlightPainting)
         peaksColor = QColor(0, 0, 0, 40);
 
     WavePeakPanel::paintEvent(ev); // parent class painting

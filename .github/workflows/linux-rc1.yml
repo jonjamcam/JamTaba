@@ -1,7 +1,7 @@
 name: Linux RC1 AppImage
 on:
   push:
-    branches: [codex/linux-rc1]
+    branches: [codex/linux-rc1-full]
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,19 @@ jobs:
               -Itests/midi-race -Isrc/Common -include QDebug tests/midi-race/test.cpp \
               src/Common/midi/{RtMidiDriver,MidiDriver,MidiMessage}.cpp $(pkg-config --cflags --libs Qt5Core) -o test-midi
           timeout 45 ./test-midi
+  looper:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qtbase5-dev libvorbis-dev libogg-dev
+          cd tests/auto/audio
+          qmake audio.pro
+          make -s -j3
+          ./audio
   build:
     runs-on: ubuntu-latest
     container: defter/jamtaba-linux:v5.15.7@sha256:2b56c11c37b5967215fb26a39d6ef4b5f121502d92737a3fe93185e3f434a3fc

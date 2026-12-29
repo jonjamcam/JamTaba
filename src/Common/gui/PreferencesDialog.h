@@ -46,6 +46,7 @@ signals:
     void meterRefreshRateChanged(quint8 hz);
     void encodingQualityChanged(float newEncodingQuality);
     void looperPostFaderChanged(bool enabled);
+    void looperTimeStretchChanged(bool enabled);
     void looperAudioEncodingFlagChanged(bool savingEncodedAudio);
     void looperWaveFilesBitDepthChanged(quint8 bitDepth);
     void looperFolderChanged(const QString &newLoopsFolder);

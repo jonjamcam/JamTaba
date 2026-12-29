@@ -72,7 +72,7 @@ public:
 protected:
 
     virtual void mixMonitor(SamplesBuffer &destination);
-    inline virtual void preFaderProcess(audio::SamplesBuffer &out){ Q_UNUSED(out) } // called after process all input and plugins, and just before compute gain, pan and boost.
+    virtual void applyFader(SamplesBuffer &out) { out.applyGain(gain, leftGain, rightGain, boost); }
     inline virtual void postFaderProcess(audio::SamplesBuffer &out){ Q_UNUSED(out) } // called after compute gain, pan and boost.
 
     int getInputResamplingLength(int sourceSampleRate, int targetSampleRate, int outFrameLenght);

@@ -9,7 +9,7 @@ class WaveFileWriter
 {
 
 public:
-    void write(const QString &filePath, const SamplesBuffer &buffer, quint32 sampleRate, quint8 bitDepth);
+    bool write(const QString &filePath, const SamplesBuffer &buffer, quint32 sampleRate, quint8 bitDepth);
 
 };
 

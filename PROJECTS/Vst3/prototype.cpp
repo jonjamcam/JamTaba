@@ -146,7 +146,10 @@ class HostInputNode final : public audio::AudioNode {
     audio::Looper looper;
 protected:
     // Match the original LocalInputNode pre/post-fader looper hooks.
-    void preFaderProcess(audio::SamplesBuffer& out) override { looper.addBuffer(out); }
+    void applyFader(audio::SamplesBuffer& out) override {
+        looper.addBuffer(out);
+        audio::AudioNode::applyFader(out);
+    }
     void postFaderProcess(audio::SamplesBuffer& out) override { looper.mixToBuffer(out); }
 public:
     explicit HostInputNode(int capacity) {

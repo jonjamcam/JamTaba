@@ -878,12 +878,18 @@
         <number>20</number>
        </property>
        <item>
+        <widget class="QCheckBox" name="checkBoxLooperTimeStretch">
+         <property name="text"><string>Automatically time-stretch loops when BPM changes</string></property>
+         <property name="toolTip"><string>Keep pitch when tempo changes. Amber marks unsaved time-stretched audio. Restoring the original audio also clears the indicator.</string></property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="checkBoxLooperPostFader">
          <property name="text">
           <string>Record after input fader and pan</string>
          </property>
          <property name="toolTip">
-          <string>Include input gain and pan in new recordings and overdubs. Existing loops keep their recorded levels and stereo position.</string>
+          <string>Include input fader and pan in new recordings and overdubs. Boost always applies. Muting the input silences live monitoring and transmission but still records in both modes.</string>
          </property>
         </widget>
        </item>

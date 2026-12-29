@@ -1,4 +1,8 @@
 #include "Looper.h"
+#include "TempoStretch.h"
+#include "audio/Resampler.h"
+#include <QtConcurrent/QtConcurrentRun>
+#include <QFutureWatcher>
 #include "LooperStates.h"
 #include "LooperLayer.h"
 #include "Utils.h"
@@ -156,6 +160,10 @@ void Looper::resetLayersContent()
 
 Looper::~Looper()
 {
+    // A host can unload the plug-in immediately after destroying the editor.
+    // Workers only own snapshots and never wait for this thread.
+    for (auto *watcher : findChildren<QFutureWatcherBase *>())
+        watcher->waitForFinished();
     for (int l = 0; l < MAX_LOOP_LAYERS; ++l) {
         if (layers[l])
             delete layers[l];
@@ -172,6 +180,19 @@ void Looper::setLayerGain(quint8 layerIndex, float gain)
         setChanged(true);
         emit layerChanged(layerIndex);
     }
+}
+
+int Looper::layerFades(quint8 index) const
+{
+    return index < MAX_LOOP_LAYERS ? layers[index]->fades.load() : 0;
+}
+
+void Looper::setLayerFades(quint8 index, int flags)
+{
+    auto hostLock = guardHost();
+    flags &= FadeIn | FadeOut;
+    if (index < maxLayers && layers[index]->fades.exchange(flags) != flags)
+        setChanged(true);
 }
 
 void Looper::setLayerPan(quint8 layerIndex, float pan)
@@ -310,6 +331,7 @@ bool Looper::layerIsValid(quint8 layerIndex) const
 void Looper::startRecording()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     quint8 startFrom = (focusedLayerIndex >= 0) ? focusedLayerIndex : 0;
     int firstRecordingLayer = getFirstUnlockedLayerIndex(startFrom);
     if (firstRecordingLayer >= 0) {
@@ -327,6 +349,7 @@ void Looper::startRecording()
 void Looper::toggleRecording()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     if (isRecording() || isWaitingToRecord()) {
         play(); // auto play when recording is finished (rec button is pressed)
     }
@@ -357,9 +380,24 @@ void Looper::togglePlay()
     }
 }
 
+// Arming a recording still plays the current interval. Commit pending
+// layer changes only at its boundary or when playback actually stops.
+void Looper::applyPendingLayerMutes()
+{
+    if (mode != AllLayers) return;
+    for (quint8 i = 0; i < maxLayers; ++i) {
+        const auto mute = layers[i]->getMuteState();
+        if (mute == LooperLayer::WaitingToMute || mute == LooperLayer::WaitingToUnmute)
+            nextMuteState(i);
+    }
+}
+
 void Looper::stop()
 {
     auto hostLock = guardHost();
+    ++tempoRequest;
+    stretching = resumeAfterStretch = false;
+    applyPendingLayerMutes();
     setState(new StoppedState());
     waitingToStop = false;
 }
@@ -367,6 +405,7 @@ void Looper::stop()
 void Looper::play()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     setState(new PlayingState(this));
 
     if (mode == Looper::Sequence && focusedLayerIndex >= 0) {
@@ -518,9 +557,10 @@ void Looper::setActivated(bool activated)
     }
 }
 
-void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
+void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan, bool inputMuted)
 {
     auto hostLock = guardHost();
+    monitorPrepared = false;
     if (!activated)
         return;
 
@@ -537,6 +577,19 @@ void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
         if (!layer->getAvailableSamples())
             layer->setPanContext(law, postPan);
     }
+    if (inputMuted && (isWaitingToRecord() || isRecording())) {
+        loopMix.setFrameLenght(samples.getFrameLenght());
+        loopMix.zero();
+        if (isWaitingToRecord()) {
+            // During count-in the state stores only a live monitor copy.
+            state->addBuffer(loopMix, samplesToProcess);
+            return;
+        }
+        // Recording normally monitors the just-written layer. Mix first so
+        // only the existing audio (including any overdub base) is audible.
+        state->mixTo(loopMix, samplesToProcess);
+        monitorPrepared = true;
+    }
     state->addBuffer(samples, samplesToProcess);
 }
 
@@ -547,10 +600,13 @@ bool Looper::mixToBuffer(SamplesBuffer &samples)
         return false;
 
     uint samplesToProcess = qMin(samples.getFrameLenght(), intervalLenght - intervalPosition);
-    loopMix.setFrameLenght(samples.getFrameLenght());
-    loopMix.zero();
     const bool replacesInput = isWaitingToRecord() || isRecording();
-    state->mixTo(loopMix, samplesToProcess);
+    if (!monitorPrepared) {
+        loopMix.setFrameLenght(samples.getFrameLenght());
+        loopMix.zero();
+        state->mixTo(loopMix, samplesToProcess);
+    }
+    monitorPrepared = false;
     // Run the state machine even when muted. Leave the dry input intact.
     const bool muted = masterMuted();
     if (muted) loopMix.zero();
@@ -607,6 +663,164 @@ void Looper::processChangeRequests()
     }
 }
 
+void Looper::acceptTempoChanges()
+{
+    auto lock = guardHost();
+    for (int i = 0; i < maxLayers; ++i) {
+        layers[i]->stretchOrigin = 0;
+        originals[i] = Original();
+    }
+    setChanged(false);
+    emit cycleLengthChanged();
+}
+
+int Looper::stretchOrigin(int index) const
+{
+    auto lock = guardHost();
+    if (index >= 0)
+        return index < maxLayers ? layers[index]->stretchOrigin.load() : 0;
+    for (int i = 0; i < maxLayers; ++i)
+        if (int bpm = layers[i]->stretchOrigin.load())
+            return bpm;
+    return 0;
+}
+
+void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex *audioMutex)
+{
+    // Called on the UI thread after the room has selected the new interval.
+    QMutexLocker audioLock(audioMutex);
+    auto lock = guardHost();
+    if (from <= 0 || to <= 0 || from == to || rate <= 0 || !intervalLenght)
+        return;
+    const bool resume = (isPlaying() && !waitingToStop) || resumeAfterStretch;
+    stop();
+    const uint frames = intervalLenght;
+    struct Render {
+        int index;
+        Original source;
+        std::shared_ptr<SamplesBuffer> result;
+        uint takeFrames;
+    };
+    auto work = std::make_shared<std::vector<Render>>();
+    for (int i = 0; i < maxLayers; ++i) {
+        auto *layer = layers[i];
+        if (!layer->isValid()) continue;
+        auto &original = originals[i];
+        if (!original.audio || original.revision != layer->revision) {
+            // The cycle resize can already have appended repeated audio.
+            const uint count = previousFrames ? qMin(previousFrames, layer->availableSamples)
+                                              : layer->availableSamples;
+            original.audio = std::make_shared<SamplesBuffer>(2, count);
+            std::copy_n(layer->leftChannel.data(), count, original.audio->getSamplesArray(0));
+            std::copy_n(layer->rightChannel.data(), count, original.audio->getSamplesArray(1));
+            original.rate = rate;
+            original.bpm = from;
+            // An overdub on a stretched take becomes the new render source.
+            // Returning to its BPM still leaves stretched audio in the mix.
+            original.inheritedStretch = layer->stretchOrigin.load();
+            original.revision = layer->revision;
+        }
+        work->push_back({i, original, {}, 0});
+    }
+    if (work->empty()) return;
+    const auto token = ++tempoRequest;
+    stretching = true;
+    resumeAfterStretch = resume;
+    emit stateChanged();
+    auto *watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [=] {
+        watcher->deleteLater();
+        QMutexLocker audioLock(audioMutex);
+        auto lock = guardHost();
+        if (token != tempoRequest) return;
+        stretching = resumeAfterStretch = false;
+        bool valid = qAbs(qint64(frames) - intervalLenght) <= 1;
+        for (const auto &item : *work)
+            valid = valid && item.result && item.index < maxLayers &&
+                    layers[item.index]->revision == item.source.revision;
+        if (!valid) {
+            emit stateChanged();
+            return;
+        }
+        for (const auto &item : *work) {
+            auto *layer = layers[item.index];
+            // Swap the finished channels under the audio lock. Old storage
+            // is released with the worker result after leaving the lock.
+            layer->leftChannel.swap(item.result->samples[0]);
+            layer->rightChannel.swap(item.result->samples[1]);
+            // Keep the original tail when the tempo returns before BPI does.
+            const bool restored = to == item.source.bpm;
+            layer->availableSamples = restored ? qMax(intervalLenght, item.takeFrames) : intervalLenght;
+            layer->peaksCache.clear();
+            layer->lastSamplesPerPeak = layer->lastCacheComputationSample = 0;
+            layer->stretchOrigin = restored || item.source.inheritedStretch
+                ? item.source.inheritedStretch : item.source.bpm;
+        }
+        renderedBpm = to;
+        setChanged(true);
+        if (resume && activated) play();
+        emit cycleLengthChanged();
+        emit stateChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([work, frames, rate, to] {
+        for (auto &item : *work) {
+            const auto &base = item.source;
+            auto input = base.audio;
+            if (base.rate != rate) {
+                const int length = qMax(1, qRound(double(input->getFrameLenght()) * rate / base.rate));
+                auto converted = std::make_shared<SamplesBuffer>(2, length);
+                for (int c = 0; c < 2; ++c)
+                    SimpleResampler().process(input->getSamplesArray(c), input->getFrameLenght(),
+                                              converted->getSamplesArray(c), length);
+                input = converted;
+            }
+            // BPI is independent. Repeat or truncate the pitch-preserved take.
+            int length = qMax(1, qRound(double(input->getFrameLenght()) * base.bpm / to));
+            if (qAbs(qint64(length) - frames) <= 1 && base.bpm != to) length = int(frames);
+            auto output = stretchTempo(*input, length, rate);
+            // Adjacent rounded VST3 cycles may differ by one sample.
+            if (uint(length) <= frames) {
+                output->setFrameLenght(frames + 1);
+                for (int c = 0; c < 2; ++c) {
+                    auto *samples = output->getSamplesArray(c);
+                    for (uint i = length; i <= frames; ++i) samples[i] = samples[i % length];
+                }
+            }
+            item.takeFrames = uint(length);
+            if (base.bpm != to || item.takeFrames <= frames)
+                for (auto &channel : output->samples) channel.resize(frames + 1);
+            item.result = output;
+        }
+    }));
+}
+
+void Looper::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
+{
+    if (newRate) setFadeRate(newRate);
+    auto hostLock = guardHost();
+    if (!oldRate || !newRate || oldRate == newRate || !intervalLenght)
+        return;
+
+    stop();
+    if (!cycleFrames)
+        cycleFrames = qMax(1u, uint((quint64(intervalLenght) * newRate + oldRate / 2) / oldRate));
+    for (int i = 0; i < MAX_LOOP_LAYERS; ++i)
+        layers[i]->convertSampleRate(oldRate, newRate, cycleFrames);
+    intervalLenght = cycleFrames;
+    intervalPosition = 0;
+    emit cycleLengthChanged();
+}
+
+void Looper::prepareHostCycle(uint frames)
+{
+    auto hostLock = guardHost();
+    // Adjacent rounded host intervals can differ by one frame. Reserve off
+    // the audio thread without advancing Sequence or recording twice.
+    for (int i = 0; i < MAX_LOOP_LAYERS; ++i)
+        layers[i]->reserveCycle(frames + 1);
+    startNewCycle(frames);
+}
+
 void Looper::startNewCycle(uint samplesInCycle)
 {
     auto hostLock = guardHost();
@@ -621,16 +835,9 @@ void Looper::startNewCycle(uint samplesInCycle)
     intervalPosition = 0;
 
     bool isOverdubbing = getOption(Looper::Overdub);
-    for (quint8 l = 0; l < MAX_LOOP_LAYERS; ++l) {
+    for (quint8 l = 0; l < MAX_LOOP_LAYERS; ++l)
         layers[l]->prepareForNewCycle(samplesInCycle, isOverdubbing);
-
-        bool canMute = l < maxLayers && mode == Looper::AllLayers;
-        if (canMute) {
-            LooperLayer::MuteState currentMuteState = layers[l]->getMuteState();
-            if (currentMuteState == LooperLayer::WaitingToMute || currentMuteState == LooperLayer::WaitingToUnmute)
-                nextMuteState(l);
-        }
-    }
+    applyPendingLayerMutes();
 
     // A transition may replace state from inside this call.
     auto cycleState=state;
@@ -693,7 +900,7 @@ void Looper::mixLayer(quint8 layerIndex, SamplesBuffer &samples, uint samplesToM
     LooperLayer *loopLayer = layers[layerIndex];
     samplesToMix = qMin(samplesToMix, loopLayer->getAvailableSamples());
     if (samplesToMix) {
-        loopLayer->mixTo(samples, samplesToMix, intervalPosition, mainGain); // mix buffered samples
+        loopLayer->mixTo(samples, samplesToMix, intervalPosition, mainGain, fadeFrames);
     }
 }
 
@@ -809,13 +1016,15 @@ QMap<Looper::PlayingOption, bool> Looper::getDefaultSupportedPlayingOptions(Loop
     return options;
 }
 
-QList<SamplesBuffer> Looper::getLayersSamples() const
+QList<SamplesBuffer> Looper::getLayersSamples(bool keepSlots) const
 {
     auto hostLock = guardHost();
     QList<SamplesBuffer> layersList;
     for (uint layer = 0; layer < maxLayers; ++layer) {
         if (layerIsValid(layer)) { // not empty?
             layersList.append(layers[layer]->getAllSamples());
+        } else if (keepSlots) {
+            layersList.append(SamplesBuffer(2, 0));
         }
     }
 
@@ -833,7 +1042,7 @@ void Looper::setChanged(bool changed)
 bool Looper::canSave() const
 {
     auto hostLock = guardHost();
-    if (!changed || isWaitingToRecord() || isRecording())
+    if (stretching || (!changed && !stretchOrigin()) || isWaitingToRecord() || isRecording())
         return false;
 
     for (int l = 0; l < maxLayers; ++l) {
@@ -854,6 +1063,7 @@ void Looper::setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool po
 {
     auto hostLock = guardHost();
     if (layer < maxLayers) {
+        originals[layer] = Original();
         layers[layer]->setSamples(samples);
         layers[layer]->setPanContext(panLaw, postPan);
     }

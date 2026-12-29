@@ -11,7 +11,12 @@ class SamplesBuffer;
 
 class LooperLayer
 {
+    friend class Looper;
+    std::atomic<int> fades{0};
+    quint64 revision = 0;
+    std::atomic<int> stretchOrigin{0};
 public:
+    void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
 
     LooperLayer();
     virtual ~LooperLayer();
@@ -39,6 +44,10 @@ public:
     void overdub(const SamplesBuffer &samples, uint samplesToMix, uint startPosition);
     void append(const SamplesBuffer &samples, uint samplesToAppend, uint startPosition);
 
+    void reserveCycle(uint frames) {
+        leftChannel.reserve(frames);
+        rightChannel.reserve(frames);
+    }
     void prepareForNewCycle(uint samplesInNewCycle, bool isOverdubbing);
 
     float computeMaxPeak(uint from, uint samplesPerPeak) const;
@@ -47,7 +56,7 @@ public:
 
     SamplesBuffer getAllSamples() const;
 
-    void mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain);
+    void mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain, uint fadeFrames = 88);
 
     void setLocked(bool locked);
     bool isLocked() const;

@@ -311,12 +311,19 @@ void MainControllerStandalone::connectInNinjamServer(const ServerInfo &server)
 
 void MainControllerStandalone::setSampleRate(int newSampleRate)
 {
-    MainController::setSampleRate(newSampleRate);
+    if (newSampleRate <= 0)
+        return;
+    // The room reads the driver rate when recomputing its interval. Avoid
+    // re-entering this slot via the driver's synchronous change notification.
+    {
+        QMutexLocker locker(&mutex);
+        QSignalBlocker blocker(audioDriver.data());
+        audioDriver->setSampleRate(newSampleRate);
+        MainController::setSampleRate(newSampleRate);
+    }
 
     for (auto host : hosts)
         host->setSampleRate(newSampleRate);
-
-    audioDriver->setSampleRate(newSampleRate);
 
     for (auto inputNode : inputTracks)
         inputNode->setProcessorsSampleRate(newSampleRate);

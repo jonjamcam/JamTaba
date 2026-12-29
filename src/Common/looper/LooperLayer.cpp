@@ -1,4 +1,6 @@
 #include "LooperLayer.h"
+#include "Looper.h"
+#include "audio/Resampler.h"
 #include "audio/core/SamplesBuffer.h"
 
 #include <cstring>
@@ -44,6 +46,9 @@ void LooperLayer::reset()
 
 void LooperLayer::zero()
 {
+    fades = 0;
+    ++revision;
+    stretchOrigin = 0;
     setPanContext(panLaw, false);
     outputPeak.store(0.f, std::memory_order_relaxed);
     std::fill(leftChannel.begin(), leftChannel.end(), static_cast<float>(0));
@@ -126,6 +131,7 @@ void LooperLayer::prepareForNewCycle(uint samplesInNewCycle, bool isOverdubbing)
 
 void LooperLayer::overdub(const SamplesBuffer &samples, uint samplesToMix, uint startPosition)
 {
+    ++revision;
     if (!samples.isMono()) {
         float *internalChannels[] = {&(leftChannel[startPosition]), &(rightChannel[startPosition])};
         float *samplesArray[] = {samples.getSamplesArray(0), samples.getSamplesArray(1)};
@@ -169,8 +175,11 @@ void LooperLayer::reportOutputPeak(float peak)
                previous, peak, std::memory_order_relaxed)) {}
 }
 
-void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain)
+void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain, uint fadeFrames)
 {
+    const uint end = qMin(lastCycleLenght, availableSamples);
+    if (intervalPosition >= end) return;
+    samplesToMix = qMin(samplesToMix, end - intervalPosition);
     bool canMix = samplesToMix > 0 && (muteState == LooperLayer::Unmuted || muteState == LooperLayer::WaitingToMute);
     if (canMix) {
         float *internalChannels[] = {&(leftChannel[0]), &(rightChannel[0])};
@@ -182,11 +191,19 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
         const float finalLeftGain = mainGain * leftGain;
         const float finalRightGain = mainGain * rightGain;
         float gains[] = {finalLeftGain, finalRightGain};
+        // Use absolute cycle offsets so ramps span callback boundaries.
+        const int flags = fades.load(std::memory_order_relaxed);
+        const uint ramp = qMin(fadeFrames, qMax(1u, end / 2));
+        const bool startFade = (flags & Looper::FadeIn) && intervalPosition < ramp;
+        const bool endFade = (flags & Looper::FadeOut) && intervalPosition + samplesToMix > end - ramp;
+        const float step = (startFade || endFade) ? 1.f / ramp : 0.f;
         float peak = 0.f;
         for (uint c = 0; c < channels; ++c) {
             for (uint s = 0; s < samplesToMix; ++s) {
                 const uint offset = s + intervalPosition;
-                const float sample = internalChannels[c][offset] * gains[c];
+                float sample = internalChannels[c][offset] * gains[c];
+                if (startFade && offset < ramp) sample *= offset * step;
+                if (endFade && offset >= end - ramp) sample *= (end - 1 - offset) * step;
                 bufferChannels[c][s] += sample;
                 peak = qMax(peak, qAbs(sample));
             }
@@ -197,6 +214,7 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
 
 void LooperLayer::append(const SamplesBuffer &samples, uint samplesToAppend, uint startPosition)
 {
+    ++revision;
     if (startPosition >= leftChannel.size() || startPosition >= rightChannel.size()) return;
     const uint toAppend = qMin(uint(qMin(leftChannel.size(), rightChannel.size()) - startPosition), samplesToAppend);
 
@@ -261,6 +279,28 @@ std::vector<float> LooperLayer::getSamplesPeaks(uint samplesPerPeak)
     }
 
     return peaksCache;
+}
+
+void LooperLayer::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
+{
+    // Match a full take to the exact room boundary, including rounding.
+    // Partial takes and tails retained after a tempo vote keep their duration.
+    uint frames = availableSamples;
+    if (frames)
+        frames = frames == lastCycleLenght ? cycleFrames
+            : qMax(1u, uint((quint64(frames) * newRate + oldRate / 2) / oldRate));
+
+    SimpleResampler converter;
+    for (auto channel : {&leftChannel, &rightChannel}) {
+        std::vector<float> converted(qMax(frames, cycleFrames), 0.f);
+        if (frames)
+            converter.process(channel->data(), availableSamples, converted.data(), frames);
+        channel->swap(converted);
+    }
+    availableSamples = frames;
+    lastCycleLenght = cycleFrames;
+    peaksCache.clear();
+    lastSamplesPerPeak = lastCacheComputationSample = 0;
 }
 
 void LooperLayer::resize(quint32 samplesPerCycle)

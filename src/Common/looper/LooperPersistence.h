@@ -16,14 +16,14 @@ class LoopSaver
 public:
 
     LoopSaver(const QString &savePath, Looper *looper);
-    void save(const QString &loopFileName, uint bpm, uint bpi, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth);
+    bool save(const QString &loopFileName, uint bpm, uint bpi, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth);
 
 private:
     QString savePath;
     Looper *looper;
 
     static QList<quint8> getLockedLayers(Looper *looper);
-    static void saveSamplesToDisk(const QString &savePath, const QString &loopFileName, const SamplesBuffer &buffer, quint8 layerIndex, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth);
+    static bool saveSamplesToDisk(const QString &savePath, const SamplesBuffer &buffer, quint8 layerIndex, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth);
 
     void saveJsonFile(const QString &loopFileName);
 
@@ -37,6 +37,8 @@ struct LoopLayerInfo
     float gain;
     bool locked;
     bool postPan = false;
+    bool empty = false;
+    int fades = 0;
 };
 
 class LoopInfo
@@ -45,7 +47,7 @@ public:
     LoopInfo(quint32 bpm, quint16 bpi, const QString &name, bool usingEncodedAudio, quint8 mode);
     LoopInfo();
 
-    void addLayer(bool isLocked, float gain, float pan, bool postPan = false);
+    void addLayer(bool isLocked, float gain, float pan, bool postPan = false, bool empty = false, int fades = 0);
 
     bool isValid() const;
 

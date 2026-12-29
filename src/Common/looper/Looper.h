@@ -12,6 +12,7 @@
 #include <QMap>
 #include <QMutex>
 #include <mutex>
+#include <memory>
 
 #define MAX_LOOP_LAYERS 10
 
@@ -34,6 +35,12 @@ class Looper : public QObject
     friend class WaitingToRecordState;
 
 public:
+    void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
+    void changeTempo(int from, int to, int rate, uint previousFrames, QMutex *audioMutex = nullptr);
+    void acceptTempoChanges();
+    int stretchOrigin(int index = -1) const;
+    int stretchBpm() const { return renderedBpm; }
+    bool isStretching() const { return stretching; }
 
     enum Mode
     {
@@ -49,7 +56,7 @@ public:
     Looper();
     Looper(Looper::Mode initialMode, quint8 maxLayers);
     ~Looper();
-    void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false); // recording
+    void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false, bool inputMuted = false); // recording
     bool mixToBuffer(SamplesBuffer &samples); // true when the loop replaced the live signal
 
     void setMainGain(float gain);
@@ -67,6 +74,7 @@ public:
     void setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool postPan = false);
     bool layerIsPostPan(quint8 layer) const;
 
+    void prepareHostCycle(uint frames);
     void startNewCycle(uint samplesInCycle);
 
     void selectLayer(quint8 layerIndex);
@@ -87,6 +95,10 @@ public:
     bool isFull() const; // no empty layers
 
     void setLayerGain(quint8 layerIndex, float gain);
+    enum BoundaryFade { FadeIn = 1, FadeOut = 2 };
+    void setLayerFades(quint8 index, int flags);
+    int layerFades(quint8 index) const;
+    void setFadeRate(uint rate) { fadeFrames = qMax(1u, (rate + 250u) / 500u); }
     void setLayerPan(quint8 layerIndex, float pan);
 
     void stop();
@@ -95,7 +107,7 @@ public:
     float getLayerGain(quint8 layer) const;
     float getLayerPan(quint8 layer) const;
 
-    QList<SamplesBuffer> getLayersSamples() const;
+    QList<SamplesBuffer> getLayersSamples(bool keepSlots = false) const;
 
     static QString getModeString(Mode mode);
 
@@ -166,6 +178,7 @@ public slots:
     void resetLayersContent(); // clear all
 
 signals:
+    void cycleLengthChanged();
     void stateChanged();
     void modeChanged();
     void maxLayersChanged(quint8 newMaxLayers);
@@ -177,12 +190,24 @@ signals:
 
 private:
     bool hostGuarded=false;
+    struct Original {
+        std::shared_ptr<SamplesBuffer> audio;
+        int rate = 0, bpm = 0;
+        int inheritedStretch = 0;
+        quint64 revision = 0;
+    };
+    Original originals[MAX_LOOP_LAYERS];
+    quint64 tempoRequest = 0;
+    bool resumeAfterStretch = false;
+    std::atomic<bool> stretching{false};
+    int renderedBpm = 0;
     mutable std::recursive_mutex hostGate;
     std::unique_lock<std::recursive_mutex> guardHost() const {
         std::unique_lock<std::recursive_mutex> lock(hostGate,std::defer_lock);
         if(hostGuarded)lock.lock();
         return lock;
     }
+    uint fadeFrames = 88; // 2 ms at 44.1 kHz until the first cycle
     uint intervalLenght; // in samples
     uint intervalPosition; // in samples
 
@@ -204,11 +229,13 @@ private:
     bool resetRequested;
     quint8 newMaxLayersRequested;
     void processChangeRequests();
+    void applyPendingLayerMutes();
 
     void setCurrentLayer(quint8 newLayer);
 
     // Isolate the loop bus from live input and hold short peaks until the UI polls.
     SamplesBuffer loopMix{2, 8192};
+    bool monitorPrepared = false;
     mutable std::atomic<float> masterPeaks[2]{{0.f}, {0.f}};
     std::atomic<float> masterRms[2]{{0.f}, {0.f}};
 
