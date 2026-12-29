@@ -1,4 +1,5 @@
 #pragma once
+#include "Sync06Window.h"
 #include "gui/OutputSelector.h"
 #include <cmath>
 #include "gui/IconFactory.h"
@@ -100,6 +101,7 @@ class RoomClient final : public Service {
     QSet<QString> voiceKeys;
     QTcpSocket* connection = nullptr;
 public:
+    std::function<void(QString,QString,qint64,unsigned)> syncClip;
     std::function<void(const QString&,qint64,const QByteArray&)> completedClip;
     qint64 receivedBytes=0, sentBytes=0;
     quint64 channelBytes[64]{};
@@ -227,6 +229,9 @@ protected:
         if (msg.downloadIsComplete()) {
             const int id=bus->lookup(it->key);
             if(id>=0 && bus->generation()==it->generation && bus->strips[id].version.load()==it->version) {
+                if (syncClip && it->data.startsWith("OggS"))
+                    syncClip(it->key.section(QChar(0x1f),0,-2),QString::fromLatin1(msg.getGUID().toHex()),
+                             it->playAt,it->generation);
                 if (completedClip) completedClip(it->key,it->playAt,it->data);
                 bus->submit(it->data,it->playAt,id);
             }
@@ -516,7 +521,32 @@ class RoomPage final : public QWidget {
         }
         clips.playRemote(grid.last-1);
     }
+    Sync06Window *monitor = nullptr;
+    QPushButton *monitorButton = nullptr;
+    struct ScheduledSync { QString who, guid; qint64 at; unsigned generation; };
+    QList<ScheduledSync> pendingSync;
+    qint64 syncFirst = -1;
+    unsigned syncGeneration = 0;
+    void updateSync() {
+        if (!monitor || !joined || ended || !receive || receive->rate<=0) return;
+        Receive::LoopGrid grid;
+        if (!receive->loopGrid(grid)) return;
+        if (syncFirst==grid.first && syncGeneration==grid.generation) return;
+        syncFirst=grid.first;
+        syncGeneration=grid.generation;
+        // Use the VST3 playback schedule, not the time of network arrival.
+        for (int i=pendingSync.size()-1;i>=0;--i) {
+            const auto &item=pendingSync.at(i);
+            if (item.generation==grid.generation && item.at>grid.first) continue;
+            if (item.generation==grid.generation && item.at==grid.first)
+                emit client->sync06Audio(item.who,item.guid);
+            pendingSync.removeAt(i);
+        }
+        const auto elapsed=qRound64(1000.0*(grid.now-grid.first)/receive->rate);
+        monitor->boundary(QDateTime::currentMSecsSinceEpoch()-elapsed,grid.bpm,grid.bpi);
+    }
     void drainTx() {
+        updateSync();
         updateRecording();
         if(pendingMask && joined && !ended && receive && receive->follow.load()!=Receive::Waiting){
             auto* server=client->getCurrentServer();
@@ -554,6 +584,8 @@ class RoomPage final : public QWidget {
                 }
                 upload=QUuid::createUuid().toRfc4122();
                 client->sendIntervalBegin(upload,quint8(iChannel),true);
+                if (!(voiceMask() & (1u<<iChannel)))
+                    emit client->sync08Upload(QString::fromLatin1(upload.toHex()),iChannel);
                 showActivity((voiceMask()&activeMask)?tr("Transmitting voice as %1").arg(nickname):tr("Transmitting REAPER audio as %1").arg(nickname));
             }
             client->sentBytes+=part.bytes.size();
@@ -1325,6 +1357,9 @@ private:
         if(outputs) outputs->setCurrentIndex(0);
         if(transportSwitch) transportSwitch->setChecked(false);
         if(floatingBeat) floatingBeat->close();
+        if (monitor) { monitor->hide(); monitor->endRoom(); }
+        monitorButton->setEnabled(false);
+        pendingSync.clear();
         client->leaveServer();
         if (receive) receive->reset();
         status->setText(reason);
@@ -1616,6 +1651,15 @@ public:
         chords->hide(); // Chord editor deferred to a future release.
         retry = new QPushButton(tr("Reconnect"), this);
         retry->setObjectName("roomRetry");
+        monitorButton=new QPushButton(tr("Sync 08"),this);
+        monitorButton->setToolTip(tr("Experimental phone QR and NINJAMplus timing"));
+        monitorButton->setEnabled(false);
+        top->addWidget(monitorButton);
+        connect(monitorButton,&QPushButton::clicked,this,[this]{
+            if (monitor && joined && !ended) {
+                monitor->show(); monitor->raise(); monitor->activateWindow();
+            }
+        });
         top->addWidget(retry);
         top->addWidget(leave);
         leave->hide(); // Room tab close uses the same leave action.
@@ -2676,8 +2720,16 @@ public:
     }
 private:
     void start(const QString& host, int port, const QString& name,const QString& password) {
+        delete monitor;
         if (client) delete client;
         client = new RoomClient;
+        monitor=new Sync06Window(client,this);
+        syncFirst=-1;
+        pendingSync.clear();
+        client->syncClip=[this](QString who,QString id,qint64 at,unsigned generation){
+            if (pendingSync.size()>=256) pendingSync.removeFirst();
+            pendingSync.append(ScheduledSync{who,id,at,generation});
+        };
         client->completedClip=[this](const QString& key,qint64 at,const QByteArray& ogg){
             const auto user=key.section(QChar(0x1f),0,-2);
             const int ch=key.section(QChar(0x1f),-1).toInt();
@@ -2697,6 +2749,7 @@ private:
         connect(client, &Service::connectedInServer, this, [this](const ServerInfo&) {
             if (ended) return;
             joined = true;
+            monitorButton->setEnabled(true);
             if (prefs.value("recordClips",false).toBool()) clips.start(clipFolder());
             entryMask=pendingMask;
             if(video){video->start();setCameraEnabled(cameraRequested);}

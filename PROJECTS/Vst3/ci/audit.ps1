@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$binary = 'build-vst3-win64/VST3/Release/JamtabaClassic.vst3/Contents/x86_64-win/JamtabaClassic.vst3'
+$binary = 'build-vst3-win64/VST3/Release/JamtabaSync08.vst3/Contents/x86_64-win/JamtabaSync08.vst3'
 $headers = dumpbin /headers $binary
 if (!($headers -match '8664 machine')) { throw 'Expected x64 binary' }
 $imports = dumpbin /dependents $binary | Tee-Object imports.log

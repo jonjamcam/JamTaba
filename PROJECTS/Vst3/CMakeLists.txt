@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(JamtabaClassicVST3 VERSION 1.0.0 LANGUAGES C CXX)
+project(JamtabaSync08VST3 VERSION 1.0.0 LANGUAGES C CXX)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
@@ -18,16 +18,16 @@ if(NOT EXISTS "${JAMTABA_QRC}")
     message(FATAL_ERROR "Original JamTaba resource file missing")
 endif()
 qt5_add_resources(JAMTABA_RESOURCES "${JAMTABA_QRC}")
-smtg_add_vst3plugin(JamtabaClassic prototype.cpp ${JAMTABA_RESOURCES})
-target_include_directories(JamtabaClassic PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
+smtg_add_vst3plugin(JamtabaSync08 prototype.cpp ${JAMTABA_RESOURCES})
+target_include_directories(JamtabaSync08 PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
 if(APPLE)
-    target_sources(JamtabaClassic PRIVATE "${VST3_SDK_ROOT}/public.sdk/source/main/macmain.cpp")
+    target_sources(JamtabaSync08 PRIVATE "${VST3_SDK_ROOT}/public.sdk/source/main/macmain.cpp")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
         libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
-    smtg_target_set_bundle(JamtabaClassic BUNDLE_IDENTIFIER com.jamtaba.classic.vst3
+    smtg_target_set_bundle(JamtabaSync08 BUNDLE_IDENTIFIER com.jamtaba.classic.vst3
         COMPANY_NAME "Jamtaba Classic")
-    target_link_libraries(JamtabaClassic PRIVATE "${PLUGIN_CORE_LIB}" sdk
+    target_link_libraries(JamtabaSync08 PRIVATE "${PLUGIN_CORE_LIB}" sdk
         Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
         Qt5::Multimedia Qt5::MultimediaWidgets PkgConfig::JT_CODECS
         "-framework Cocoa" "-framework AudioToolbox" "-framework CoreMIDI"
@@ -35,23 +35,23 @@ if(APPLE)
     return()
 endif()
 set(LEGACY_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/static/win64-msvc")
-target_link_directories(JamtabaClassic PRIVATE "${LEGACY_LIBS}")
-target_link_libraries(JamtabaClassic PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent Qt5::Multimedia Qt5::MultimediaWidgets sdk minimp3 vorbisfile vorbis ogg x264 avcodec avutil avformat swscale swresample stackwalker miniupnpc bcrypt winmm ole32 ws2_32 Advapi32 User32 IPHlpApi Secur32 Mfplat mfuuid D3D9 Mf Dxva2 Mfreadwrite evr Wtsapi32 wmcodecdspuuid)
+target_link_directories(JamtabaSync08 PRIVATE "${LEGACY_LIBS}")
+target_link_libraries(JamtabaSync08 PRIVATE "${PLUGIN_CORE_LIB}" Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent Qt5::Multimedia Qt5::MultimediaWidgets sdk minimp3 vorbisfile vorbis ogg x264 avcodec avutil avformat swscale swresample stackwalker miniupnpc bcrypt winmm ole32 ws2_32 Advapi32 User32 IPHlpApi Secur32 Mfplat mfuuid D3D9 Mf Dxva2 Mfreadwrite evr Wtsapi32 wmcodecdspuuid)
 # The final VST3 target owns static plugin imports, not the qmake archive.
 if(WIN32 AND TARGET Qt5::DSServicePlugin)
-    qt5_import_plugins(JamtabaClassic INCLUDE Qt5::DSServicePlugin)
+    qt5_import_plugins(JamtabaSync08 INCLUDE Qt5::DSServicePlugin)
 endif()
 if(WIN32 AND TARGET Qt5::QGifPlugin)
-    qt5_import_plugins(JamtabaClassic INCLUDE Qt5::QGifPlugin)
+    qt5_import_plugins(JamtabaSync08 INCLUDE Qt5::QGifPlugin)
 endif()
-target_link_options(JamtabaClassic PRIVATE "/NODEFAULTLIB:libcmt")
+target_link_options(JamtabaSync08 PRIVATE "/NODEFAULTLIB:libcmt")
 
 # Preserve release settings and emit symbols outside the installable bundle.
-target_compile_options(JamtabaClassic PRIVATE /Z7)
-set_target_properties(JamtabaClassic PROPERTIES
+target_compile_options(JamtabaSync08 PRIVATE /Z7)
+set_target_properties(JamtabaSync08 PROPERTIES
     PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}"
-    PDB_NAME_RELEASE JamtabaClassic)
-target_link_options(JamtabaClassic PRIVATE /DEBUG:FULL /INCREMENTAL:NO /OPT:REF /OPT:ICF
-    "/MAP:${CMAKE_BINARY_DIR}/JamtabaClassic.map")
+    PDB_NAME_RELEASE JamtabaSync08)
+target_link_options(JamtabaSync08 PRIVATE /DEBUG:FULL /INCREMENTAL:NO /OPT:REF /OPT:ICF
+    "/MAP:${CMAKE_BINARY_DIR}/JamtabaSync08.map")
 
-target_include_directories(JamtabaClassic PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/vorbis" "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/ogg")
+target_include_directories(JamtabaSync08 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/vorbis" "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/includes/ogg")

@@ -26,8 +26,8 @@ extern "C" void restoreLocalFader(void*, int);
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 namespace {
-const FUID processorId(0xC17A4B20, 0xAD63491E, 0xBFC2A835, 0x1E72D906);
-const FUID controllerId(0xA721F93C, 0x4C164DB2, 0x93F801AE, 0x6B2D5710);
+const FUID processorId(0xBE12B8D3, 0xAD63491E, 0xBFC2A835, 0x1E72D906);
+const FUID controllerId(0x6BA4FC90, 0x4C164DB2, 0x93F801AE, 0x6B2D5710);
 extern "C" void* openDiagnosticSession(int, void*);
 static std::atomic<int> observedRate{44100}, observedBlock{0}, observedCapacity{0};
 static std::atomic<unsigned> originalBlocks{0}, fallbackBlocks{0};
@@ -400,7 +400,7 @@ Prototype* Prototype::owner = nullptr;
 }
 BEGIN_FACTORY_DEF("Jamtaba Classic", "https://github.com/jonjamcam/JamTaba/tree/revival-build-64", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-"Jamtaba Classic V1.2 Build 64", Vst::kDistributable, "Fx", "1.2.64.0", kVstVersionString, Prototype::create)
+"Jamtaba Sync 08 Experimental", Vst::kDistributable, "Fx", "1.2.64.0", kVstVersionString, Prototype::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-"Jamtaba Classic Controller", 0, "", "1.2.64.0", kVstVersionString, PrototypeController::create)
+"Jamtaba Sync 08 Controller", 0, "", "1.2.64.0", kVstVersionString, PrototypeController::create)
 END_FACTORY

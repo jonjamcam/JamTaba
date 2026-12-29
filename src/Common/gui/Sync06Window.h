@@ -58,6 +58,7 @@ class Sync06Window final : public QDialog {
         s.tag=QJsonObject();
     }
 public:
+    void endRoom() { resetSession(); }
     explicit Sync06Window(ninjam::client::Service *svc, QWidget *parent)
         : QDialog(parent),service(svc), exchange(svc,[this](QString msg){line(msg);}) {
         using ninjam::client::Service;
@@ -74,7 +75,7 @@ public:
             if (!enabled) line("Timing exchange off.");
         });
         auto *note=new QLabel("Enabling sends private probes and audio timing, checks time.windows.com and stays on "
-            "until unchecked or disconnected. Delay estimates use the next local interval, not exact playback.",this);
+            "until unchecked or disconnected. Delay estimates use interval timing and exclude device latency.",this);
         note->setWordWrap(true);
         layout->addWidget(note);
         logBox=new QPlainTextEdit(this);
