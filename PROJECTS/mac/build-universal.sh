@@ -101,7 +101,12 @@ for product in app au vst3; do
             for cpu in arm64 x86_64; do
                 validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
                 test -x "$validator"
-                arch -"$cpu" "$validator" "$dest/JamtabaClassic.vst3" | tee "$dest/validator-$cpu.txt"
+                if ! arch -"$cpu" "$validator" "$dest/JamtabaClassic.vst3" | tee "$dest/validator-$cpu.txt"; then
+                    if [[ "$cpu" == arm64 && "${GITHUB_ACTIONS:-}" == true ]]; then
+                        /usr/bin/lldb -b -o run -k 'thread backtrace' -- "$validator" "$dest/JamtabaClassic.vst3" || true
+                    fi
+                    exit 1
+                fi
             done
         fi
     )

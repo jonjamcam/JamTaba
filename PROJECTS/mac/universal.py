@@ -62,6 +62,26 @@ def resolve(lib, source, qt, prefix):
     raise RuntimeError(f"Cannot resolve {lib} in {source}")
 
 
+def library_destination(frameworks, original):
+    # Qt 5 looks up org.qt-project.QtCore via CoreFoundation before the
+    # host creates QApplication. A bare QtCore binary has no CFBundle.
+    if original.name != "QtCore":
+        return frameworks / original.name
+    framework = frameworks / "QtCore.framework"
+    dest = framework / "Versions/5/QtCore"
+    if not dest.exists():
+        info = original.parent / "Resources/Info.plist"
+        require(plistlib.loads(info.read_bytes()).get("CFBundleIdentifier") ==
+                "org.qt-project.QtCore", f"Unexpected QtCore metadata in {info}")
+        resources = dest.parent / "Resources"
+        resources.mkdir(parents=True)
+        shutil.copy2(info, resources / "Info.plist")
+        (framework / "Versions/Current").symlink_to("5")
+        (framework / "Resources").symlink_to("Versions/Current/Resources")
+        (framework / "QtCore").symlink_to("Versions/Current/QtCore")
+    return dest
+
+
 def stage(bundle, cpu):
     qt = Path(os.environ["JT_QT"])
     prefix = Path(run("brew", "--prefix"))
@@ -94,7 +114,7 @@ def stage(bundle, cpu):
         changes = []
         for lib in set(dependencies(path, cpu)):
             original = resolve(lib, source, qt, prefix).resolve(strict=True)
-            dest = contents / "Frameworks" / original.name
+            dest = library_destination(contents / "Frameworks", original)
             if dest not in copies:
                 dest.parent.mkdir(exist_ok=True)
                 shutil.copy2(original, dest)
@@ -103,7 +123,7 @@ def stage(bundle, cpu):
             require(copies[dest] == original, f"Library name collision at {dest}")
             changes.extend(["-change", lib, "@loader_path/" + os.path.relpath(dest, path.parent)])
         if path in copies:
-            changes.extend(["-id", "@rpath/" + path.name])
+            changes.extend(["-id", "@rpath/" + str(path.relative_to(contents / "Frameworks"))])
         commands = run("otool", "-l", path)
         for rpath in set(re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset", commands)):
             changes.extend(["-delete_rpath", rpath])
@@ -154,7 +174,8 @@ def merge(arm, intel, result, products=PRODUCTS):
         info.write_bytes(plistlib.dumps(data))
         for path in files:
             if path != main and not (bundle.suffix == ".component" and result / VIEW in path.parents):
-                run("codesign", "--force", "--sign", "-", path)
+                target = path.parents[2] if path.name == "QtCore" else path
+                run("codesign", "--force", "--sign", "-", target)
         run("codesign", "--force", "--sign", "-", bundle)
         run("codesign", "--verify", "--deep", "--strict", bundle)
     for name in products:
