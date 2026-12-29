@@ -27,7 +27,7 @@ class PackagingTests(unittest.TestCase):
         dest = u.library_destination(base, original)
         dest.write_bytes(b"test")
         self.assertEqual(u.library_destination(base, original), dest)
-        self.assertEqual((base / "QtCore.framework/QtCore").resolve(), dest)
+        self.assertEqual((base / "QtCore.framework/QtCore").resolve(), dest.resolve())
         self.assertEqual((base / "QtCore.framework/Resources/Info.plist").read_bytes(), info.read_bytes())
 
     def test_dependencies_ignore_id_and_system(self):
