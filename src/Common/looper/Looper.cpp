@@ -656,6 +656,7 @@ void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex
         int index;
         Original source;
         std::shared_ptr<SamplesBuffer> result;
+        uint takeFrames;
     };
     auto work = std::make_shared<std::vector<Render>>();
     for (int i = 0; i < maxLayers; ++i) {
@@ -671,9 +672,12 @@ void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex
             std::copy_n(layer->rightChannel.data(), count, original.audio->getSamplesArray(1));
             original.rate = rate;
             original.bpm = from;
+            // An overdub on a stretched take becomes the new render source.
+            // Returning to its BPM still leaves stretched audio in the mix.
+            original.inheritedStretch = layer->stretchOrigin.load();
             original.revision = layer->revision;
         }
-        work->push_back({i, original, {}});
+        work->push_back({i, original, {}, 0});
     }
     if (work->empty()) return;
     const auto token = ++tempoRequest;
@@ -701,10 +705,13 @@ void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex
             // is released with the worker result after leaving the lock.
             layer->leftChannel.swap(item.result->samples[0]);
             layer->rightChannel.swap(item.result->samples[1]);
-            layer->availableSamples = intervalLenght;
+            // Keep the original tail when the tempo returns before BPI does.
+            const bool restored = to == item.source.bpm;
+            layer->availableSamples = restored ? qMax(intervalLenght, item.takeFrames) : intervalLenght;
             layer->peaksCache.clear();
             layer->lastSamplesPerPeak = layer->lastCacheComputationSample = 0;
-            if (!layer->stretchOrigin.load()) layer->stretchOrigin = item.source.bpm;
+            layer->stretchOrigin = restored || item.source.inheritedStretch
+                ? item.source.inheritedStretch : item.source.bpm;
         }
         renderedBpm = to;
         setChanged(true);
@@ -736,7 +743,9 @@ void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex
                     for (uint i = length; i <= frames; ++i) samples[i] = samples[i % length];
                 }
             }
-            for (auto &channel : output->samples) channel.resize(frames + 1);
+            item.takeFrames = uint(length);
+            if (base.bpm != to || item.takeFrames <= frames)
+                for (auto &channel : output->samples) channel.resize(frames + 1);
             item.result = output;
         }
     }));

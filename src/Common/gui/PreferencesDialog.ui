@@ -880,7 +880,7 @@
        <item>
         <widget class="QCheckBox" name="checkBoxLooperTimeStretch">
          <property name="text"><string>Automatically time-stretch loops when BPM changes</string></property>
-         <property name="toolTip"><string>Keep pitch when tempo changes. Amber waveforms indicate stretched audio awaiting a successful save.</string></property>
+         <property name="toolTip"><string>Keep pitch when tempo changes. Amber marks unsaved time-stretched audio. Restoring the original audio also clears the indicator.</string></property>
         </widget>
        </item>
        <item>

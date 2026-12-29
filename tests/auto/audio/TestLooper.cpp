@@ -1014,7 +1014,7 @@ void TestLooper::tempoStretch()
         QTRY_VERIFY(!loop.isStretching());
         QVERIFY(loop.isPlaying());
         QVERIFY(loop.layerIsLocked(1) && loop.layerIsPostPan(1));
-        QCOMPARE(loop.stretchOrigin(1), 120);
+        QCOMPARE(loop.stretchOrigin(1), bpm == 120 ? 0 : 120);
         QCOMPARE(loop.stretchOrigin(0), 0);
         auto rendered = loop.getLayersSamples().first();
         QCOMPARE(rendered.getFrameLenght(), frames);
@@ -1028,12 +1028,16 @@ void TestLooper::tempoStretch()
         QVERIFY(qAbs(double(crossings) * rate / frames - 440) < 4);
         previous = bpm;
     }
+    QCOMPARE(loop.stretchOrigin(), 0);
+    loop.prepareHostCycle(52920);
+    loop.changeTempo(120, 100, rate, rate);
+    QTRY_VERIFY(!loop.isStretching());
     LoopSaver saver(folder.path(), &loop);
     QVERIFY(QDir(folder.path()).mkdir("blocked.json"));
-    QVERIFY(!saver.save("blocked", 120, 2, false, 0.5f, rate, 16));
+    QVERIFY(!saver.save("blocked", 100, 2, false, 0.5f, rate, 16));
     QCOMPARE(loop.stretchOrigin(), 120);
     QVERIFY(loop.canSave());
-    QVERIFY(saver.save("copy", 120, 2, false, 0.5f, rate, 16));
+    QVERIFY(saver.save("copy", 100, 2, false, 0.5f, rate, 16));
     QVERIFY(QFileInfo::exists(folder.filePath("copy/layer_1.wav")));
     QCOMPARE(loop.stretchOrigin(), 0);
     QVERIFY(!loop.canSave());
@@ -1089,7 +1093,7 @@ void TestLooper::tempoSuperseded()
     loop.changeTempo(100, 120, 44100, 52920);
     QTRY_VERIFY(!loop.isStretching());
     QCOMPARE(loop.stretchBpm(), 120);
-    QCOMPARE(loop.stretchOrigin(), 120);
+    QCOMPARE(loop.stretchOrigin(), 0);
     QVERIFY(loop.isPlaying());
     QCOMPARE(loop.getLayersSamples().first().get(0, 2000), 0.75f);
 
@@ -1100,4 +1104,25 @@ void TestLooper::tempoSuperseded()
     QTRY_VERIFY(loop.findChildren<QFutureWatcherBase *>().isEmpty());
     QVERIFY(loop.isStopped());
     QCOMPARE(loop.stretchBpm(), 120);
+}
+
+void TestLooper::restoreTempoAndBpi()
+{
+    Looper loop(Looper::AllLayers, 1);
+    loop.prepareHostCycle(44100);
+    SamplesBuffer take(2, 44100);
+    take.zero();
+    take.set(1, 44099, 0.75f);
+    loop.setLayerSamples(0, take);
+    loop.prepareHostCycle(52920);
+    loop.changeTempo(120, 100, 44100, 44100);
+    QTRY_VERIFY(!loop.isStretching());
+    loop.prepareHostCycle(26460);
+    QCOMPARE(loop.stretchOrigin(), 120);
+    loop.prepareHostCycle(22050);
+    loop.changeTempo(100, 120, 44100, 26460);
+    QTRY_VERIFY(!loop.isStretching());
+    loop.prepareHostCycle(44100);
+    QCOMPARE(loop.stretchOrigin(), 0);
+    QCOMPARE(loop.getLayersSamples().first().get(1, 44099), 0.75f);
 }

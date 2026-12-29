@@ -17,6 +17,7 @@ private slots:
     void tempoStretch();
     void tempoSaveAndReload();
     void tempoSuperseded();
+    void restoreTempoAndBpi();
     void layerBalance();
     void tenLayers();
     void multiBufferTest();

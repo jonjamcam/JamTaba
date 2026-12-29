@@ -117,7 +117,7 @@ void LooperSettings::read(const QJsonObject &in)
     preferredMode = getValueFromJson(in, "preferredMode", defaultLooperMode);
     loopsFolder = getValueFromJson(in, "loopsFolder", QString());
     postFader = getValueFromJson(in, "postFader", true);
-    timeStretch = getValueFromJson(in, "timeStretch", false);
+    timeStretch = getValueFromJson(in, "timeStretch", true);
     encodingAudioWhenSaving = getValueFromJson(in, "encodeAudio", false);
     waveFilesBitDepth = getValueFromJson(in, "bitDepth", quint8(16)); // 16 bit as default value
 

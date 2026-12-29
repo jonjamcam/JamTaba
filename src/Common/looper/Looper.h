@@ -189,6 +189,7 @@ private:
     struct Original {
         std::shared_ptr<SamplesBuffer> audio;
         int rate = 0, bpm = 0;
+        int inheritedStretch = 0;
         quint64 revision = 0;
     };
     Original originals[MAX_LOOP_LAYERS];

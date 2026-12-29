@@ -856,9 +856,9 @@ void LooperWindow::showSaveDialogs()
         const int renderedBpm = looper->stretchBpm();
         QString warning = tr("Replace the existing loop “%1”?").arg(loopFileName);
         if (origin) {
-            warning += "\n\n" + tr("This loop has been time-stretched since it was loaded, recorded or saved. "
-                "Source tempo: %1 BPM. Current render: %2 BPM. Replacing the file will overwrite "
-                "the original audio, even if you returned to the original tempo.")
+            warning += "\n\n" + tr("This loop contains time-stretched audio. Replacing the file will overwrite "
+                "the saved audio. Choose Save As to keep both versions.\n"
+                "Source tempo: %1 BPM. Current render: %2 BPM.")
                 .arg(origin).arg(looper->stretchBpm());
         }
         QMessageBox box(QMessageBox::Warning, origin ? tr("Time-stretched loop") : title,

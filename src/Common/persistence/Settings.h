@@ -228,7 +228,7 @@ public:
     QString loopsFolder; // where looper audio files will be saved
     bool encodingAudioWhenSaving;
     bool postFader = true;
-    bool timeStretch = false;
+    bool timeStretch = true;
     quint8 waveFilesBitDepth;
 
 private:

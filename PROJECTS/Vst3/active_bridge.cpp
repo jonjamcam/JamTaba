@@ -1138,7 +1138,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
         auto* loopController=session.plugin->getController();
         const auto loopPrefs=browserState.value("vst3Looper").toObject();
         loopController->storeLooperPostFader(loopPrefs.value("postFader").toBool(true));
-        loopController->storeLooperTimeStretch(loopPrefs.value("timeStretch").toBool(false));
+        loopController->storeLooperTimeStretch(loopPrefs.value("timeStretch").toBool(true));
         if(!loopPrefs.isEmpty()){
             loopController->storeLooperAudioEncodingFlag(loopPrefs.value("ogg").toBool());
             loopController->storeLooperBitDepth(loopPrefs.value("bits").toInt()==32?32:16);
