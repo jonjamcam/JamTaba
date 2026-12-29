@@ -115,7 +115,7 @@ protected:
 #ifdef JAMTABA_STANDALONE
     void mixMonitor(SamplesBuffer &destination) override;
 #endif
-    void preFaderProcess(audio::SamplesBuffer &out) override;
+    void applyFader(audio::SamplesBuffer &out) override;
     void postFaderProcess(audio::SamplesBuffer &out) override;
 
 private:
@@ -172,9 +172,6 @@ private:
     void processIncommingMidi(std::vector<midi::MidiMessage> &inBuffer, std::vector<midi::MidiMessage> &outBuffer);
 
     audio::Looper* looper;
-#ifdef JAMTABA_STANDALONE
-    bool captureAfterFader = false;
-#endif
 
     static audio::Looper *createLooper(controller::MainController *controller);
 

@@ -889,7 +889,7 @@
           <string>Record after input fader and pan</string>
          </property>
          <property name="toolTip">
-          <string>Include input gain and pan in new recordings and overdubs. Existing loops keep their recorded levels and stereo position.</string>
+          <string>Include input fader and pan in new recordings and overdubs. Boost always applies. Muting the input silences live monitoring and transmission but still records in both modes.</string>
          </property>
         </widget>
        </item>

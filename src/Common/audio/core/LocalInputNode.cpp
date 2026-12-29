@@ -346,29 +346,29 @@ qint8 LocalInputNode::getTranspose() const
     return 0;
 }
 
-void LocalInputNode::preFaderProcess(SamplesBuffer &out) // this function is called by the base class AudioNode when processing audio. It's the TemplateMethod design pattern idea.
+void LocalInputNode::applyFader(SamplesBuffer &out)
 {
 #ifdef JAMTABA_STANDALONE
-    // Gate live audio before either capture point. Existing layers still play,
-    // and recording or count-in cannot route a muted microphone back out.
-    if (isMuted()) out.zero();
-    // Read once so a preference change cannot skip or duplicate a block.
-    captureAfterFader = mainController->getLooperPostFader();
-    if (!captureAfterFader)
+    const bool muted = isMuted();
+    const bool post = mainController->getLooperPostFader();
+    const float boost = getBoost();
+    if (boost != 1.f) out.applyGain(1.f, boost);
+    if (!post) looper->addBuffer(out, panLaw, false, muted);
+    if (stereoInverted) out.invertStereo();
+    out.applyGain(getGain(), leftGain, rightGain, 1.f);
+    if (post) looper->addBuffer(out, panLaw, true, muted);
+    // Gate the live path after both taps, before metering and playback.
+    if (muted) out.zero();
+#else
+    looper->addBuffer(out, panLaw, false);
+    if (stereoInverted) out.invertStereo();
+    AudioNode::applyFader(out);
 #endif
-        looper->addBuffer(out, panLaw, false);
-
-    if (stereoInverted)
-        out.invertStereo();
 }
 
 #ifdef JAMTABA_STANDALONE
 void LocalInputNode::mixMonitor(SamplesBuffer &destination)
 {
-    // Capture before either monitor route adds loop playback to the live input.
-    if (captureAfterFader)
-        looper->addBuffer(internalOutputBuffer, panLaw, true);
-
     // Solo isolation sends excluded tracks to discard, never to Aux.
     auto &mix = mainController->roomMix;
     auto& target = mix.destination(loopPair.load());

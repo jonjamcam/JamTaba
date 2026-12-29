@@ -544,9 +544,10 @@ void Looper::setActivated(bool activated)
     }
 }
 
-void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
+void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan, bool inputMuted)
 {
     auto hostLock = guardHost();
+    monitorPrepared = false;
     if (!activated)
         return;
 
@@ -563,6 +564,19 @@ void Looper::addBuffer(const SamplesBuffer &samples, int law, bool postPan)
         if (!layer->getAvailableSamples())
             layer->setPanContext(law, postPan);
     }
+    if (inputMuted && (isWaitingToRecord() || isRecording())) {
+        loopMix.setFrameLenght(samples.getFrameLenght());
+        loopMix.zero();
+        if (isWaitingToRecord()) {
+            // During count-in the state stores only a live monitor copy.
+            state->addBuffer(loopMix, samplesToProcess);
+            return;
+        }
+        // Recording normally monitors the just-written layer. Mix first so
+        // only the existing audio (including any overdub base) is audible.
+        state->mixTo(loopMix, samplesToProcess);
+        monitorPrepared = true;
+    }
     state->addBuffer(samples, samplesToProcess);
 }
 
@@ -573,10 +587,13 @@ bool Looper::mixToBuffer(SamplesBuffer &samples)
         return false;
 
     uint samplesToProcess = qMin(samples.getFrameLenght(), intervalLenght - intervalPosition);
-    loopMix.setFrameLenght(samples.getFrameLenght());
-    loopMix.zero();
     const bool replacesInput = isWaitingToRecord() || isRecording();
-    state->mixTo(loopMix, samplesToProcess);
+    if (!monitorPrepared) {
+        loopMix.setFrameLenght(samples.getFrameLenght());
+        loopMix.zero();
+        state->mixTo(loopMix, samplesToProcess);
+    }
+    monitorPrepared = false;
     // Run the state machine even when muted. Leave the dry input intact.
     const bool muted = masterMuted();
     if (muted) loopMix.zero();

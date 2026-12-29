@@ -181,7 +181,8 @@ using EditorHandle = std::shared_ptr<EditorAttachment>;
 // Single GUI/state target. Only the audio thread owns the ramp.
 struct LocalFader {
     std::atomic<int> boostDb{0};
-    int previousBoost = 0;
+    int previousBoost = 0, boostFrames = 0;
+    float trim = 1, trimTarget = 1, trimStep = 0;
     std::atomic<bool> swapped{false};
     float swapMix = 0, swapStep = 0;
     int swapTarget = -1, swapFrames = 0;
@@ -195,15 +196,38 @@ struct LocalFader {
     int previous = -1, remaining = 0;
     float gain = 1, target = 1, step = 0;
 
-    void apply(audio::SamplesBuffer& buffer, int rate) {
-        const bool silent = muted.load(std::memory_order_relaxed);
-        const int value = silent ? 0 : position.load(std::memory_order_relaxed);
+    void applyBoost(audio::SamplesBuffer& buffer, int rate) {
         const int boost = boostDb.load(std::memory_order_relaxed);
-        if (value != previous || boost != previousBoost) {
+        if (boost != previousBoost) {
             previousBoost = boost;
+            trimTarget = std::pow(10.f, boost / 20.f);
+            if (previous < 0) trim = trimTarget;
+            boostFrames = trim == trimTarget ? 0 : qMax(1, rate / 200);
+            trimStep = boostFrames ? (trimTarget - trim) / boostFrames : 0;
+        }
+        if (!boostFrames && trim == 1.f) return;
+        auto *left = buffer.getSamplesArray(0);
+        auto *right = buffer.getSamplesArray(1);
+        for (unsigned i = 0; i < buffer.getFrameLenght(); ++i) {
+            if (boostFrames) {
+                trim += trimStep;
+                if (--boostFrames == 0) trim = trimTarget;
+            }
+            left[i] *= trim;
+            right[i] *= trim;
+        }
+    }
+
+    void apply(audio::SamplesBuffer& buffer, int rate) {
+        applyBoost(buffer, rate);
+        applyFader(buffer, rate, muted.load(std::memory_order_relaxed));
+    }
+
+    void applyFader(audio::SamplesBuffer& buffer, int rate, bool silent = false) {
+        const int value = silent ? 0 : position.load(std::memory_order_relaxed);
+        if (value != previous) {
             const float x = value / 100.0f;
-            const float factor = std::pow(10.f, boost / 20.f);
-            target = x * x * x * factor; // AudioSlider's original cubic law
+            target = x * x * x; // AudioSlider's original cubic law
             if (previous < 0) gain = target; // restored before first audio
             remaining = gain == target ? 0 : qMax(1, rate / 200);
             step = remaining ? (target - gain) / remaining : 0;
@@ -723,7 +747,7 @@ struct RoomLoop {
         if(window)window->hide();
         room=nullptr;
     }
-    void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames,int panLaw,bool postPan) {
+    void render(vst3room::Receive& bus,audio::SamplesBuffer& raw,int frames,int panLaw,bool postPan,bool inputMuted) {
         rendered=soloMonitor=false;
         std::unique_lock<std::mutex> lock(gate,std::try_to_lock);
         if(!lock || !engine || frames<=0 || frames>65536)return;
@@ -754,7 +778,7 @@ struct RoomLoop {
             scratch.setFrameLenght(count);
             for(int c=0;c<2;++c)
                 std::copy_n(raw.getSamplesArray(c)+offset,count,scratch.getSamplesArray(c));
-            engine->addBuffer(scratch,panLaw,postPan);
+            engine->addBuffer(scratch,panLaw,postPan,inputMuted);
             scratch.zero();
             if(engine->mixToBuffer(scratch))
                 std::fill_n(replacesInput.data()+offset,count,1);
@@ -968,11 +992,11 @@ extern "C" bool processDiagnosticAudio(void* owner, const audio::SamplesBuffer* 
         }
         auto& loop=activeSession->loops[i];
         loop.source=route;
-        // Mute only live samples, before both capture points and loop playback.
+        f.applyBoost(*out,rate);
+        if (!postFader) loop.render(bus,*out,n,panLaw,false,inputMute[i]);
+        f.applyFader(*out,rate);
+        if (postFader) loop.render(bus,*out,n,panLaw,true,inputMute[i]);
         if(inputMute[i])out->zero();
-        if (!postFader) loop.render(bus,*out,n,panLaw,postFader);
-        f.apply(*out,rate);
-        if (postFader) loop.render(bus,*out,n,panLaw,postFader);
         // Cue is empty until receive.mix. Stage only the selected dry monitors
         // here, leaving both room sends untouched by solo.
         if(inputSolo[i]){

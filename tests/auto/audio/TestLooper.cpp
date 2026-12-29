@@ -1167,3 +1167,49 @@ void TestLooper::armWithPendingLayerMute()
     loop.mixToBuffer(out);
     checkExpectedValues("3,4", out);
 }
+
+void TestLooper::mutedInputCapture()
+{
+    for (bool post : {false, true}) {
+        for (bool overdub : {false, true}) {
+            Looper loop(Looper::AllLayers, 2);
+            loop.setOption(Looper::Overdub, overdub);
+            loop.startNewCycle(4);
+            loop.setLayerSamples(0, createBuffer("1,2,3,4"));
+            loop.setLayerLockedState(0, true);
+            if (overdub) loop.setLayerSamples(1, createBuffer("5,5,5,5"), post);
+            loop.setLayerPan(0, -1);
+            loop.setLayerPan(1, -1);
+            loop.play();
+            loop.toggleRecording();
+            QVERIFY(loop.isWaitingToRecord());
+
+            // The live path is gated after capture. Only old layers should
+            // reach either the monitor or the send during count-in and take.
+            const auto input = createBuffer("10,20");
+            SamplesBuffer out(2, 2);
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int offset : {0, 2}) {
+                    out.zero();
+                    loop.addBuffer(input, 2, post, true);
+                    QVERIFY(loop.mixToBuffer(out));
+                    for (int i = 0; i < 2; ++i) {
+                        QCOMPARE(out.get(0, i), float(offset + i + 1 + (overdub ? 5 : 0)));
+                        QCOMPARE(out.get(1, i), 0.f);
+                    }
+                }
+                if (!pass) loop.startNewCycle(4);
+            }
+            QVERIFY(loop.isRecording());
+            QCOMPARE(loop.layerIsPostPan(1), post);
+            checkExpectedValues(overdub ? "15,25,15,25" : "10,20,10,20",
+                                loop.getLayersSamples().at(1));
+            loop.toggleRecording();
+            loop.startNewCycle(4);
+            loop.addBuffer(input, 2, post, true);
+            out.zero();
+            loop.mixToBuffer(out);
+            checkExpectedValues(overdub ? "16,27" : "11,22", out);
+        }
+    }
+}

@@ -27,8 +27,9 @@ Use a recorded loop, then silence the live input and turn off room audio.
 
 Repeat in standalone and VST3 using a fresh profile and a stereo loop.
 
-1. Verify Preferences → Looper → Record after input fader and pan starts unchecked.
-   Toggle it and cancel. Reopen preferences and verify it stayed unchecked.
+1. Verify Preferences → Looper → Record after input fader and pan starts checked.
+   Toggle it and cancel. Reopen preferences and verify it stayed checked.
+   Disable it and accept to test pre-fader capture.
 2. Record a centered input with its fader down. Restore the fader and silence
    the source. The pre-fader loop should still play.
 3. Enable the checkbox and accept. Record a new layer with the input panned
@@ -38,6 +39,23 @@ Repeat in standalone and VST3 using a fresh profile and a stereo loop.
    left and the overdub plays on the right. Check both output pairs.
 5. Restart, verify the checkbox stayed selected, then disable it and confirm
    the existing recordings sound unchanged.
+
+## Recording with the live input muted
+
+Repeat for each tap, with a quiet input and a consenting remote listener.
+
+1. Record a reference loop at unity, lock it, and arm a second slot.
+2. Mute the input and record a different phrase. During count-in and recording,
+   both listeners should hear only the reference. At playback the new phrase
+   should join it while the live input stays muted.
+3. Repeat with +6 dB boost. Both taps should capture the boost exactly once.
+   Only the post-fader take should follow changes in input fader and pan.
+4. Overdub with input mute engaged. Listen for the previous layer during
+   recording and the added phrase on the following pass.
+5. Mute the looper too. Both listeners should hear silence while recording.
+   Unmute only the looper and check that the new take was captured.
+6. Repeat on an auxiliary output. Check that no muted live signal reaches
+   the main output, auxiliary pair or room send.
 
 ## Slot balance
 

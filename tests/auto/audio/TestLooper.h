@@ -15,6 +15,7 @@ private slots:
     void retainedLoopRateChange();
     void hostBpiChange();
     void armWithPendingLayerMute();
+    void mutedInputCapture();
     void tempoStretch();
     void tempoSaveAndReload();
     void tempoSuperseded();

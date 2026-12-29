@@ -56,7 +56,7 @@ public:
     Looper();
     Looper(Looper::Mode initialMode, quint8 maxLayers);
     ~Looper();
-    void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false); // recording
+    void addBuffer(const SamplesBuffer &samples, int law = 2, bool postPan = false, bool inputMuted = false); // recording
     bool mixToBuffer(SamplesBuffer &samples); // true when the loop replaced the live signal
 
     void setMainGain(float gain);
@@ -230,6 +230,7 @@ private:
 
     // Isolate the loop bus from live input and hold short peaks until the UI polls.
     SamplesBuffer loopMix{2, 8192};
+    bool monitorPrepared = false;
     mutable std::atomic<float> masterPeaks[2]{{0.f}, {0.f}};
     std::atomic<float> masterRms[2]{{0.f}, {0.f}};
 
