@@ -11,6 +11,8 @@
 //#include "looper/LooperPersistence.h"
 
 #include <QGridLayout>
+#include <QPainter>
+#include <QPainterPath>
 #include <QScreen>
 #include <QWindow>
 #include <QSpinBox>
@@ -471,6 +473,51 @@ void LooperWindow::LayerControlsLayout::setMuteButtonVisibility(bool show)
     }
 }
 
+namespace {
+// Keep the symbols independent of the theme font and Windows font fallback.
+class FadeButton final : public QPushButton
+{
+public:
+    enum Action { In, Out, Undo };
+    explicit FadeButton(Action action) : action(action)
+    {
+        setCheckable(action != Undo);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPushButton::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setWindow(0, 0, 24, 24);
+        if (isDown()) painter.translate(1, 1);
+        if (!isEnabled()) painter.setOpacity(0.55);
+        const QColor ink = palette().color(isChecked() ? QPalette::HighlightedText : QPalette::ButtonText);
+        if (action == Undo) {
+            QPainterPath arrow;
+            arrow.moveTo(9, 5);
+            arrow.lineTo(5, 9);
+            arrow.lineTo(9, 13);
+            arrow.moveTo(5, 9);
+            arrow.lineTo(14, 9);
+            arrow.cubicTo(21, 9, 21, 18, 14, 18);
+            arrow.lineTo(10, 18);
+            painter.setPen(QPen(ink, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(arrow);
+        } else {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ink);
+            painter.drawPolygon(QPolygon() << QPoint(5, 18) << QPoint(19, 18)
+                                           << QPoint(action == In ? 19 : 5, 6));
+        }
+    }
+
+private:
+    const Action action;
+};
+}
+
 void LooperWindow::LayerControlsLayout::refreshFades(int flags, bool populated)
 {
     fadeIn->setChecked(flags & Looper::FadeIn);
@@ -486,10 +533,9 @@ LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 la
     setSpacing(6);
     auto buttons = new QHBoxLayout();
     buttons->setSpacing(1);
-    auto addFadeButton = [buttons](const QString &symbol, const QString &description, bool toggle) {
-        auto button = new QPushButton(symbol);
+    auto addFadeButton = [buttons](FadeButton::Action action, const QString &description) {
+        auto button = new FadeButton(action);
         button->setAutoDefault(false);
-        button->setCheckable(toggle);
         button->setFixedSize(24, 24);
         button->setToolTip(description);
         button->setAccessibleName(description);
@@ -499,9 +545,9 @@ LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 la
         buttons->addWidget(button);
         return button;
     };
-    fadeIn = addFadeButton(QStringLiteral("\u25e2"), tr("Fade in first 2 ms"), true);
-    fadeOut = addFadeButton(QStringLiteral("\u25e3"), tr("Fade out last 2 ms"), true);
-    undoFades = addFadeButton(QStringLiteral("\u21b6"), tr("Undo both fades on this layer"), false);
+    fadeIn = addFadeButton(FadeButton::In, tr("Fade in first 2 ms"));
+    fadeOut = addFadeButton(FadeButton::Out, tr("Fade out last 2 ms"));
+    undoFades = addFadeButton(FadeButton::Undo, tr("Undo both fades on this layer"));
     addLayout(buttons);
     auto apply = [this, looper, layerIndex](int flags) {
         looper->setLayerFades(layerIndex, flags);
