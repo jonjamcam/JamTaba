@@ -34,6 +34,7 @@ class Looper : public QObject
     friend class WaitingToRecordState;
 
 public:
+    void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
 
     enum Mode
     {
@@ -166,6 +167,7 @@ public slots:
     void resetLayersContent(); // clear all
 
 signals:
+    void cycleLengthChanged();
     void stateChanged();
     void modeChanged();
     void maxLayersChanged(quint8 newMaxLayers);

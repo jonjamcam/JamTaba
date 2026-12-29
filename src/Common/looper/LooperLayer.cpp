@@ -1,4 +1,5 @@
 #include "LooperLayer.h"
+#include "audio/Resampler.h"
 #include "audio/core/SamplesBuffer.h"
 
 #include <cstring>
@@ -261,6 +262,28 @@ std::vector<float> LooperLayer::getSamplesPeaks(uint samplesPerPeak)
     }
 
     return peaksCache;
+}
+
+void LooperLayer::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
+{
+    // Match a full take to the exact room boundary, including rounding.
+    // Partial takes and tails retained after a tempo vote keep their duration.
+    uint frames = availableSamples;
+    if (frames)
+        frames = frames == lastCycleLenght ? cycleFrames
+            : qMax(1u, uint((quint64(frames) * newRate + oldRate / 2) / oldRate));
+
+    SimpleResampler converter;
+    for (auto channel : {&leftChannel, &rightChannel}) {
+        std::vector<float> converted(qMax(frames, cycleFrames), 0.f);
+        if (frames)
+            converter.process(channel->data(), availableSamples, converted.data(), frames);
+        channel->swap(converted);
+    }
+    availableSamples = frames;
+    lastCycleLenght = cycleFrames;
+    peaksCache.clear();
+    lastSamplesPerPeak = lastCacheComputationSample = 0;
 }
 
 void LooperLayer::resize(quint32 samplesPerCycle)

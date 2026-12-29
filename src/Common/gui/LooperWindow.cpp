@@ -337,6 +337,7 @@ void LooperWindow::setLooper(audio::Looper *looper)
 void LooperWindow::connectLooperSignals()
 {
     connect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
+    connect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
     connect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     connect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     connect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);
@@ -350,6 +351,7 @@ void LooperWindow::connectLooperSignals()
 void LooperWindow::disconnectLooperSignals()
 {
     disconnect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
+    disconnect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
     disconnect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     disconnect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     disconnect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);

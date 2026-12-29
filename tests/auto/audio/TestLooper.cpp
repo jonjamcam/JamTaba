@@ -934,3 +934,29 @@ void TestLooper::checkExpectedValues(QString comaSeparatedExpectedValues, const 
     }
 }
 
+void TestLooper::retainedLoopRateChange()
+{
+    Looper loop(Looper::AllLayers, 1);
+    uint rate = 44100;
+    loop.startNewCycle(rate * 8);
+    SamplesBuffer take(2, rate * 8);
+    take.zero();
+    for (uint i = rate * 7; i < rate * 8; ++i) {
+        take.set(0, i, 0.5f);
+        take.set(1, i, -0.5f);
+    }
+    loop.setLayerSamples(0, take, true);
+    loop.setLayerLockedState(0, true);
+    for (uint next : {48000u, 96000u, 44100u}) {
+        loop.convertSampleRate(rate, next, next == 96000 ? 0 : next * 8);
+        QCOMPARE(loop.getIntervalLenght(), next * 8);
+        loop.startNewCycle(next * 8);
+        auto samples = loop.getLayersSamples().first();
+        QCOMPARE(samples.getFrameLenght(), next * 8);
+        QCOMPARE(samples.getSamplesArray(0)[next * 7 - 100], 0.f);
+        QCOMPARE(samples.getSamplesArray(0)[next * 7 + 100], 0.5f);
+        QCOMPARE(samples.getSamplesArray(1)[next * 8 - 1], -0.5f);
+        rate = next;
+    }
+}
+

@@ -377,6 +377,7 @@ protected:
     QScopedPointer<UploadIntervalData> videoIntervalToUpload;
 
     QMutex mutex;
+    int loopSampleRate = 0;
 
     virtual void setupNinjamControllerSignals();
 

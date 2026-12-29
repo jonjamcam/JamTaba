@@ -607,6 +607,22 @@ void Looper::processChangeRequests()
     }
 }
 
+void Looper::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
+{
+    auto hostLock = guardHost();
+    if (!oldRate || !newRate || oldRate == newRate || !intervalLenght)
+        return;
+
+    stop();
+    if (!cycleFrames)
+        cycleFrames = qMax(1u, uint((quint64(intervalLenght) * newRate + oldRate / 2) / oldRate));
+    for (int i = 0; i < MAX_LOOP_LAYERS; ++i)
+        layers[i]->convertSampleRate(oldRate, newRate, cycleFrames);
+    intervalLenght = cycleFrames;
+    intervalPosition = 0;
+    emit cycleLengthChanged();
+}
+
 void Looper::startNewCycle(uint samplesInCycle)
 {
     auto hostLock = guardHost();

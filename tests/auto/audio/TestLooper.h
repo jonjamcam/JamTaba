@@ -12,6 +12,7 @@ class TestLooper: public QObject
 private slots:
 
     void savedLoopTail();
+    void retainedLoopRateChange();
     void layerBalance();
     void tenLayers();
     void multiBufferTest();

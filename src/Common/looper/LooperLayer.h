@@ -12,6 +12,7 @@ class SamplesBuffer;
 class LooperLayer
 {
 public:
+    void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
 
     LooperLayer();
     virtual ~LooperLayer();

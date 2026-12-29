@@ -156,9 +156,15 @@ void MainController::setSampleRate(int newSampleRate)
 
     if (isPlayingInNinjamRoom()) {
         ninjamController->setSampleRate(newSampleRate);
+    }
 
-        for (auto inputTrack : inputTracks.values())
-            inputTrack->getLooper()->stop(); // looper is stopped when sample rate is changed because the recorded material will sound funny :)
+    // Retained loops also need conversion while disconnected. Use the rate
+    // of the recorded frames, which can differ from the saved preference.
+    if (loopSampleRate > 0 && newSampleRate > 0 && loopSampleRate != newSampleRate) {
+        const uint frames = isPlayingInNinjamRoom() ? ninjamController->getSamplesPerInterval() : 0;
+        for (auto inputTrack : inputTracks)
+            inputTrack->getLooper()->convertSampleRate(loopSampleRate, newSampleRate, frames);
+        loopSampleRate = newSampleRate;
     }
 
     settings.setSampleRate(newSampleRate);
@@ -683,6 +689,7 @@ void MainController::process(const audio::SamplesBuffer &in, audio::SamplesBuffe
 
 void MainController::syncWithNinjamIntervalStart(uint intervalLenght)
 {
+    loopSampleRate = int(getSampleRate());
     for (auto inputTrack : inputTracks.values())
         inputTrack->startNewLoopCycle(intervalLenght);
 }
