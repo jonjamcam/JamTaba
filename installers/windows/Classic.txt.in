@@ -1,0 +1,27 @@
+Jamtaba Classic • Windows x64 • RC2 • @REVISION@
+
+Close JamTaba and the DAW. Back up projects. Uninstall the earlier beta
+or move JamTabaRevival.vst3 outside all scan paths before rescanning.
+Classic keeps the public VST3 ID. Avoid loading both copies.
+Install the Visual C++ x64 runtime if prompted.
+
+Start Jamtaba Classic from Start. Choose your ASIO driver and check
+audio levels, Transmit and camera settings before joining a room.
+Both components are selected by default.
+Program Files\Jamtaba Classic\Standalone
+Program Files\Common Files\VST3\JamtabaClassic.vst3
+
+Check Preferences > Interface and Sync. Look below Listen for video support.
+Check the theme folder via Theme > Open themes folder.
+Documents\Jamtaba Classic contains the default Looper and Jams folders.
+Old files stay in place. No automatic import from Revival.
+In REAPER rescan VST3 and test the plug-in in a new project.
+Record a loop, leave and rejoin, then reopen the looper and press Play.
+Save before unloading the plugin. Check separate outputs at low volume.
+Uninstall via Windows Installed apps. Existing Classic profiles persist.
+
+Source https://github.com/jonjamcam/JamTaba/tree/@REVISION@
+Manual https://github.com/jonjamcam/JamTaba/wiki
+Both applications come from the same revision. Each looper layer has
+optional 2 ms fade-in and fade-out controls. Undo clears both fades.
+Input mute allows recording. Turn off Transmit for private playback.

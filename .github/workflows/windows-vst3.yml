@@ -12,7 +12,7 @@ on:
         description: 'Build the standalone app and scanner instead of VST3'
         default: false
       mac_rc1:
-        description: 'Mac only, package RC1 installer instead of loose bundles (requires test_certificate)'
+        description: 'Mac only, package RC2 installer instead of loose bundles (requires test_certificate)'
         type: boolean
         default: false
       test_certificate:
@@ -28,7 +28,7 @@ permissions:
 concurrency: jamtaba-build64-${{ inputs.platform || 'windows' }}
 jobs:
   build:
-    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
+    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
     runs-on: windows-2022
     timeout-minutes: 350
     steps:
@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: error
 
   editor:
-    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
+    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
     runs-on: windows-2022
     timeout-minutes: 350
     steps:
@@ -194,7 +194,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    if: github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64') && (inputs.platform == 'macos' || inputs.platform == 'linux')
+    if: github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64') && (inputs.platform == 'macos' || inputs.platform == 'linux')
     runs-on: ${{ inputs.platform == 'macos' && 'macos-26' || 'ubuntu-22.04' }}
     timeout-minutes: 180
     steps:
@@ -212,7 +212,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           if [[ "$RC1_INSTALLER" == true && -z "$CERT" ]]; then
-            echo "::error::RC1 requires a recipient certificate"
+            echo "::error::RC2 requires a recipient certificate"
             exit 1
           fi
           bash PROJECTS/mac/build-universal.sh
@@ -230,10 +230,78 @@ jobs:
         run: bash PROJECTS/Standalone/build-unix.sh
         env:
           CERT: ${{ inputs.test_certificate }}
-      - uses: actions/upload-artifact@v4
+      - name: Split encrypted desktop archive for download
         if: "!cancelled() && inputs.test_certificate != '' && (steps.mac_build.outputs.package_ready == 'true' || (runner.os == 'Linux' && success()))"
+        run: |
+          split -b 30000000 test.cms part-
+          test ! -e part-ak
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-aa') != ''"
         with:
-          name: private-test-${{ github.run_id }}
-          path: test.cms
+          name: private-test-${{ github.run_id }}-aa
+          path: part-aa
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ab') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ab
+          path: part-ab
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ac') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ac
+          path: part-ac
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ad') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ad
+          path: part-ad
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ae') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ae
+          path: part-ae
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-af') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-af
+          path: part-af
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ag') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ag
+          path: part-ag
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ah') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ah
+          path: part-ah
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-ai') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-ai
+          path: part-ai
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && inputs.test_certificate != '' && hashFiles('part-aj') != ''"
+        with:
+          name: private-test-${{ github.run_id }}-aj
+          path: part-aj
           retention-days: 2
           if-no-files-found: error

@@ -1,7 +1,7 @@
-name: Linux RC1 AppImage
+name: Linux RC2 AppImage
 on:
   push:
-    branches: [codex/linux-rc1-full]
+    branches: [release/rc2]
 permissions:
   contents: read
 jobs:
@@ -39,11 +39,16 @@ jobs:
         with:
           persist-credentials: false
       - run: bash installers/linux/appimage.sh
+      - run: split -b 25000000 *.AppImage linux-part-
       - uses: actions/upload-artifact@v4
         with:
-          name: RC1-linux-candidate
+          name: RC2-linux-first
+          path: linux-part-aa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC2-linux-candidate
           path: |
-            *.AppImage
+            linux-part-ab
             SHA256SUMS
             installers/linux/smoke.sh
   smoke:
@@ -56,5 +61,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: RC1-linux-candidate
+          pattern: RC2-linux-*
+          merge-multiple: true
+      - run: cat linux-part-aa linux-part-ab > JamTaba2-RC2-x86_64.AppImage
       - run: docker run --rm -v "$PWD:/build:ro" -w /tmp ${{ matrix.image }} bash /build/installers/linux/smoke.sh

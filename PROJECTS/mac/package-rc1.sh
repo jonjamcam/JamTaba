@@ -36,7 +36,7 @@ fixed(bundles)
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump(bundles, f)
 PY
-name=Jamtaba-Classic-RC1-Universal.pkg
+name=Jamtaba-Classic-RC2-Universal.pkg
 pkgbuild --root "$root" --install-location / --component-plist "$work/components.plist" \
     --identifier com.jamtaba.classic.desktop --version "1.2.65.${GITHUB_RUN_NUMBER:-1}" "$work/$name"
 pkgutil --payload-files "$work/$name" | sed 's|^\./||' > "$work/files"
