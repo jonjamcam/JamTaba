@@ -1,0 +1,39 @@
+name: Release Linux RC1
+on:
+  push:
+    branches: [codex/publish-linux-rc1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 1fc435bbcbf1245891a0e34eacde1af712eabeb5
+    steps:
+      - run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/actions/runs/52569629423 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          gh api repos/$GH_REPO/actions/artifacts/18165052014/zip > candidate.zip
+          unzip candidate.zip JamTaba2-RC1-x86_64.AppImage SHA256SUMS
+          sha256sum -c SHA256SUMS
+          sha256sum JamTaba2-RC1-x86_64.AppImage
+          gh release create RC1 --target "$SOURCE" --prerelease --title "Jamtaba Classic RC1 • Linux x86_64" JamTaba2-RC1-x86_64.AppImage SHA256SUMS --notes-file /dev/stdin <<'NOTES'
+          Linux standalone and VST scanner. This release candidate addresses the MIDI startup crash reported in #7. It protects open MIDI streams during device changes. MIDI polling and clock sends skip busy ports while they are being reconfigured.
+
+          Download JamTaba2-RC1-x86_64.AppImage and SHA256SUMS to the same directory. Run
+
+          ```bash
+          sha256sum -c SHA256SUMS &&
+          chmod +x JamTaba2-RC1-x86_64.AppImage &&
+          ./JamTaba2-RC1-x86_64.AppImage
+          ```
+
+          If FUSE is unavailable, add `--appimage-extract-and-run` to the launch command.
+
+          [Automated checks](https://github.com/jonjamcam/JamTaba/actions/runs/52569629423) covered 5,000 simulated MIDI restart cycles and virtual audio startup on Debian 13, Mint 22, Ubuntu 22.04 and 24.04, and Arch. Please test repeated launches with real MIDI devices connected, then change MIDI selections and verify audio, notes and clock. Feedback on Debian 13 with PipeWire is especially welcome in #7. Check Transmit and camera settings before joining a room.
+
+          No Linux VST3 DAW plug-in is included. Windows and macOS releases are unchanged.
+          NOTES
