@@ -1192,11 +1192,10 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
             auto prepare=[&session,i](audio::Looper* engine,const RoomLoop::Grid& g){
                 auto& slot=session.loops[i];
                 std::lock_guard<std::mutex> guard(slot.gate);
-                if(slot.engine)engine->stop();
-                // Reserve the longer of two adjacent rounded intervals off
-                // the audio thread. Leave recorded layers intact on a vote.
-                engine->startNewCycle(uint(g.last-g.first+1));
-                engine->startNewCycle(uint(g.last-g.first));
+                const bool bpiOnly = slot.engine == engine && slot.generation == g.generation
+                    && slot.bpm == g.bpm && slot.bpi != g.bpi;
+                if(slot.engine && !bpiOnly)engine->stop();
+                engine->prepareHostCycle(uint(g.last-g.first));
                 slot.renderedFrames=slot.trailingZeros=0;
                 slot.lastSpan.store(0);
                 slot.generation=g.generation;slot.edge=g.first;

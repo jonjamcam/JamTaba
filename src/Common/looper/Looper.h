@@ -68,6 +68,7 @@ public:
     void setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool postPan = false);
     bool layerIsPostPan(quint8 layer) const;
 
+    void prepareHostCycle(uint frames);
     void startNewCycle(uint samplesInCycle);
 
     void selectLayer(quint8 layerIndex);

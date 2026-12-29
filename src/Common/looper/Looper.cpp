@@ -623,6 +623,16 @@ void Looper::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
     emit cycleLengthChanged();
 }
 
+void Looper::prepareHostCycle(uint frames)
+{
+    auto hostLock = guardHost();
+    // Adjacent rounded host intervals can differ by one frame. Reserve off
+    // the audio thread without advancing Sequence or recording twice.
+    for (int i = 0; i < MAX_LOOP_LAYERS; ++i)
+        layers[i]->reserveCycle(frames + 1);
+    startNewCycle(frames);
+}
+
 void Looper::startNewCycle(uint samplesInCycle)
 {
     auto hostLock = guardHost();

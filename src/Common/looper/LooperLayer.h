@@ -40,6 +40,10 @@ public:
     void overdub(const SamplesBuffer &samples, uint samplesToMix, uint startPosition);
     void append(const SamplesBuffer &samples, uint samplesToAppend, uint startPosition);
 
+    void reserveCycle(uint frames) {
+        leftChannel.reserve(frames);
+        rightChannel.reserve(frames);
+    }
     void prepareForNewCycle(uint samplesInNewCycle, bool isOverdubbing);
 
     float computeMaxPeak(uint from, uint samplesPerPeak) const;

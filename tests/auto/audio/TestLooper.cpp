@@ -960,3 +960,28 @@ void TestLooper::retainedLoopRateChange()
     }
 }
 
+
+void TestLooper::hostBpiChange()
+{
+    Looper loop(Looper::Sequence, 3);
+    loop.prepareHostCycle(16);
+    SamplesBuffer take(2, 16);
+    for (uint i = 0; i < 16; ++i) {
+        take.set(0, i, float(i + 1));
+        take.set(1, i, -float(i + 1));
+    }
+    for (int layer = 0; layer < 3; ++layer)
+        loop.setLayerSamples(layer, take, false);
+    loop.play();
+    for (uint frames : {8u, 16u, 32u}) {
+        const int previous = loop.getCurrentLayerIndex();
+        loop.prepareHostCycle(frames);
+        QVERIFY(loop.isPlaying());
+        QCOMPARE(int(loop.getCurrentLayerIndex()), (previous + 1) % 3);
+        QCOMPARE(loop.getIntervalLenght(), frames);
+        auto audio = loop.getLayersSamples().first();
+        QCOMPARE(audio.getFrameLenght(), qMax(16u, frames));
+        for (uint i = 0; i < frames; ++i)
+            QCOMPARE(audio.getSamplesArray(0)[i], float(i % 16 + 1));
+    }
+}
