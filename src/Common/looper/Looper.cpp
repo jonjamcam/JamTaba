@@ -367,11 +367,24 @@ void Looper::togglePlay()
     }
 }
 
+// Arming a recording still plays the current interval. Commit pending
+// layer changes only at its boundary or when playback actually stops.
+void Looper::applyPendingLayerMutes()
+{
+    if (mode != AllLayers) return;
+    for (quint8 i = 0; i < maxLayers; ++i) {
+        const auto mute = layers[i]->getMuteState();
+        if (mute == LooperLayer::WaitingToMute || mute == LooperLayer::WaitingToUnmute)
+            nextMuteState(i);
+    }
+}
+
 void Looper::stop()
 {
     auto hostLock = guardHost();
     ++tempoRequest;
     stretching = resumeAfterStretch = false;
+    applyPendingLayerMutes();
     setState(new StoppedState());
     waitingToStop = false;
 }
@@ -791,16 +804,9 @@ void Looper::startNewCycle(uint samplesInCycle)
     intervalPosition = 0;
 
     bool isOverdubbing = getOption(Looper::Overdub);
-    for (quint8 l = 0; l < MAX_LOOP_LAYERS; ++l) {
+    for (quint8 l = 0; l < MAX_LOOP_LAYERS; ++l)
         layers[l]->prepareForNewCycle(samplesInCycle, isOverdubbing);
-
-        bool canMute = l < maxLayers && mode == Looper::AllLayers;
-        if (canMute) {
-            LooperLayer::MuteState currentMuteState = layers[l]->getMuteState();
-            if (currentMuteState == LooperLayer::WaitingToMute || currentMuteState == LooperLayer::WaitingToUnmute)
-                nextMuteState(l);
-        }
-    }
+    applyPendingLayerMutes();
 
     // A transition may replace state from inside this call.
     auto cycleState=state;

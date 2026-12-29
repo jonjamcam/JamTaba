@@ -224,6 +224,7 @@ private:
     bool resetRequested;
     quint8 newMaxLayersRequested;
     void processChangeRequests();
+    void applyPendingLayerMutes();
 
     void setCurrentLayer(quint8 newLayer);
 

@@ -649,12 +649,6 @@ void LooperWindow::updateButtons()
         // disable mute buttons for non-locked layers
         bool canDisableMuteButton = looper->getOption(Looper::PlayLockedLayers) && !looper->layerIsLocked(l);
         layerView.controlsLayout->enableMuteButton(!canDisableMuteButton);
-
-        auto *muteButton = layerView.controlsLayout->muteButton;
-        if (muteButton->isBlinking() && !looper->isPlaying()) {
-            looper->nextMuteState(l);
-            muteButton->stopBlink();
-        }
     }
 
     // update play button

@@ -1126,3 +1126,44 @@ void TestLooper::restoreTempoAndBpi()
     QCOMPARE(loop.stretchOrigin(), 0);
     QCOMPARE(loop.getLayersSamples().first().get(1, 44099), 0.75f);
 }
+
+void TestLooper::armWithPendingLayerMute()
+{
+    Looper loop(Looper::AllLayers, 1);
+    loop.startNewCycle(4);
+    loop.setLayerSamples(0, createBuffer("1,2,3,4"));
+    loop.setLayerPan(0, -1);
+    loop.play();
+    loop.setLayerLockedState(0, true);
+    loop.nextMuteState(0);
+    loop.setLayers(2);
+
+    SamplesBuffer out(2, 2);
+    out.zero();
+    loop.mixToBuffer(out);
+    checkExpectedValues("1,2", out);
+    loop.toggleRecording();
+    QVERIFY(loop.isWaitingToRecord());
+    QCOMPARE(int(loop.getCurrentLayerIndex()), 1);
+    loop.addBuffer(createBuffer("0,0"));
+    out.zero();
+    loop.mixToBuffer(out);
+    checkExpectedValues("3,4", out);
+
+    loop.startNewCycle(4);
+    QVERIFY(loop.isRecording());
+    loop.addBuffer(createBuffer("0,0"));
+    out.zero();
+    loop.mixToBuffer(out);
+    checkExpectedValues("0,0", out);
+    checkExpectedValues("1,2,3,4", loop.getLayersSamples().first());
+
+    // A real stop must still settle the queued unmute without a window.
+    loop.toggleRecording();
+    loop.nextMuteState(0);
+    loop.stop();
+    loop.play();
+    out.zero();
+    loop.mixToBuffer(out);
+    checkExpectedValues("3,4", out);
+}

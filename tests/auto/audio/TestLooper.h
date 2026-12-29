@@ -14,6 +14,7 @@ private slots:
     void savedLoopTail();
     void retainedLoopRateChange();
     void hostBpiChange();
+    void armWithPendingLayerMute();
     void tempoStretch();
     void tempoSaveAndReload();
     void tempoSuperseded();
