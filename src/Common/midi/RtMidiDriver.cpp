@@ -41,9 +41,15 @@ RtMidiDriver::RtMidiDriver(const QList<bool> &inputDeviceStatuses, const QList<b
 }
 
 void RtMidiDriver::setDevicesStatus(const QList<bool> &inputStatuses, const QList<bool> &outputStatuses){
+    std::lock_guard<std::mutex> inputs(inputMutex);
+    std::lock_guard<std::mutex> outputs(outputMutex);
+    configureLocked(inputStatuses, outputStatuses);
+}
+
+void RtMidiDriver::configureLocked(const QList<bool> &inputStatuses, const QList<bool> &outputStatuses){
     qCDebug(jtMidi) << "Setting devices status in RtMidiDriver";
 
-    release();
+    releaseLocked();
 
     int inputDevicesCount = getMaxInputDevices();
     QList<bool> validInputStatuses;
@@ -76,12 +82,14 @@ void RtMidiDriver::setDevicesStatus(const QList<bool> &inputStatuses, const QLis
 void RtMidiDriver::start(const QList<bool> &inputDeviceStatuses, const QList<bool> &outputDeviceStatuses){
     qCDebug(jtMidi) << "Starting RtMidiDriver";
 
-    setDevicesStatus(inputDeviceStatuses, outputDeviceStatuses);
+    std::lock_guard<std::mutex> inputs(inputMutex);
+    std::lock_guard<std::mutex> outputs(outputMutex);
+    configureLocked(inputDeviceStatuses, outputDeviceStatuses);
 
     if (!hasInputDevices() && !hasOutputDevices()) {
         return;
     }
-    stop();
+    stopLocked();
 
     for (int deviceIndex=0; deviceIndex < inputDevicesEnabledStatuses.size(); deviceIndex++) {
         if (deviceIndex < midiInStreams.size()) {
@@ -126,6 +134,12 @@ void RtMidiDriver::start(const QList<bool> &inputDeviceStatuses, const QList<boo
 }
 
 void RtMidiDriver::stop(){
+    std::lock_guard<std::mutex> inputs(inputMutex);
+    std::lock_guard<std::mutex> outputs(outputMutex);
+    stopLocked();
+}
+
+void RtMidiDriver::stopLocked(){
     qCDebug(jtMidi) << "Stopping RtMidiDriver (closing " << midiInStreams.size() << " streams)";
     foreach (RtMidiIn* stream, midiInStreams) {
         if (stream) {
@@ -141,6 +155,12 @@ void RtMidiDriver::stop(){
 }
 
 void RtMidiDriver::release(){
+    std::lock_guard<std::mutex> inputs(inputMutex);
+    std::lock_guard<std::mutex> outputs(outputMutex);
+    releaseLocked();
+}
+
+void RtMidiDriver::releaseLocked(){
 
     if (midiInStreams.isEmpty() && midiOutStreams.isEmpty())
         return;
@@ -200,6 +220,9 @@ void RtMidiDriver::sendClockPulse() const{
 void RtMidiDriver::consumeMessagesFromStream(RtMidiIn *stream, int deviceIndex, std::vector<midi::MidiMessage> &outBuffer)
 {
     //qCDebug(jtMidi) << "consuming messages from stream - RtMidiDriver";
+    if (!stream || !stream->isPortOpen())
+        return;
+
     std::vector<unsigned char> messageBytes;
     do {
         messageBytes.clear();
@@ -219,6 +242,10 @@ void RtMidiDriver::consumeMessagesFromStream(RtMidiIn *stream, int deviceIndex, 
 }
 
 void RtMidiDriver::sendMessageToOutputs(const std::vector<unsigned char> message) const {
+    std::unique_lock<std::mutex> guard(outputMutex, std::try_to_lock);
+    if (!guard.owns_lock())
+        return;
+
     for (auto stream : midiOutStreams) {
         if (!stream->isPortOpen()) return;
         try {
@@ -233,6 +260,10 @@ void RtMidiDriver::sendMessageToOutputs(const std::vector<unsigned char> message
 std::vector<MidiMessage> RtMidiDriver::getBuffer()
 {
     std::vector<midi::MidiMessage> buffer;
+    std::unique_lock<std::mutex> guard(inputMutex, std::try_to_lock);
+    if (!guard.owns_lock())
+        return buffer;
+
     int deviceIndex = 0;
     for (auto stream : midiInStreams) {
         consumeMessagesFromStream(stream, deviceIndex, buffer);

@@ -3,6 +3,7 @@
 
 #include "MidiDriver.h"
 #include "RtMidi.h"
+#include <mutex>
 
 namespace midi {
 
@@ -32,6 +33,13 @@ public:
     void sendClockPulse() const override;
 
 private:
+    // Device changes own both locks. Audio and clock callbacks never wait
+    // for a port to open/close, or contend with each other.
+    mutable std::mutex inputMutex, outputMutex;
+    void configureLocked(const QList<bool> &inputs, const QList<bool> &outputs);
+    void stopLocked();
+    void releaseLocked();
+
     QList<RtMidiIn *> midiInStreams;
     QList<RtMidiOut *> midiOutStreams;
 
