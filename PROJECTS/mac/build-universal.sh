@@ -74,12 +74,23 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo 'deps_ready=true' >> "$GITHUB_OUTPUT
 package="$JT_WORK/Universal"
 mkdir "$package"
 failed=0
-for product in app au vst3; do
+for product in vst3; do
     # A fresh shell with errexit prevents failed checks from publishing a bundle.
     set +e
     (
         set -euo pipefail
-        for cpu in arm64 x86_64; do run_slice "$cpu" "$product"; done
+        run_slice arm64 vst3
+        dest="$JT_WORK/arm64/products-vst3"
+        plugin="$dest/JamtabaClassic.vst3"
+        codesign --force --deep --sign - "$plugin"
+        validator=$(find "$JT_WORK/arm64/vst" -type f -name validator -print -quit)
+        if ! "$validator" "$plugin"; then
+            /usr/bin/lldb -b -o run -k 'thread backtrace all' -- "$validator" "$plugin" || true
+            sleep 5
+            find "$HOME/Library/Logs/DiagnosticReports" -name 'validator*.ips' -exec head -c 15000 {} \;
+            exit 1
+        fi
+        exit 0
         dest="$JT_WORK/merged-$product"
         python3 PROJECTS/mac/universal.py merge "$JT_WORK/arm64/products-$product" "$JT_WORK/x86_64/products-$product" "$dest" "$product" | tee "$JT_WORK/$product-minimum.txt"
         if [[ "$product" == au && "${GITHUB_ACTIONS:-}" == true ]]; then
@@ -112,26 +123,5 @@ for product in app au vst3; do
         failed=1
         continue
     fi
-    mv "$JT_WORK/merged-$product/"* "$package/"
-    cat "$JT_WORK/$product-minimum.txt" >> "$package/minimum-os.txt"
 done
-test -s "$package/minimum-os.txt"
-for cpu in arm64 x86_64; do
-    cp "$JT_WORK/$cpu/versions.txt" "$package/versions-$cpu.txt"
-done
-cp PROJECTS/mac/TESTING.md "$package/"
-if [[ -n "${CERT:-}" ]]; then
-    if [[ "${RC1_INSTALLER:-false}" == true ]]; then
-        test "$failed" -eq 0 || exit 1
-        bash PROJECTS/mac/package-rc1.sh "$package" "$JT_WORK/Classic-RC2"
-        package="$JT_WORK/Classic-RC2"
-    fi
-    ditto -c -k --keepParent "$package" "$JT_WORK/test.zip"
-    shasum -a 256 "$JT_WORK/test.zip"
-    ssl=/opt/homebrew/opt/openssl@3/bin/openssl
-    printf %s "$CERT" | "$ssl" base64 -d -A | "$ssl" x509 -inform DER -out "$JT_WORK/recipient.pem"
-    "$ssl" cms -encrypt -binary -aes-256-cbc -in "$JT_WORK/test.zip" -outform DER -out "$JT_WORK/test.cms" "$JT_WORK/recipient.pem"
-    mv "$JT_WORK/test.cms" test.cms
-    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "package_ready=true" >> "$GITHUB_OUTPUT"; fi
-fi
 exit "$failed"

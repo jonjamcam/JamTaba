@@ -28,7 +28,7 @@ permissions:
 concurrency: jamtaba-build64-${{ inputs.platform || 'windows' }}
 jobs:
   build:
-    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
+    if: (inputs.platform == 'windows' || inputs.platform == '') && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/test/rc2-mac-validator' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
     runs-on: windows-2022
     timeout-minutes: 350
     steps:
@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: error
 
   editor:
-    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
+    if: inputs.platform == 'windows-editor' && inputs.test_certificate != '' && github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/test/rc2-mac-validator' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64')
     runs-on: windows-2022
     timeout-minutes: 350
     steps:
@@ -194,7 +194,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    if: github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/release/rc2' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64') && (inputs.platform == 'macos' || inputs.platform == 'linux')
+    if: github.repository == 'jonjamcam/JamTaba' && (github.ref == 'refs/heads/test/rc2-mac-validator' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/revival-build-64') && (inputs.platform == 'macos' || inputs.platform == 'linux')
     runs-on: ${{ inputs.platform == 'macos' && 'macos-26' || 'ubuntu-22.04' }}
     timeout-minutes: 180
     steps:
