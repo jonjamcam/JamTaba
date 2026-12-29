@@ -1,4 +1,8 @@
 #include "Looper.h"
+#include "TempoStretch.h"
+#include "audio/Resampler.h"
+#include <QtConcurrent/QtConcurrentRun>
+#include <QFutureWatcher>
 #include "LooperStates.h"
 #include "LooperLayer.h"
 #include "Utils.h"
@@ -156,6 +160,10 @@ void Looper::resetLayersContent()
 
 Looper::~Looper()
 {
+    // A host can unload the plug-in immediately after destroying the editor.
+    // Workers only own snapshots and never wait for this thread.
+    for (auto *watcher : findChildren<QFutureWatcherBase *>())
+        watcher->waitForFinished();
     for (int l = 0; l < MAX_LOOP_LAYERS; ++l) {
         if (layers[l])
             delete layers[l];
@@ -310,6 +318,7 @@ bool Looper::layerIsValid(quint8 layerIndex) const
 void Looper::startRecording()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     quint8 startFrom = (focusedLayerIndex >= 0) ? focusedLayerIndex : 0;
     int firstRecordingLayer = getFirstUnlockedLayerIndex(startFrom);
     if (firstRecordingLayer >= 0) {
@@ -327,6 +336,7 @@ void Looper::startRecording()
 void Looper::toggleRecording()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     if (isRecording() || isWaitingToRecord()) {
         play(); // auto play when recording is finished (rec button is pressed)
     }
@@ -360,6 +370,8 @@ void Looper::togglePlay()
 void Looper::stop()
 {
     auto hostLock = guardHost();
+    ++tempoRequest;
+    stretching = resumeAfterStretch = false;
     setState(new StoppedState());
     waitingToStop = false;
 }
@@ -367,6 +379,7 @@ void Looper::stop()
 void Looper::play()
 {
     auto hostLock = guardHost();
+    if (stretching) return;
     setState(new PlayingState(this));
 
     if (mode == Looper::Sequence && focusedLayerIndex >= 0) {
@@ -607,6 +620,128 @@ void Looper::processChangeRequests()
     }
 }
 
+void Looper::acceptTempoChanges()
+{
+    auto lock = guardHost();
+    for (int i = 0; i < maxLayers; ++i) {
+        layers[i]->stretchOrigin = 0;
+        originals[i] = Original();
+    }
+    setChanged(false);
+    emit cycleLengthChanged();
+}
+
+int Looper::stretchOrigin(int index) const
+{
+    auto lock = guardHost();
+    if (index >= 0)
+        return index < maxLayers ? layers[index]->stretchOrigin.load() : 0;
+    for (int i = 0; i < maxLayers; ++i)
+        if (int bpm = layers[i]->stretchOrigin.load())
+            return bpm;
+    return 0;
+}
+
+void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex *audioMutex)
+{
+    // Called on the UI thread after the room has selected the new interval.
+    QMutexLocker audioLock(audioMutex);
+    auto lock = guardHost();
+    if (from <= 0 || to <= 0 || from == to || rate <= 0 || !intervalLenght)
+        return;
+    const bool resume = (isPlaying() && !waitingToStop) || resumeAfterStretch;
+    stop();
+    const uint frames = intervalLenght;
+    struct Render {
+        int index;
+        Original source;
+        std::shared_ptr<SamplesBuffer> result;
+    };
+    auto work = std::make_shared<std::vector<Render>>();
+    for (int i = 0; i < maxLayers; ++i) {
+        auto *layer = layers[i];
+        if (!layer->isValid()) continue;
+        auto &original = originals[i];
+        if (!original.audio || original.revision != layer->revision) {
+            // The cycle resize can already have appended repeated audio.
+            const uint count = previousFrames ? qMin(previousFrames, layer->availableSamples)
+                                              : layer->availableSamples;
+            original.audio = std::make_shared<SamplesBuffer>(2, count);
+            std::copy_n(layer->leftChannel.data(), count, original.audio->getSamplesArray(0));
+            std::copy_n(layer->rightChannel.data(), count, original.audio->getSamplesArray(1));
+            original.rate = rate;
+            original.bpm = from;
+            original.revision = layer->revision;
+        }
+        work->push_back({i, original, {}});
+    }
+    if (work->empty()) return;
+    const auto token = ++tempoRequest;
+    stretching = true;
+    resumeAfterStretch = resume;
+    emit stateChanged();
+    auto *watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [=] {
+        watcher->deleteLater();
+        QMutexLocker audioLock(audioMutex);
+        auto lock = guardHost();
+        if (token != tempoRequest) return;
+        stretching = resumeAfterStretch = false;
+        bool valid = qAbs(qint64(frames) - intervalLenght) <= 1;
+        for (const auto &item : *work)
+            valid = valid && item.result && item.index < maxLayers &&
+                    layers[item.index]->revision == item.source.revision;
+        if (!valid) {
+            emit stateChanged();
+            return;
+        }
+        for (const auto &item : *work) {
+            auto *layer = layers[item.index];
+            // Swap the finished channels under the audio lock. Old storage
+            // is released with the worker result after leaving the lock.
+            layer->leftChannel.swap(item.result->samples[0]);
+            layer->rightChannel.swap(item.result->samples[1]);
+            layer->availableSamples = intervalLenght;
+            layer->peaksCache.clear();
+            layer->lastSamplesPerPeak = layer->lastCacheComputationSample = 0;
+            if (!layer->stretchOrigin.load()) layer->stretchOrigin = item.source.bpm;
+        }
+        renderedBpm = to;
+        setChanged(true);
+        if (resume && activated) play();
+        emit cycleLengthChanged();
+        emit stateChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([work, frames, rate, to] {
+        for (auto &item : *work) {
+            const auto &base = item.source;
+            auto input = base.audio;
+            if (base.rate != rate) {
+                const int length = qMax(1, qRound(double(input->getFrameLenght()) * rate / base.rate));
+                auto converted = std::make_shared<SamplesBuffer>(2, length);
+                for (int c = 0; c < 2; ++c)
+                    SimpleResampler().process(input->getSamplesArray(c), input->getFrameLenght(),
+                                              converted->getSamplesArray(c), length);
+                input = converted;
+            }
+            // BPI is independent. Repeat or truncate the pitch-preserved take.
+            int length = qMax(1, qRound(double(input->getFrameLenght()) * base.bpm / to));
+            if (qAbs(qint64(length) - frames) <= 1 && base.bpm != to) length = int(frames);
+            auto output = stretchTempo(*input, length, rate);
+            // Adjacent rounded VST3 cycles may differ by one sample.
+            if (uint(length) <= frames) {
+                output->setFrameLenght(frames + 1);
+                for (int c = 0; c < 2; ++c) {
+                    auto *samples = output->getSamplesArray(c);
+                    for (uint i = length; i <= frames; ++i) samples[i] = samples[i % length];
+                }
+            }
+            for (auto &channel : output->samples) channel.resize(frames + 1);
+            item.result = output;
+        }
+    }));
+}
+
 void Looper::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
 {
     auto hostLock = guardHost();
@@ -835,13 +970,15 @@ QMap<Looper::PlayingOption, bool> Looper::getDefaultSupportedPlayingOptions(Loop
     return options;
 }
 
-QList<SamplesBuffer> Looper::getLayersSamples() const
+QList<SamplesBuffer> Looper::getLayersSamples(bool keepSlots) const
 {
     auto hostLock = guardHost();
     QList<SamplesBuffer> layersList;
     for (uint layer = 0; layer < maxLayers; ++layer) {
         if (layerIsValid(layer)) { // not empty?
             layersList.append(layers[layer]->getAllSamples());
+        } else if (keepSlots) {
+            layersList.append(SamplesBuffer(2, 0));
         }
     }
 
@@ -859,7 +996,7 @@ void Looper::setChanged(bool changed)
 bool Looper::canSave() const
 {
     auto hostLock = guardHost();
-    if (!changed || isWaitingToRecord() || isRecording())
+    if (stretching || (!changed && !stretchOrigin()) || isWaitingToRecord() || isRecording())
         return false;
 
     for (int l = 0; l < maxLayers; ++l) {
@@ -880,6 +1017,7 @@ void Looper::setLayerSamples(quint8 layer, const SamplesBuffer &samples, bool po
 {
     auto hostLock = guardHost();
     if (layer < maxLayers) {
+        originals[layer] = Original();
         layers[layer]->setSamples(samples);
         layers[layer]->setPanContext(panLaw, postPan);
     }

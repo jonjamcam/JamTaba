@@ -11,6 +11,7 @@ namespace audio {
 class SamplesBuffer
 {
     friend class AudioNodeProcessor;
+    friend class Looper;
 
 private:
     unsigned int channels;

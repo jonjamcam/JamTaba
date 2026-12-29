@@ -9,12 +9,12 @@
 using audio::WaveFileWriter;
 using audio::SamplesBuffer;
 
-void WaveFileWriter::write(const QString &filePath, const SamplesBuffer &buffer, quint32 sampleRate, quint8 bitDepth)
+bool WaveFileWriter::write(const QString &filePath, const SamplesBuffer &buffer, quint32 sampleRate, quint8 bitDepth)
 {
     QFile wavFile(filePath);
     if (!wavFile.open(QFile::WriteOnly)) {
         qCritical() << "Failed to create WAV file ..." << filePath;
-        return;
+        return false;
     }
 
     const uint samples = buffer.getFrameLenght();
@@ -66,5 +66,5 @@ void WaveFileWriter::write(const QString &filePath, const SamplesBuffer &buffer,
             }
         }
     }
-
+    return out.status() == QDataStream::Ok && wavFile.flush();
 }

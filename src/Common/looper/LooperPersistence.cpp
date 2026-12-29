@@ -9,6 +9,8 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QJsonDocument>
 #include <QFileInfo>
+#include <QSaveFile>
+#include <QTemporaryDir>
 #include <climits>
 
 using audio::LoopInfo;
@@ -54,13 +56,14 @@ QString LoopInfo::toString(bool showBpm) const
     return text;
 }
 
-void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan)
+void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan, bool empty)
 {
     LoopLayerInfo layerInfo;
     layerInfo.locked = isLocked;
     layerInfo.gain = gain;
     layerInfo.pan = pan;
     layerInfo.postPan = postPan;
+    layerInfo.empty = empty;
     layers.append(layerInfo);
 }
 
@@ -83,28 +86,32 @@ QList<quint8> LoopSaver::getLockedLayers(Looper *looper)
     return lockedLayers;
 }
 
-void LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth)
+bool LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth)
 {
+    if (savePath.isEmpty() || loopFileName.isEmpty() || loopFileName == "." || loopFileName == ".."
+        || QFileInfo(loopFileName).fileName() != loopFileName || looper->isStretching())
+        return false;
     QDir loopDir(QDir(savePath).absoluteFilePath(loopFileName));
+    if (QFileInfo(loopDir.absolutePath()).isSymLink()) return false;
     if (!loopDir.exists()) {
         if (!loopDir.mkpath(".")) {
             qCritical() << "Error creating loop dir" << loopDir;
+            return false;
         }
     }
 
-    QList<SamplesBuffer> layersSamples = looper->getLayersSamples();
+    QTemporaryDir stage(loopDir.filePath(".save-XXXXXX"));
+    if (!stage.isValid()) return false;
+    QDir temp(stage.path());
+    QList<SamplesBuffer> layersSamples = looper->getLayersSamples(true);
     for (int layer = 0; layer < layersSamples.size(); ++layer) {
-        LoopSaver::saveSamplesToDisk(savePath,
-                                     loopFileName,
-                                     layersSamples.at(layer),
-                                     layer,
-                                     encodeInOggVorbis,
-                                     vorbisQuality,
-                                     sampleRate,
-                                     bitDepth);
+        if (!layersSamples.at(layer).getFrameLenght()) continue;
+        if (!saveSamplesToDisk(stage.path(), layersSamples.at(layer), layer,
+                               encodeInOggVorbis, vorbisQuality, sampleRate, bitDepth))
+            return false;
     }
 
-    QFile jsonFile(QDir(savePath).absoluteFilePath(loopFileName) + ".json");
+    QSaveFile jsonFile(QDir(savePath).absoluteFilePath(loopFileName) + ".json");
     if (jsonFile.open(QIODevice::WriteOnly)) {
         QJsonObject root;
         root["bpm"] = static_cast<int>(bpm);
@@ -116,6 +123,7 @@ void LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encod
         QJsonArray layers;
         for (quint8 l = 0; l < looper->getLayers(); ++l) {
             QJsonObject layer;
+            layer["empty"] = !layersSamples.at(l).getFrameLenght();
             layer["locked"] = looper->layerIsLocked(l);
             layer["gain"] = Utils::poweredGainToLinear(looper->getLayerGain(l));
             layer["pan"] = looper->getLayerPan(l);
@@ -125,36 +133,64 @@ void LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encod
         root["layers"] = layers;
 
         QJsonDocument doc(root);
-        jsonFile.write(doc.toJson());
+        const auto bytes = doc.toJson();
+        if (jsonFile.write(bytes) != bytes.size()) return false;
     } else {
-        qCritical() << jsonFile.errorString();
+        return false;
     }
 
-    looper->setChanged(false);
+    // Replace only the loop's own files. Keep previous layers until the
+    // metadata commit succeeds, including when saving to a nearly full disk.
+    QStringList installed, backups;
+    auto rollback = [&] {
+        for (const auto &name : installed) loopDir.remove(name);
+        for (const auto &name : backups)
+            if (!QFile::rename(temp.filePath(name + ".bak"), loopDir.filePath(name))) {
+                stage.setAutoRemove(false);
+                qCritical() << "Recover loop backup from" << stage.path();
+            }
+        return false;
+    };
+    for (int i = 0; i < layersSamples.size(); ++i) {
+        const auto name = QString("layer_%1").arg(i) + (encodeInOggVorbis ? ".ogg" : ".wav");
+        if (loopDir.exists(name)) {
+            const QFileInfo existing(loopDir.filePath(name));
+            if (!existing.isFile() || existing.isSymLink()) return rollback();
+            if (!QFile::rename(loopDir.filePath(name), temp.filePath(name + ".bak"))) return rollback();
+            backups << name;
+        }
+        if (temp.exists(name)) {
+            if (!QFile::rename(temp.filePath(name), loopDir.filePath(name))) return rollback();
+            installed << name;
+        }
+    }
+    if (!jsonFile.commit()) return rollback();
+    looper->acceptTempoChanges();
+    return true;
 }
 
-void LoopSaver::saveSamplesToDisk(const QString &savePath, const QString &loopFileName, const SamplesBuffer &buffer, quint8 layerIndex, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth)
+bool LoopSaver::saveSamplesToDisk(const QString &savePath, const SamplesBuffer &buffer, quint8 layerIndex, bool encodeInOggVorbis, float vorbisQuality, uint sampleRate, quint8 bitDepth)
 {
-    Q_ASSERT(!loopFileName.isEmpty() && !loopFileName.isNull());
     Q_ASSERT(layerIndex < MAX_LOOP_LAYERS);
     Q_ASSERT(!savePath.isEmpty());
 
     if (!encodeInOggVorbis) {
         WaveFileWriter waveFileWriter;
-        QString filePath = QDir(savePath).absoluteFilePath(loopFileName +"/layer_" + QString::number(layerIndex) + ".wav");
-        waveFileWriter.write(filePath, buffer, sampleRate, bitDepth);
+        QString filePath = QDir(savePath).absoluteFilePath("layer_" + QString::number(layerIndex) + ".wav");
+        return waveFileWriter.write(filePath, buffer, sampleRate, bitDepth);
     }
     else {
         vorbis::Encoder encoder(2, sampleRate, vorbisQuality);
         QByteArray encodedData = encoder.encode(buffer);
         encodedData.append(encoder.finishIntervalEncoding());
-        QString filePath = QDir(savePath).absoluteFilePath(loopFileName +"/layer_" + QString::number(layerIndex) + ".ogg");
+        QString filePath = QDir(savePath).absoluteFilePath("layer_" + QString::number(layerIndex) + ".ogg");
         QFile oggFile(filePath);
         if (oggFile.open(QFile::WriteOnly)) {
-            oggFile.write(encodedData);
+            return !encodedData.isEmpty() && oggFile.write(encodedData) == encodedData.size() && oggFile.flush();
         }
         else {
             qCritical() << "Can't write in the file " << filePath;
+            return false;
         }
     }
 }
@@ -178,13 +214,14 @@ void LoopLoader::load(LoopInfo loopInfo, Looper *looper, uint currentSampleRate,
 
     looper->stop();
     looper->setMode(static_cast<Looper::Mode>(loopInfo.getLooperMode()));
-    looper->setLayers(loopInfo.getLayersCount());
+    looper->setLayers(loopInfo.getLayersCount(), true);
 
     bool audioIsEncoded = loopInfo.audioIsEncoded();
     QList<LoopLayerInfo> layersInfo = loopInfo.getLayersInfo();
     for (quint8 layer = 0; layer < layersInfo.size() && layer < MAX_LOOP_LAYERS; ++layer) {
         SamplesBuffer samples(2, samplesPerInterval);
-        bool loadResult = LoopLoader::loadLoopLayerSamples(loadPath, loopInfo.getName(), layer, audioIsEncoded, currentSampleRate, samples);
+        if (layersInfo.at(layer).empty) samples.setFrameLenght(0);
+        bool loadResult = layersInfo.at(layer).empty || LoopLoader::loadLoopLayerSamples(loadPath, loopInfo.getName(), layer, audioIsEncoded, currentSampleRate, samples);
         if (loadResult) {
             looper->setLayerSamples(layer, samples, layersInfo.at(layer).postPan);
             bool layerIsLocked = layersInfo.at(layer).locked;
@@ -306,7 +343,7 @@ LoopInfo LoopLoader::loadLoopInfo(const QString &loopFilePath)
                 bool isLocked = layer.contains("locked") ? layer["locked"].toBool() : false;
                 float gain = layer.contains("gain") ? layer["gain"].toDouble() : 1.0;
                 float pan = layer.contains("pan") ? layer["pan"].toDouble() : 0.0;
-                loopInfo.addLayer(isLocked, gain, pan, layer.value("postPan").toBool(false));
+                loopInfo.addLayer(isLocked, gain, pan, layer.value("postPan").toBool(false), layer.value("empty").toBool());
             }
         }
         else { // using old loop file format

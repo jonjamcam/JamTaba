@@ -11,6 +11,9 @@ class SamplesBuffer;
 
 class LooperLayer
 {
+    friend class Looper;
+    quint64 revision = 0;
+    std::atomic<int> stretchOrigin{0};
 public:
     void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
 

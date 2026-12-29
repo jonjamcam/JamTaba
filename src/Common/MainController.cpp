@@ -236,6 +236,7 @@ void MainController::connectInNinjamServer(const ServerInfo &server)
     ninjamController.reset(newNinjamController);
 
     setupNinjamControllerSignals();
+    loopBpm = server.getBpm();
 
     if (mainWindow)
         mainWindow->enterInRoom(login::RoomInfo(server.getHostName(), server.getPort(), server.getMaxUsers(),
@@ -306,11 +307,17 @@ void MainController::updateBpi(int newBpi)
 
 void MainController::updateBpm(int newBpm)
 {
-    Q_UNUSED(newBpm);
-
-    if (isPlayingInNinjamRoom()) {
-        for (auto inputTrack: inputTracks.values())
-            inputTrack->getLooper()->stop(); // looper is stopped when BPM is changed because the recorded material will be out of sync
+    const int previous = loopBpm;
+    loopBpm = newBpm;
+    if (!isPlayingInNinjamRoom() || previous == newBpm || previous <= 0) return;
+    QMutexLocker locker(&mutex);
+    const uint oldFrames = uint(60.0 * getSampleRate() * ninjamController->getCurrentBpi() / previous);
+    for (auto inputTrack : inputTracks) {
+        auto *loop = inputTrack->getLooper();
+        if (getLooperTimeStretch())
+            loop->changeTempo(previous, newBpm, int(getSampleRate()), oldFrames, &mutex);
+        else
+            loop->stop();
     }
 }
 

@@ -338,6 +338,7 @@ void LooperWindow::connectLooperSignals()
 {
     connect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
     connect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
+    connect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateDrawings);
     connect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     connect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     connect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);
@@ -352,6 +353,7 @@ void LooperWindow::disconnectLooperSignals()
 {
     disconnect(looper, &Looper::stateChanged, this, &LooperWindow::updateControls);
     disconnect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateBeatsPerInterval);
+    disconnect(looper, &Looper::cycleLengthChanged, this, &LooperWindow::updateDrawings);
     disconnect(looper, &Looper::layerChanged, this, &LooperWindow::updateControls);
     disconnect(looper, &Looper::maxLayersChanged, this, &LooperWindow::handleNewMaxLayers);
     disconnect(looper, &Looper::modeChanged, this, &LooperWindow::handleModeChanged);
@@ -564,11 +566,12 @@ void LooperWindow::updateControls()
 {
     if (looper) {
         ui->buttonRec->setChecked(looper->isRecording() || looper->isWaitingToRecord());
-        ui->buttonRec->setEnabled(looper->canRecord());
+        ui->buttonRec->setEnabled(!looper->isStretching() && looper->canRecord());
 
         ui->buttonPlay->setChecked(looper->isPlaying());
         bool canEnablePlayButton = !looper->isWaitingToRecord() && !looper->isRecording();
-        ui->buttonPlay->setEnabled(canEnablePlayButton);
+        ui->buttonPlay->setEnabled(!looper->isStretching() && canEnablePlayButton);
+        ui->buttonPlay->setToolTip(looper->isStretching() ? tr("Time-stretching…") : tr("Play / Stop"));
 
         ui->comboBoxPlayMode->setEnabled(looper->isPlaying() || looper->isStopped());
         ui->labelPlayMode->setEnabled(ui->comboBoxPlayMode->isEnabled());
@@ -576,7 +579,7 @@ void LooperWindow::updateControls()
         updateMaxLayersControls();
 
         ui->saveButton->setEnabled(looper->canSave());
-        ui->loadButton->setEnabled(looper->isStopped());
+        ui->loadButton->setEnabled(!looper->isStretching() && looper->isStopped());
 
         ui->resetButton->setEnabled(looper->isStopped() || looper->isPlaying());
 
@@ -835,32 +838,44 @@ void LooperWindow::showSaveDialogs()
     if(!looper || (!roomFrames && !mainController->isPlayingInNinjamRoom()))
         return;
 
+    const auto settings = mainController->getSettings();
+    const QString savePath = settings.getLooperSavePath();
+    const QString title = tr("Save loop");
     QString loopFileName = looper->getLoopName();
-    QString originalLoopName = loopFileName;
-
-    // show the save dialog
-    const QString title = tr("Saving looper layers ...");
-    bool dialogAccepted;
-    loopFileName = QInputDialog::getText(this, title, tr("Loop file name:"), QLineEdit::Normal, QString(loopFileName), &dialogAccepted);
-
-    if (!dialogAccepted || loopFileName.isEmpty()) {
-        qDebug() << "Save looper dialog canceled";
-        return; // user canceled or deleted the loop file name
-    }
-
-    // user is overwriting?
-    if (loopFileName == originalLoopName) {
-        QString text = tr("Loop file already exists. Do you want to overwrite?");
-        int button = QMessageBox::question(this, title, text,  QMessageBox::Yes|QMessageBox::Default, QMessageBox::No|QMessageBox::Escape);
-        if (button != QMessageBox::Yes) {
-            qDebug() << "Overwrite looper dialog canceled";
-            return; // user canceled the overwrite dialog
+    for (;;) {
+        bool accepted = false;
+        loopFileName = QInputDialog::getText(this, title, tr("Loop file name:"),
+                                             QLineEdit::Normal, loopFileName, &accepted).trimmed();
+        if (!accepted || !looper || loopFileName.isEmpty()) return;
+        loopFileName = file::sanitizeFileName(loopFileName);
+        if (loopFileName == "." || loopFileName == "..") continue;
+        const QString path = QDir(savePath).absoluteFilePath(loopFileName);
+        if (!QFileInfo::exists(path + ".json") && !QFileInfo::exists(path)) break;
+        if (!looper->canSave()) return;
+        const int origin = looper->stretchOrigin();
+        const int renderedBpm = looper->stretchBpm();
+        QString warning = tr("Replace the existing loop “%1”?").arg(loopFileName);
+        if (origin) {
+            warning += "\n\n" + tr("This loop has been time-stretched since it was loaded, recorded or saved. "
+                "Source tempo: %1 BPM. Current render: %2 BPM. Replacing the file will overwrite "
+                "the original audio, even if you returned to the original tempo.")
+                .arg(origin).arg(looper->stretchBpm());
         }
+        QMessageBox box(QMessageBox::Warning, origin ? tr("Time-stretched loop") : title,
+                        warning, QMessageBox::Cancel, this);
+        box.setTextFormat(Qt::PlainText);
+        auto *saveAs = box.addButton(tr("Save As…"), QMessageBox::ActionRole);
+        auto *replace = box.addButton(tr("Replace"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(saveAs);
+        box.exec();
+        if (!looper) return;
+        if (box.clickedButton() == saveAs) continue;
+        if (box.clickedButton() != replace) return;
+        if (looper->stretchOrigin() != origin || looper->stretchBpm() != renderedBpm) continue;
+        break;
     }
-
-    auto settings = mainController->getSettings();
+    if (!looper->canSave() || (!roomFrames && !mainController->isPlayingInNinjamRoom())) return;
     auto ninjamController = mainController->getNinjamController();
-    QString savePath = settings.getLooperSavePath();
     bool encodeInOggVorbis = mainController->getLooperAudioEncodingFlag();
     float vorbisQuality = settings.getEncodingQuality();
     uint sampleRate = mainController->getSampleRate();
@@ -870,8 +885,11 @@ void LooperWindow::showSaveDialogs()
 
     LoopSaver loopSaver(savePath, looper);
 
-    loopFileName = file::sanitizeFileName(loopFileName);
-    loopSaver.save(loopFileName, bpm, bpi, encodeInOggVorbis, vorbisQuality, sampleRate, bitDepth);
+    if (!loopSaver.save(loopFileName, bpm, bpi, encodeInOggVorbis, vorbisQuality, sampleRate, bitDepth)) {
+        QMessageBox::warning(this, title, tr("Could not save the loop. Check the folder and free disk space."));
+        return;
+    }
+    updateDrawings();
 
     looper->setLoopName(loopFileName);
 

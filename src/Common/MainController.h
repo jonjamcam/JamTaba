@@ -284,6 +284,8 @@ public:
                                  bool receiveChannel);
 
     // looper settings
+    bool getLooperTimeStretch() const { return settings.getLooperTimeStretch(); }
+    void storeLooperTimeStretch(bool enabled) { settings.setLooperTimeStretch(enabled); }
     bool getLooperPostFader() const { return looperPostFader.load(std::memory_order_relaxed); }
     void storeLooperPostFader(bool enabled) {
         settings.setLooperPostFader(enabled);
@@ -378,6 +380,7 @@ protected:
 
     QMutex mutex;
     int loopSampleRate = 0;
+    int loopBpm = 0;
 
     virtual void setupNinjamControllerSignals();
 

@@ -1138,6 +1138,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
         auto* loopController=session.plugin->getController();
         const auto loopPrefs=browserState.value("vst3Looper").toObject();
         loopController->storeLooperPostFader(loopPrefs.value("postFader").toBool(true));
+        loopController->storeLooperTimeStretch(loopPrefs.value("timeStretch").toBool(false));
         if(!loopPrefs.isEmpty()){
             loopController->storeLooperAudioEncodingFlag(loopPrefs.value("ogg").toBool());
             loopController->storeLooperBitDepth(loopPrefs.value("bits").toInt()==32?32:16);
@@ -1189,13 +1190,17 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
             button->setEnabled(false);
             for(QWidget* parent=button->parentWidget();parent && parent!=strip;parent=parent->parentWidget())
                 parent->setEnabled(true);
-            auto prepare=[&session,i](audio::Looper* engine,const RoomLoop::Grid& g){
+            auto prepare=[&session,i,loopController](audio::Looper* engine,const RoomLoop::Grid& g){
                 auto& slot=session.loops[i];
                 std::lock_guard<std::mutex> guard(slot.gate);
                 const bool bpiOnly = slot.engine == engine && slot.generation == g.generation
                     && slot.bpm == g.bpm && slot.bpi != g.bpi;
-                if(slot.engine && !bpiOnly)engine->stop();
+                const bool stretch = slot.engine == engine && slot.generation == g.generation
+                    && slot.bpm != g.bpm && loopController->getLooperTimeStretch();
+                const uint oldFrames = engine->getIntervalLenght();
+                if(slot.engine && !bpiOnly && !stretch)engine->stop();
                 engine->prepareHostCycle(uint(g.last-g.first));
+                if(stretch)engine->changeTempo(slot.bpm,g.bpm,int(loopController->getSampleRate()),oldFrames);
                 slot.renderedFrames=slot.trailingZeros=0;
                 slot.lastSpan.store(0);
                 slot.generation=g.generation;slot.edge=g.first;
@@ -1563,6 +1568,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         {"bottom",form.checkBoxRememberBottomSection},{"chat",form.checkBoxRememberChatSection}};
                     auto* folder=form.lineEditLoopsFolder;
                     auto* postFaderBox=form.checkBoxLooperPostFader;
+                    auto* stretchBox=form.checkBoxLooperTimeStretch;
                     auto* ogg=form.radioButtonLooperOggEncoding;
                     auto* wav=form.radioButtonWaveFile;
                     auto* bits=form.comboBoxBitRate;
@@ -1579,6 +1585,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                             it.value()->setChecked(memory.value(it.key(),true).toBool());
                         folder->setText(loopController->getSettings().getLooperSavePath());
                         postFaderBox->setChecked(loopController->getLooperPostFader());
+                        stretchBox->setChecked(loopController->getLooperTimeStretch());
                         ogg->setChecked(loopController->getLooperAudioEncodingFlag());
                         wav->setChecked(!ogg->isChecked());
                         bits->setEnabled(wav->isChecked());
@@ -1627,7 +1634,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     }
                     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
                     QObject::connect(form.okButton, &QPushButton::clicked, dialog,
-                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, postFaderBox, loopController, sound, firstLevel, recordingPage, recordClips, recordPath] {
+                        [dialog, servers, hint, manual, tabs = form.prefsTab, listenPage, window = preview.get(), &session, layoutTimer, folder, bits, ogg, postFaderBox, stretchBox, loopController, sound, firstLevel, recordingPage, recordClips, recordPath] {
                         QVariantMap urls;
                         for (int i = 0; i < servers->count(); ++i) {
                             const auto text = servers->itemData(i, Qt::UserRole + 1).toString().trimmed();
@@ -1665,9 +1672,10 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                         }
                         loopController->storeLooperFolder(path);
                         loopController->storeLooperPostFader(postFaderBox->isChecked());
+                        loopController->storeLooperTimeStretch(stretchBox->isChecked());
                         loopController->storeLooperAudioEncodingFlag(ogg->isChecked());
                         loopController->storeLooperBitDepth(bits->currentData().toInt());
-                        session.prefs.pendingLayout.insert("vst3Looper",QJsonObject{{"postFader",postFaderBox->isChecked()},{"folder",path},{"ogg",ogg->isChecked()},{"bits",bits->currentData().toInt()}});
+                        session.prefs.pendingLayout.insert("vst3Looper",QJsonObject{{"timeStretch",stretchBox->isChecked()},{"postFader",postFaderBox->isChecked()},{"folder",path},{"ogg",ogg->isChecked()},{"bits",bits->currentData().toInt()}});
                         auto prefs=window->property("roomPrefs").toMap();
                         auto* room=window->findChild<QWidget*>("vst3RoomPage");
                         if(sound->currentIndex()!=sound->property("opened").toInt()){

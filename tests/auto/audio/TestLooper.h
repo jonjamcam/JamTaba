@@ -14,6 +14,9 @@ private slots:
     void savedLoopTail();
     void retainedLoopRateChange();
     void hostBpiChange();
+    void tempoStretch();
+    void tempoSaveAndReload();
+    void tempoSuperseded();
     void layerBalance();
     void tenLayers();
     void multiBufferTest();

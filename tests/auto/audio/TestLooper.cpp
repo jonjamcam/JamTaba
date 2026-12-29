@@ -1,3 +1,6 @@
+#include <QFutureWatcher>
+#include <cmath>
+#include <QFileInfo>
 #include "TestLooper.h"
 
 #include <QString>
@@ -984,4 +987,117 @@ void TestLooper::hostBpiChange()
         for (uint i = 0; i < frames; ++i)
             QCOMPARE(audio.getSamplesArray(0)[i], float(i % 16 + 1));
     }
+}
+
+void TestLooper::tempoStretch()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    Looper loop(Looper::AllLayers, 2);
+    const int rate = 44100;
+    SamplesBuffer take(2, rate);
+    for (int i = 0; i < rate; ++i) {
+        const float x = 0.5f * std::sin(6.283185307179586 * 440 * i / rate);
+        take.set(0, i, x);
+        take.set(1, i, -x);
+    }
+    loop.startNewCycle(rate);
+    loop.setLayerSamples(1, take, true);
+    loop.setLayerLockedState(1, true);
+    loop.play();
+    int previous = 120;
+    for (int bpm : {101, 140, 120}) {
+        const uint before = loop.getIntervalLenght();
+        const uint frames = rate * 120 / bpm;
+        loop.prepareHostCycle(frames);
+        loop.changeTempo(previous, bpm, rate, before);
+        QTRY_VERIFY(!loop.isStretching());
+        QVERIFY(loop.isPlaying());
+        QVERIFY(loop.layerIsLocked(1) && loop.layerIsPostPan(1));
+        QCOMPARE(loop.stretchOrigin(1), 120);
+        QCOMPARE(loop.stretchOrigin(0), 0);
+        auto rendered = loop.getLayersSamples().first();
+        QCOMPARE(rendered.getFrameLenght(), frames);
+        int crossings = 0;
+        for (uint i = 0; i < frames; ++i) {
+            const float left = rendered.get(0, i);
+            QVERIFY(left == -rendered.get(1, i));
+            if (i && left > 0 && rendered.get(0, i - 1) <= 0) ++crossings;
+            if (bpm == 120) QVERIFY(left == take.get(0, i));
+        }
+        QVERIFY(qAbs(double(crossings) * rate / frames - 440) < 4);
+        previous = bpm;
+    }
+    LoopSaver saver(folder.path(), &loop);
+    QVERIFY(QDir(folder.path()).mkdir("blocked.json"));
+    QVERIFY(!saver.save("blocked", 120, 2, false, 0.5f, rate, 16));
+    QCOMPARE(loop.stretchOrigin(), 120);
+    QVERIFY(loop.canSave());
+    QVERIFY(saver.save("copy", 120, 2, false, 0.5f, rate, 16));
+    QVERIFY(QFileInfo::exists(folder.filePath("copy/layer_1.wav")));
+    QCOMPARE(loop.stretchOrigin(), 0);
+    QVERIFY(!loop.canSave());
+}
+
+void TestLooper::tempoSaveAndReload()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    Looper loop(Looper::AllLayers, 1);
+    loop.enableHostGuard();
+    loop.startNewCycle(44100);
+    SamplesBuffer take(2, 44100);
+    take.zero();
+    loop.setLayerSamples(0, take);
+    LoopSaver saver(dir.path(), &loop);
+    for (bool ogg : {false, true}) {
+        loop.prepareHostCycle(52920);
+        loop.changeTempo(120, 100, 44100, 44100);
+        QTRY_VERIFY(!loop.isStretching());
+        QVERIFY(loop.isStopped());
+        QCOMPARE(loop.stretchOrigin(), 120);
+        QVERIFY(saver.save("test", 100, 2, ogg, 0.5f, 44100, 16));
+        QCOMPARE(loop.stretchOrigin(), 0);
+        loop.prepareHostCycle(44100);
+        loop.changeTempo(100, 120, 44100, 52920);
+        QTRY_VERIFY(!loop.isStretching());
+        QCOMPARE(loop.stretchOrigin(), 100);
+        const auto infos = LoopLoader::loadLoopsInfo(dir.path(), 100);
+        QCOMPARE(infos.size(), 1);
+        loop.prepareHostCycle(52920);
+        LoopLoader(dir.path()).load(infos.first(), &loop, 44100, 52920);
+        QCOMPARE(loop.stretchOrigin(), 0);
+        QVERIFY(loop.layerIsValid(0));
+        loop.prepareHostCycle(44100);
+        loop.setLayerSamples(0, take);
+    }
+}
+
+void TestLooper::tempoSuperseded()
+{
+    Looper loop(Looper::AllLayers, 1);
+    loop.enableHostGuard();
+    loop.prepareHostCycle(44100);
+    SamplesBuffer take(2, 44100);
+    take.zero();
+    take.set(0, 2000, 0.75f);
+    loop.setLayerSamples(0, take);
+    loop.play();
+    loop.prepareHostCycle(52920);
+    loop.changeTempo(120, 100, 44100, 44100);
+    loop.prepareHostCycle(44100);
+    loop.changeTempo(100, 120, 44100, 52920);
+    QTRY_VERIFY(!loop.isStretching());
+    QCOMPARE(loop.stretchBpm(), 120);
+    QCOMPARE(loop.stretchOrigin(), 120);
+    QVERIFY(loop.isPlaying());
+    QCOMPARE(loop.getLayersSamples().first().get(0, 2000), 0.75f);
+
+    // A disconnect while the next job is pending must prevent auto-resume.
+    loop.prepareHostCycle(52920);
+    loop.changeTempo(120, 100, 44100, 44100);
+    loop.stop();
+    QTRY_VERIFY(loop.findChildren<QFutureWatcherBase *>().isEmpty());
+    QVERIFY(loop.isStopped());
+    QCOMPARE(loop.stretchBpm(), 120);
 }

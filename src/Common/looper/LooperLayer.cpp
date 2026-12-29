@@ -45,6 +45,8 @@ void LooperLayer::reset()
 
 void LooperLayer::zero()
 {
+    ++revision;
+    stretchOrigin = 0;
     setPanContext(panLaw, false);
     outputPeak.store(0.f, std::memory_order_relaxed);
     std::fill(leftChannel.begin(), leftChannel.end(), static_cast<float>(0));
@@ -127,6 +129,7 @@ void LooperLayer::prepareForNewCycle(uint samplesInNewCycle, bool isOverdubbing)
 
 void LooperLayer::overdub(const SamplesBuffer &samples, uint samplesToMix, uint startPosition)
 {
+    ++revision;
     if (!samples.isMono()) {
         float *internalChannels[] = {&(leftChannel[startPosition]), &(rightChannel[startPosition])};
         float *samplesArray[] = {samples.getSamplesArray(0), samples.getSamplesArray(1)};
@@ -198,6 +201,7 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
 
 void LooperLayer::append(const SamplesBuffer &samples, uint samplesToAppend, uint startPosition)
 {
+    ++revision;
     if (startPosition >= leftChannel.size() || startPosition >= rightChannel.size()) return;
     const uint toAppend = qMin(uint(qMin(leftChannel.size(), rightChannel.size()) - startPosition), samplesToAppend);
 

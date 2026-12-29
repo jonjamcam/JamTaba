@@ -12,6 +12,7 @@
 #include <QMap>
 #include <QMutex>
 #include <mutex>
+#include <memory>
 
 #define MAX_LOOP_LAYERS 10
 
@@ -35,6 +36,11 @@ class Looper : public QObject
 
 public:
     void convertSampleRate(uint oldRate, uint newRate, uint cycleFrames);
+    void changeTempo(int from, int to, int rate, uint previousFrames, QMutex *audioMutex = nullptr);
+    void acceptTempoChanges();
+    int stretchOrigin(int index = -1) const;
+    int stretchBpm() const { return renderedBpm; }
+    bool isStretching() const { return stretching; }
 
     enum Mode
     {
@@ -97,7 +103,7 @@ public:
     float getLayerGain(quint8 layer) const;
     float getLayerPan(quint8 layer) const;
 
-    QList<SamplesBuffer> getLayersSamples() const;
+    QList<SamplesBuffer> getLayersSamples(bool keepSlots = false) const;
 
     static QString getModeString(Mode mode);
 
@@ -180,6 +186,16 @@ signals:
 
 private:
     bool hostGuarded=false;
+    struct Original {
+        std::shared_ptr<SamplesBuffer> audio;
+        int rate = 0, bpm = 0;
+        quint64 revision = 0;
+    };
+    Original originals[MAX_LOOP_LAYERS];
+    quint64 tempoRequest = 0;
+    bool resumeAfterStretch = false;
+    std::atomic<bool> stretching{false};
+    int renderedBpm = 0;
     mutable std::recursive_mutex hostGate;
     std::unique_lock<std::recursive_mutex> guardHost() const {
         std::unique_lock<std::recursive_mutex> lock(hostGate,std::defer_lock);
