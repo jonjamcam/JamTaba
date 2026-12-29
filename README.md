@@ -4,6 +4,17 @@ Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) serve
 
 **Building from source?** The default branch, `master`, now contains Jamtaba Classic (formerly Revival). [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) or read the [user guide](https://github.com/jonjamcam/JamTaba/wiki). Use `develop` for work in progress. The [pre-Classic snapshot](https://github.com/jonjamcam/JamTaba/tree/pre-classic-master) preserves the previous default branch.
 
+## RC1 preview
+
+The [RC1 test branch](https://github.com/jonjamcam/JamTaba/tree/revival-build-64) includes the following looper changes for standalone and Windows VST3. The beta downloads below predate these changes.
+
+- **Record with the live input muted.** Boost feeds both recording modes. Post includes the input fader and pan by default. Pre skips them. Input mute silences the live path while the looper keeps recording. Turn **Transmit** off to keep playback private.
+- **Follow a tempo vote.** Automatic time-stretching is on by default. Amber marks unsaved stretched audio. Use **Save As…** to keep the original. A BPI-only change repeats or shortens the phrase to fit the interval.
+- **Switch layers on the beat.** Arming another slot keeps a blinking layer mute pending until the interval ends. Previous layers remain audible during count-in and overdubbing unless muted.
+- **Keep loops in time.** Standalone converts retained layers when the device sample rate changes. VST3 keeps playing across BPI-only votes.
+
+[Audio signal flow](https://github.com/jonjamcam/JamTaba/wiki/Audio-Signal-Flow) · [Looper walkthrough](https://github.com/jonjamcam/JamTaba/wiki/Looper-and-Monitoring) · [Moving to Classic](https://github.com/jonjamcam/JamTaba/wiki/Revival-Changes)
+
 ## Current downloads
 
 These published beta packages predate Classic. Their features and settings folders can differ from a current source build.
