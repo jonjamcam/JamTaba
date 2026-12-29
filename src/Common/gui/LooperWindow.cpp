@@ -236,8 +236,11 @@ void LooperWindow::updateDrawings()
     // Drain every layer, including hidden slots, to avoid replaying old peaks.
     for (auto it = layerViews.cbegin(); it != layerViews.cend(); ++it) {
         const float peak = looper->takeLayerPeak(it.key());
-        if (it.value().wavePanel->isVisible())
-            it.value().controlsLayout->gainSlider->setPeak(peak, 0.f);
+        if (it.value().wavePanel->isVisible()) {
+            auto controls = it.value().controlsLayout;
+            controls->gainSlider->setPeak(peak, 0.f);
+            controls->refreshFades(looper->layerFades(it.key()), looper->layerIsValid(it.key()));
+        }
     }
 
     // update peak meters
@@ -468,11 +471,50 @@ void LooperWindow::LayerControlsLayout::setMuteButtonVisibility(bool show)
     }
 }
 
+void LooperWindow::LayerControlsLayout::refreshFades(int flags, bool populated)
+{
+    fadeIn->setChecked(flags & Looper::FadeIn);
+    fadeOut->setChecked(flags & Looper::FadeOut);
+    fadeIn->setEnabled(populated);
+    fadeOut->setEnabled(populated);
+    undoFades->setEnabled(flags != 0);
+}
+
 LooperWindow::LayerControlsLayout::LayerControlsLayout(Looper *looper, quint8 layerIndex)
     : QHBoxLayout()
 {
-    const int mainLayoutSpacing = 12;
-    setSpacing(mainLayoutSpacing);
+    setSpacing(6);
+    auto buttons = new QHBoxLayout();
+    buttons->setSpacing(1);
+    auto addFadeButton = [buttons](const QString &symbol, const QString &description, bool toggle) {
+        auto button = new QPushButton(symbol);
+        button->setAutoDefault(false);
+        button->setCheckable(toggle);
+        button->setFixedSize(24, 24);
+        button->setToolTip(description);
+        button->setAccessibleName(description);
+        button->setStyleSheet("QPushButton { padding: 0; } QPushButton:checked {"
+                              " background-color: palette(highlight); color: palette(highlighted-text);"
+                              " border: 1px solid palette(highlighted-text); }");
+        buttons->addWidget(button);
+        return button;
+    };
+    fadeIn = addFadeButton(QStringLiteral("\u25e2"), tr("Fade in first 2 ms"), true);
+    fadeOut = addFadeButton(QStringLiteral("\u25e3"), tr("Fade out last 2 ms"), true);
+    undoFades = addFadeButton(QStringLiteral("\u21b6"), tr("Undo both fades on this layer"), false);
+    addLayout(buttons);
+    auto apply = [this, looper, layerIndex](int flags) {
+        looper->setLayerFades(layerIndex, flags);
+        refreshFades(looper->layerFades(layerIndex), looper->layerIsValid(layerIndex));
+    };
+    auto toggle = [this, apply]() {
+        apply((fadeIn->isChecked() ? Looper::FadeIn : 0) |
+              (fadeOut->isChecked() ? Looper::FadeOut : 0));
+    };
+    connect(fadeIn, &QPushButton::clicked, this, toggle);
+    connect(fadeOut, &QPushButton::clicked, this, toggle);
+    connect(undoFades, &QPushButton::clicked, this, [apply]() { apply(0); });
+    refreshFades(looper->layerFades(layerIndex), looper->layerIsValid(layerIndex));
 
     gainSlider = new AudioSlider();
     gainSlider->setStereo(false);

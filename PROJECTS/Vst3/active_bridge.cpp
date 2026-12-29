@@ -1223,6 +1223,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
                     && slot.bpm != g.bpm && loopController->getLooperTimeStretch();
                 const uint oldFrames = engine->getIntervalLenght();
                 if(slot.engine && !bpiOnly && !stretch)engine->stop();
+                engine->setFadeRate(uint(loopController->getSampleRate()));
                 engine->prepareHostCycle(uint(g.last-g.first));
                 if(stretch)engine->changeTempo(slot.bpm,g.bpm,int(loopController->getSampleRate()),oldFrames);
                 slot.renderedFrames=slot.trailingZeros=0;

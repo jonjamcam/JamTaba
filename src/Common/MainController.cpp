@@ -697,8 +697,10 @@ void MainController::process(const audio::SamplesBuffer &in, audio::SamplesBuffe
 void MainController::syncWithNinjamIntervalStart(uint intervalLenght)
 {
     loopSampleRate = int(getSampleRate());
-    for (auto inputTrack : inputTracks.values())
+    for (auto inputTrack : inputTracks.values()) {
+        inputTrack->getLooper()->setFadeRate(loopSampleRate);
         inputTrack->startNewLoopCycle(intervalLenght);
+    }
 }
 
 audio::AudioPeak MainController::getTrackPeak(int trackID)

@@ -182,6 +182,19 @@ void Looper::setLayerGain(quint8 layerIndex, float gain)
     }
 }
 
+int Looper::layerFades(quint8 index) const
+{
+    return index < MAX_LOOP_LAYERS ? layers[index]->fades.load() : 0;
+}
+
+void Looper::setLayerFades(quint8 index, int flags)
+{
+    auto hostLock = guardHost();
+    flags &= FadeIn | FadeOut;
+    if (index < maxLayers && layers[index]->fades.exchange(flags) != flags)
+        setChanged(true);
+}
+
 void Looper::setLayerPan(quint8 layerIndex, float pan)
 {
     auto hostLock = guardHost();
@@ -783,6 +796,7 @@ void Looper::changeTempo(int from, int to, int rate, uint previousFrames, QMutex
 
 void Looper::convertSampleRate(uint oldRate, uint newRate, uint cycleFrames)
 {
+    if (newRate) setFadeRate(newRate);
     auto hostLock = guardHost();
     if (!oldRate || !newRate || oldRate == newRate || !intervalLenght)
         return;
@@ -886,7 +900,7 @@ void Looper::mixLayer(quint8 layerIndex, SamplesBuffer &samples, uint samplesToM
     LooperLayer *loopLayer = layers[layerIndex];
     samplesToMix = qMin(samplesToMix, loopLayer->getAvailableSamples());
     if (samplesToMix) {
-        loopLayer->mixTo(samples, samplesToMix, intervalPosition, mainGain); // mix buffered samples
+        loopLayer->mixTo(samples, samplesToMix, intervalPosition, mainGain, fadeFrames);
     }
 }
 

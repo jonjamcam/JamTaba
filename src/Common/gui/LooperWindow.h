@@ -91,6 +91,8 @@ private:
         AudioSlider *gainSlider;
         QLabel *labelPanL;
         QLabel *labelPanR;
+        QPushButton *fadeIn, *fadeOut, *undoFades;
+        void refreshFades(int flags, bool populated);
         BlinkableButton *muteButton;
     };
 

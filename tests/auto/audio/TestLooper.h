@@ -21,6 +21,8 @@ private slots:
     void tempoSuperseded();
     void restoreTempoAndBpi();
     void layerBalance();
+    void boundaryFades();
+    void legacyBoundaryFades();
     void tenLayers();
     void multiBufferTest();
 

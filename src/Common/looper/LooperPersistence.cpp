@@ -56,7 +56,7 @@ QString LoopInfo::toString(bool showBpm) const
     return text;
 }
 
-void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan, bool empty)
+void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan, bool empty, int fades)
 {
     LoopLayerInfo layerInfo;
     layerInfo.locked = isLocked;
@@ -64,6 +64,7 @@ void LoopInfo::addLayer(bool isLocked, float gain, float pan, bool postPan, bool
     layerInfo.pan = pan;
     layerInfo.postPan = postPan;
     layerInfo.empty = empty;
+    layerInfo.fades = fades;
     layers.append(layerInfo);
 }
 
@@ -124,6 +125,9 @@ bool LoopSaver::save(const QString &loopFileName, uint bpm, uint bpi, bool encod
         for (quint8 l = 0; l < looper->getLayers(); ++l) {
             QJsonObject layer;
             layer["empty"] = !layersSamples.at(l).getFrameLenght();
+            const int fades = looper->layerFades(l);
+            layer["fadeIn"] = bool(fades & Looper::FadeIn);
+            layer["fadeOut"] = bool(fades & Looper::FadeOut);
             layer["locked"] = looper->layerIsLocked(l);
             layer["gain"] = Utils::poweredGainToLinear(looper->getLayerGain(l));
             layer["pan"] = looper->getLayerPan(l);
@@ -224,6 +228,7 @@ void LoopLoader::load(LoopInfo loopInfo, Looper *looper, uint currentSampleRate,
         bool loadResult = layersInfo.at(layer).empty || LoopLoader::loadLoopLayerSamples(loadPath, loopInfo.getName(), layer, audioIsEncoded, currentSampleRate, samples);
         if (loadResult) {
             looper->setLayerSamples(layer, samples, layersInfo.at(layer).postPan);
+            looper->setLayerFades(layer, layersInfo.at(layer).fades);
             bool layerIsLocked = layersInfo.at(layer).locked;
             looper->setLayerLockedState(layer, layerIsLocked);
             looper->setLayerGain(layer, Utils::linearGainToPower(layersInfo.at(layer).gain));
@@ -343,7 +348,9 @@ LoopInfo LoopLoader::loadLoopInfo(const QString &loopFilePath)
                 bool isLocked = layer.contains("locked") ? layer["locked"].toBool() : false;
                 float gain = layer.contains("gain") ? layer["gain"].toDouble() : 1.0;
                 float pan = layer.contains("pan") ? layer["pan"].toDouble() : 0.0;
-                loopInfo.addLayer(isLocked, gain, pan, layer.value("postPan").toBool(false), layer.value("empty").toBool());
+                loopInfo.addLayer(isLocked, gain, pan, layer.value("postPan").toBool(false), layer.value("empty").toBool(),
+                                  (layer.value("fadeIn").toBool() ? Looper::FadeIn : 0) |
+                                  (layer.value("fadeOut").toBool() ? Looper::FadeOut : 0));
             }
         }
         else { // using old loop file format

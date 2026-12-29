@@ -10,6 +10,7 @@ The [RC1 test branch](https://github.com/jonjamcam/JamTaba/tree/revival-build-64
 
 - **Record with the live input muted.** Boost feeds both recording modes. Post includes the input fader and pan by default. Pre skips them. Input mute silences the live path while the looper keeps recording. Turn **Transmit** off to keep playback private.
 - **Follow a tempo vote.** Automatic time-stretching is on by default. Amber marks unsaved stretched audio. Use **Save As…** to keep the original. A BPI-only change repeats or shortens the phrase to fit the interval.
+- **Soften a click on one layer.** Select ◢ for a 2 ms fade-in, ◣ for a 2 ms fade-out, or both. ↶ clears both fades on that layer. Fades start off and are saved in the loop JSON. The audio files keep their original boundaries.
 - **Switch layers on the beat.** Arming another slot keeps a blinking layer mute pending until the interval ends. Previous layers remain audible during count-in and overdubbing unless muted.
 - **Keep loops in time.** Standalone converts retained layers when the device sample rate changes. VST3 keeps playing across BPI-only votes.
 

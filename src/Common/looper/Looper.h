@@ -95,6 +95,10 @@ public:
     bool isFull() const; // no empty layers
 
     void setLayerGain(quint8 layerIndex, float gain);
+    enum BoundaryFade { FadeIn = 1, FadeOut = 2 };
+    void setLayerFades(quint8 index, int flags);
+    int layerFades(quint8 index) const;
+    void setFadeRate(uint rate) { fadeFrames = qMax(1u, (rate + 250u) / 500u); }
     void setLayerPan(quint8 layerIndex, float pan);
 
     void stop();
@@ -203,6 +207,7 @@ private:
         if(hostGuarded)lock.lock();
         return lock;
     }
+    uint fadeFrames = 88; // 2 ms at 44.1 kHz until the first cycle
     uint intervalLenght; // in samples
     uint intervalPosition; // in samples
 

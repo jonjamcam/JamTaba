@@ -1,4 +1,5 @@
 #include "LooperLayer.h"
+#include "Looper.h"
 #include "audio/Resampler.h"
 #include "audio/core/SamplesBuffer.h"
 
@@ -45,6 +46,7 @@ void LooperLayer::reset()
 
 void LooperLayer::zero()
 {
+    fades = 0;
     ++revision;
     stretchOrigin = 0;
     setPanContext(panLaw, false);
@@ -173,8 +175,11 @@ void LooperLayer::reportOutputPeak(float peak)
                previous, peak, std::memory_order_relaxed)) {}
 }
 
-void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain)
+void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain, uint fadeFrames)
 {
+    const uint end = qMin(lastCycleLenght, availableSamples);
+    if (intervalPosition >= end) return;
+    samplesToMix = qMin(samplesToMix, end - intervalPosition);
     bool canMix = samplesToMix > 0 && (muteState == LooperLayer::Unmuted || muteState == LooperLayer::WaitingToMute);
     if (canMix) {
         float *internalChannels[] = {&(leftChannel[0]), &(rightChannel[0])};
@@ -186,11 +191,19 @@ void LooperLayer::mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint interv
         const float finalLeftGain = mainGain * leftGain;
         const float finalRightGain = mainGain * rightGain;
         float gains[] = {finalLeftGain, finalRightGain};
+        // Use absolute cycle offsets so ramps span callback boundaries.
+        const int flags = fades.load(std::memory_order_relaxed);
+        const uint ramp = qMin(fadeFrames, qMax(1u, end / 2));
+        const bool startFade = (flags & Looper::FadeIn) && intervalPosition < ramp;
+        const bool endFade = (flags & Looper::FadeOut) && intervalPosition + samplesToMix > end - ramp;
+        const float step = (startFade || endFade) ? 1.f / ramp : 0.f;
         float peak = 0.f;
         for (uint c = 0; c < channels; ++c) {
             for (uint s = 0; s < samplesToMix; ++s) {
                 const uint offset = s + intervalPosition;
-                const float sample = internalChannels[c][offset] * gains[c];
+                float sample = internalChannels[c][offset] * gains[c];
+                if (startFade && offset < ramp) sample *= offset * step;
+                if (endFade && offset >= end - ramp) sample *= (end - 1 - offset) * step;
                 bufferChannels[c][s] += sample;
                 peak = qMax(peak, qAbs(sample));
             }

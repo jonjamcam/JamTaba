@@ -1,3 +1,4 @@
+#include <QFile>
 #include <QFutureWatcher>
 #include <cmath>
 #include <QFileInfo>
@@ -1060,6 +1061,7 @@ void TestLooper::tempoSaveAndReload()
         QTRY_VERIFY(!loop.isStretching());
         QVERIFY(loop.isStopped());
         QCOMPARE(loop.stretchOrigin(), 120);
+        loop.setLayerFades(0, Looper::FadeOut);
         QVERIFY(saver.save("test", 100, 2, ogg, 0.5f, 44100, 16));
         QCOMPARE(loop.stretchOrigin(), 0);
         loop.prepareHostCycle(44100);
@@ -1069,7 +1071,9 @@ void TestLooper::tempoSaveAndReload()
         const auto infos = LoopLoader::loadLoopsInfo(dir.path(), 100);
         QCOMPARE(infos.size(), 1);
         loop.prepareHostCycle(52920);
+        loop.setLayerFades(0, 0);
         LoopLoader(dir.path()).load(infos.first(), &loop, 44100, 52920);
+        QCOMPARE(loop.layerFades(0), int(Looper::FadeOut));
         QCOMPARE(loop.stretchOrigin(), 0);
         QVERIFY(loop.layerIsValid(0));
         loop.prepareHostCycle(44100);
@@ -1211,5 +1215,61 @@ void TestLooper::mutedInputCapture()
             loop.mixToBuffer(out);
             checkExpectedValues(overdub ? "16,27" : "11,22", out);
         }
+    }
+}
+
+void TestLooper::boundaryFades()
+{
+    for (uint rate : {44100u, 48000u, 96000u}) {
+        Looper loop(Looper::AllLayers, 2);
+        loop.startNewCycle(512);
+        loop.setFadeRate(rate);
+        SamplesBuffer take(2, 512);
+        for (int i = 0; i < 512; ++i) {
+            take.set(0, i, 0.5f);
+            take.set(1, i, -0.25f);
+        }
+        loop.setLayerSamples(0, take);
+        loop.play();
+        QCOMPARE(loop.layerFades(0), 0);
+        const int ramp = qRound(rate * 0.002);
+        for (int flags : {1, 2, 3, 0}) {
+            loop.setLayerFades(0, flags);
+            QCOMPARE(loop.layerFades(1), 0);
+            loop.setHostPosition(0);
+            for (int offset = 0; offset < 512; offset += 32) {
+                SamplesBuffer out(2, 32);
+                out.zero();
+                loop.mixToBuffer(out);
+                for (int i = 0; i < 32; ++i) {
+                    const int pos = offset + i;
+                    float gain = 1.f;
+                    if (flags & Looper::FadeIn) gain = qMin(gain, float(pos) / ramp);
+                    if (flags & Looper::FadeOut) gain = qMin(gain, float(511 - pos) / ramp);
+                    QVERIFY(qAbs(out.get(0, i) - 0.5f * gain) < 1e-6f);
+                    QVERIFY(qAbs(out.get(1, i) + 0.25f * gain) < 1e-6f);
+                }
+            }
+        }
+        loop.setLayerFades(0, Looper::FadeIn);
+        loop.clearLayer(0);
+        QCOMPARE(loop.layerFades(0), 0);
+    }
+}
+
+void TestLooper::legacyBoundaryFades()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (const QByteArray &layers : {QByteArray("1"), QByteArray("[{}]")}) {
+        QFile file(dir.filePath("legacy.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QByteArray("{\"bpm\":120,\"bpi\":16,\"layers\":") + layers + "}");
+        file.close();
+        const auto loops = LoopLoader::loadLoopsInfo(dir.path(), 120);
+        QCOMPARE(loops.size(), 1);
+        const auto tracks = loops.first().getLayersInfo();
+        QCOMPARE(tracks.size(), 1);
+        QCOMPARE(tracks.first().fades, 0);
     }
 }

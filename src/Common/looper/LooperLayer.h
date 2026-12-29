@@ -12,6 +12,7 @@ class SamplesBuffer;
 class LooperLayer
 {
     friend class Looper;
+    std::atomic<int> fades{0};
     quint64 revision = 0;
     std::atomic<int> stretchOrigin{0};
 public:
@@ -55,7 +56,7 @@ public:
 
     SamplesBuffer getAllSamples() const;
 
-    void mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain);
+    void mixTo(SamplesBuffer &outBuffer, uint samplesToMix, uint intervalPosition, float looperMainGain, uint fadeFrames = 88);
 
     void setLocked(bool locked);
     bool isLocked() const;
