@@ -1,0 +1,46 @@
+name: Release Linux RC1
+on:
+  push:
+    branches: [codex/publish-linux-rc1-full]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: f8b4ef597892489fc274c6e68276cd3d46c57e9e
+    steps:
+      - run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/actions/runs/52575582406 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          gh api repos/$GH_REPO/actions/artifacts/18167668372/zip > candidate.zip
+          unzip candidate.zip JamTaba2-RC1-build2-x86_64.AppImage SHA256SUMS
+          sha256sum -c SHA256SUMS
+          sha256sum JamTaba2-RC1-build2-x86_64.AppImage
+          gh release create RC1-build2 --target "$SOURCE" --prerelease --title "Jamtaba Classic RC1 build 2 • Linux x86_64" JamTaba2-RC1-build2-x86_64.AppImage SHA256SUMS --notes-file /dev/stdin <<'NOTES'
+          Linux standalone and VST scanner. This build supersedes the first RC1 AppImage and includes the RC1 looper updates from revival-build-64.
+
+          - Record boosted input while the live path is muted, with Pre and Post options.
+          - Follow tempo changes with automatic time stretching. Amber indicates unsaved stretched audio.
+          - Apply or clear 2 ms layer fades and save them with the loop.
+          - Keep queued mutes when arming a new layer, monitor overdubs and resample retained loops on device rate changes.
+
+          This release candidate addresses the MIDI startup crash reported in #7. It protects open MIDI streams during device changes. MIDI polling and clock sends skip busy ports while they are being reconfigured.
+
+          Download JamTaba2-RC1-build2-x86_64.AppImage and SHA256SUMS to the same directory. Run
+
+          ```bash
+          sha256sum -c SHA256SUMS &&
+          chmod +x JamTaba2-RC1-build2-x86_64.AppImage &&
+          ./JamTaba2-RC1-build2-x86_64.AppImage
+          ```
+
+          If FUSE is unavailable, add `--appimage-extract-and-run` to the launch command.
+
+          [Automated checks](https://github.com/jonjamcam/JamTaba/actions/runs/52575582406) covered looper and audio buffer tests, 5,000 simulated MIDI restart cycles and virtual audio startup on Debian 13, Mint 22, Ubuntu 22.04 and 24.04, and Arch. Please test repeated launches with real MIDI devices connected, then change MIDI selections and verify audio, notes and clock. Feedback on Debian 13 with PipeWire is especially welcome in #7. Check Transmit and camera settings before joining a room.
+
+          No Linux VST3 DAW plug-in is included. Windows and macOS releases are unchanged.
+          NOTES
