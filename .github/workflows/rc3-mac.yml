@@ -1,0 +1,27 @@
+name: RC3 Universal installer
+on:
+  push:
+    branches: [packaging/rc3-mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 5776a9fd25822ef59f81e461afbe9a6030364edd
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: mac-bottles-e2143822-v1
+      - name: Build both architectures and validate AU, VST3 and installer
+        run: RC3_OUTPUT="$PWD/out" bash PROJECTS/mac/build-universal.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC3-macOS
+          path: out/Jamtaba-Classic-RC3-Universal.pkg
+          if-no-files-found: error
