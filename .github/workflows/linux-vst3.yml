@@ -42,11 +42,11 @@ jobs:
           cd build/linux-vst3/plugin
           cmake --build . --target linux-host -j3
           host=$(find . -type f -name linux-host -print -quit)
-          cd VST3/Release
-          timeout 90 xvfb-run -a gdb -q -batch --return-child-result -ex run -ex 'thread apply all bt 24' --args "../../$host" "$PWD/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so"
+          cd VST3/RelWithDebInfo
+          JT_VST3_TRACE=1 timeout 90 xvfb-run -a gdb -q -batch --return-child-result -ex run -ex 'thread apply all bt 24' --args "../../$host" "$PWD/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so"
           tar czf JamtabaClassic-linux-x86_64.vst3.tar.gz JamtabaClassic.vst3
       - uses: actions/upload-artifact@v4
         with:
           name: JamtabaClassic-linux-vst3-${{ matrix.distro }}
-          path: build/linux-vst3/plugin/VST3/Release/*.tar.gz
+          path: build/linux-vst3/plugin/VST3/RelWithDebInfo/*.tar.gz
           if-no-files-found: error

@@ -20,10 +20,10 @@ if [[ ! -d "$sdk/.git" ]]; then
 fi
 test "$(git -C "$sdk" rev-parse HEAD)" = 43b4e366ff84afc9b4247776acbf5e234683b77f
 (cd "$out/core" && qmake "$root/PROJECTS/Vst3/ActivePluginCore.pro" CONFIG+=release "QMAKE_CXXFLAGS_RELEASE+=-g1" && make -s -j3)
-cmake -S PROJECTS/Vst3 -B "$out/plugin" -DCMAKE_BUILD_TYPE=Release \
+cmake -S PROJECTS/Vst3 -B "$out/plugin" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DJT_FFMPEG_PREFIX="$prefix" -DVST3_SDK_ROOT="$sdk" -DPLUGIN_CORE_LIB="$out/core/libJamTabaPluginCore.a"
 cmake --build "$out/plugin" --target JamtabaClassic -j3
-bundle="$out/plugin/VST3/Release/JamtabaClassic.vst3"
+bundle="$out/plugin/VST3/RelWithDebInfo/JamtabaClassic.vst3"
 binary="$bundle/Contents/x86_64-linux/JamtabaClassic.so"
 test -s "$binary"
 ldd -r "$binary" > "$out/links.txt"

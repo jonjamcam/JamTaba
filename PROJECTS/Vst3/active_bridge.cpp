@@ -110,6 +110,10 @@ void trace32(const char* stage, int detail = 0) {
     SetLastError(saved);
 #else
     Q_UNUSED(stage); Q_UNUSED(detail);
+#ifdef __linux__
+    if (qEnvironmentVariableIsSet("JT_VST3_TRACE"))
+        std::fprintf(stderr, "Jamtaba VST3: %s %d\n", stage, detail);
+#endif
 #endif
 }
 
@@ -2254,8 +2258,14 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
     SetWindowLongPtrW(hwnd,GWL_STYLE,(GetWindowLongPtrW(hwnd,GWL_STYLE)&~WS_POPUP)|WS_CHILD);
 #elif defined(__linux__)
     // Qt wraps the DAW's XID without taking ownership of the host window.
+    if (!preview->winId()) return false;
     session.hostWindow.reset(QWindow::fromWinId(reinterpret_cast<WId>(parent)));
     if (!session.hostWindow || !preview->windowHandle()) return false;
+    // Create the QWidget backing store before changing the window hierarchy.
+    preview->setAttribute(Qt::WA_DontShowOnScreen);
+    preview->show();
+    preview->hide();
+    preview->setAttribute(Qt::WA_DontShowOnScreen, false);
     preview->windowHandle()->setParent(session.hostWindow.get());
     preview->move(0, 0);
 #else

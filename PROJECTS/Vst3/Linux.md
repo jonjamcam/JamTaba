@@ -33,4 +33,4 @@ bash PROJECTS/Vst3/build-linux.sh
 
 The script fetches Steinberg's pinned SDK. On systems with newer FFmpeg libraries it builds FFmpeg 4.4.6 in the build directory with position-independent code and libx264 enabled. Review GPL and component redistribution obligations before distributing a binary. No system libraries are replaced.
 
-The bundle is in `build/linux-vst3/plugin/VST3/Release/`. The CI test host loads the factory, activates the processor, sends 48 kHz stereo audio and embeds the editor twice under Xvfb. DAW-specific testing and live network sessions still require a real host.
+The bundle is in `build/linux-vst3/plugin/VST3/RelWithDebInfo/`. The CI test host loads the factory, activates the processor, sends 48 kHz stereo audio and embeds the editor twice under Xvfb. DAW-specific testing and live network sessions still require a real host.
