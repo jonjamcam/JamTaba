@@ -24,13 +24,22 @@ smtg_add_vst3plugin(JamtabaClassic prototype.cpp ${JAMTABA_RESOURCES})
 target_include_directories(JamtabaClassic PRIVATE "${AUDIO_CORE}" "${AUDIO_CORE}/../..")
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
-        libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
+    if(JT_FFMPEG_PREFIX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Resolve the private archives by full path. CMake can otherwise pick a
+        # newer system .so even when pkg-config found the correct .pc file.
+        pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg x264 miniupnpc)
+        foreach(lib avformat avcodec swscale swresample avutil)
+            list(APPEND JT_FFMPEG_LIBS "${JT_FFMPEG_PREFIX}/lib/lib${lib}.a")
+        endforeach()
+    else()
+        pkg_check_modules(JT_CODECS REQUIRED IMPORTED_TARGET vorbisfile vorbisenc vorbis ogg
+            libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc)
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(JamtabaClassic PRIVATE "${VST3_SDK_ROOT}/public.sdk/source/main/linuxmain.cpp")
         target_link_libraries(JamtabaClassic PRIVATE "${PLUGIN_CORE_LIB}" sdk
             Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
-            Qt5::Multimedia Qt5::MultimediaWidgets PkgConfig::JT_CODECS)
+            Qt5::Multimedia Qt5::MultimediaWidgets ${JT_FFMPEG_LIBS} PkgConfig::JT_CODECS)
         target_link_options(JamtabaClassic PRIVATE -Wl,--no-undefined)
         add_executable(linux-host EXCLUDE_FROM_ALL ../../tests/auto/LinuxVst3/host.cpp)
         target_link_libraries(linux-host PRIVATE sdk X11 dl)

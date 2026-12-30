@@ -57,7 +57,7 @@ Windows standalone and VST3 have been tested with RC2. Linux passed automated st
 ## Documentation and source
 
 - [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) · [Standalone plug-in hosting](PROJECTS/Standalone/VST3-HOST.md)
-- [Windows VST3](PROJECTS/Vst3/README.md) · [macOS builds](PROJECTS/mac/README.md)
+- [Linux VST3](PROJECTS/Vst3/Linux.md) · [Windows VST3](PROJECTS/Vst3/README.md) · [macOS builds](PROJECTS/mac/README.md)
 - [User manual](https://github.com/jonjamcam/JamTaba/wiki)
 - [RC2 source](https://github.com/jonjamcam/JamTaba/tree/RC2) · [Build records](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-builds.txt) · [Windows installer source](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-Windows-Installer-Source.zip)
 - [Pre-Classic snapshot](https://github.com/jonjamcam/JamTaba/tree/pre-classic-master)
