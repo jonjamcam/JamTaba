@@ -119,3 +119,16 @@ notification stop and large fonts. Live stream duration is unknown.
 ## Inline player
 
 The selected card swaps its stats for playback feedback in a reserved space. Listen becomes Stop in place. A separate Stop control appears below the list only when a refresh omits the active room. Verify switching between distant rooms while scrolled on the G20.
+
+## JTL-005 unattended playback
+
+Implemented two monotonic deadlines in RadioService. Handler callbacks use the
+existing MediaPlayer partial wake lock during playback. No polling, exact alarm
+permission, sensors or screen wake. Stop releases MediaPlayer and audio focus.
+Preferences store durations only. TimerChecks simulates warning, expiry,
+extension, stale notification actions, disabled limits and room changes.
+
+Pending device checks: set protection to 30 minutes, lock the screen, inspect the
+silent countdown after 25 minutes, extend and then test expiry in another session.
+Check sleep across room switches, Android 13 notification denial, and Motorola
+battery management. System suspension can delay callbacks.

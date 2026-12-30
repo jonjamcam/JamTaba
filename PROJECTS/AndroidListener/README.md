@@ -24,6 +24,23 @@ notification to stop. Focus loss and headphone disconnect stop playback. Android
 13+ may hide the notification without notification permission. Saved arbitrary
 rooms have no direct playback yet.
 
+## Listening timers
+
+Tap the clock by the title to set either timer to Off, 30 minutes, or 1, 2, 4, 6 or 8 hours.
+Save applies changes now and remembers the durations for future sessions.
+
+- Sleep defaults to Off. Its countdown continues across room switches.
+- Unattended playback defaults to 6 hours. Switching rooms restarts this limit.
+  Five minutes before this limit, expand the silent playback notification for
+  **Continue listening** (another full unattended period) or **Stop now**.
+- The earlier deadline wins. If sleep is first or tied, playback stops without
+  an unattended warning. Continuing never extends the sleep timer.
+- Timers start when connecting. Changing a duration restarts that timer only.
+  Stopping playback ends the session. A new session starts fresh.
+
+Allow notifications on Android 13+ to see the warning. System notification
+settings can hide it. Automatic disconnection still works without permission.
+
 ## Roadmap
 
 | Item | Source status and remaining work |
@@ -32,7 +49,7 @@ rooms have no direct playback yet.
 | JTL-002 | Ninbot radio directory enabled. Cockos directory fallback enabled. Test failures and timeouts on device. |
 | JTL-003 | Snapshot occupancy, tempo and names implemented. Continuous updates pending. |
 | JTL-004 | Radio preview, receive parser, Android Vorbis decoder and 48 kHz stereo mixer with linear resampling. Direct login, license consent, subscription, live scheduling and output pending. |
-| JTL-005 | Foreground radio service and audio focus implemented. Validate screen-off playback, interruptions and notification controls. |
+| JTL-005 | Foreground radio, audio focus and listening timers implemented. Validate screen-off playback, interruptions and notification controls. |
 | JTL-006 | Favorite controls removed. Earlier preferences preserved. |
 | JTL-007 | Public MSG parsing only. Playback-aligned queue and interface pending. |
 | JTL-008 | Deferred until a public, optional community source and privacy model are identified. |

@@ -72,6 +72,66 @@ public final class MainActivity extends Activity {
         return view;
     }
 
+    private static final int[] MINUTES = {0, 30, 60, 120, 240, 360, 480};
+    private static final String[] DURATIONS = {"Off", "30 minutes", "1 hour", "2 hours",
+            "4 hours", "6 hours", "8 hours"};
+
+    private Spinner duration(LinearLayout panel, String title, int minutes) {
+        TextView heading = label(title, 16, MINT, true);
+        heading.setPadding(0, dp(16), 0, 0);
+        panel.addView(heading);
+        Spinner options = new Spinner(this);
+        options.setId(View.generateViewId());
+        heading.setLabelFor(options.getId());
+        options.setMinimumHeight(dp(48));
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, DURATIONS);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        options.setAdapter(adapter);
+        for (int i = 0; i < MINUTES.length; i++) {
+            if (minutes == MINUTES[i]) options.setSelection(i);
+        }
+        panel.addView(options);
+        return options;
+    }
+
+    private void showTimers() {
+        SharedPreferences prefs = getSharedPreferences(SessionTimers.PREFS, MODE_PRIVATE);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout panel = column();
+        panel.setPadding(dp(24), 0, dp(24), dp(12));
+        scroll.addView(panel);
+        Spinner sleep = duration(panel, "Sleep timer", prefs.getInt(SessionTimers.SLEEP, 0));
+        panel.addView(label("Stops playback after this much time, even if you switch rooms.", 14, MUTED, false));
+        Spinner limit = duration(panel, "Unattended playback",
+                prefs.getInt(SessionTimers.LIMIT, SessionTimers.DEFAULT_LIMIT));
+        panel.addView(label("Switching rooms restarts this limit. A silent notification lets you continue five minutes before it ends.", 14, MUTED, false));
+        TextView note = label("Settings apply to this session and future sessions. The earlier timer wins.", 14, WHITE, false);
+        note.setPadding(0, dp(16), 0, 0);
+        panel.addView(note);
+        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            panel.addView(label("Notifications are off. Playback will stop without a warning.", 14, 0xffffce82, false));
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Listening timers")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    int unattended = MINUTES[limit.getSelectedItemPosition()];
+                    prefs.edit().putInt(SessionTimers.SLEEP, MINUTES[sleep.getSelectedItemPosition()])
+                            .putInt(SessionTimers.LIMIT, unattended).apply();
+                    if (unattended > 0) requestWarnings();
+                }).show();
+    }
+
+    private void requestWarnings() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 10);
+        }
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = column();
@@ -94,7 +154,15 @@ public final class MainActivity extends Activity {
         TextView title = label(getApplicationInfo().loadLabel(getPackageManager()).toString(), 23, WHITE, true);
         title.setLetterSpacing(0.05f);
         title.setPadding(dp(10), 0, 0, 0);
-        brand.addView(title);
+        brand.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton clock = new ImageButton(this);
+        clock.setImageResource(android.R.drawable.ic_lock_idle_alarm);
+        clock.setColorFilter(MINT);
+        clock.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44888888),
+                surface(PANEL, 24), null));
+        clock.setContentDescription("Listening timers");
+        clock.setOnClickListener(v -> showTimers());
+        brand.addView(clock, new LinearLayout.LayoutParams(dp(48), dp(48)));
         root.addView(brand);
 
         ScrollView scroll = new ScrollView(this);
@@ -161,7 +229,15 @@ public final class MainActivity extends Activity {
         Playback state = RadioService.playback;
         Button listen = button("Listen", MINT, INK, () -> {
             if (key.equals(state.room())) stopRadio();
-            else startForegroundService(new Intent(this, RadioService.class).putExtra("room", key));
+            else {
+                startForegroundService(new Intent(this, RadioService.class).putExtra("room", key));
+                SharedPreferences prefs = getSharedPreferences(SessionTimers.PREFS, MODE_PRIVATE);
+                if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked", false)
+                        && prefs.getInt(SessionTimers.LIMIT, SessionTimers.DEFAULT_LIMIT) > 0) {
+                    prefs.edit().putBoolean("asked", true).apply();
+                    requestWarnings();
+                }
+            }
         });
         listen.setMinWidth((int)Math.ceil(listen.getPaint().measureText("Listen")) + dp(34));
         heading.addView(listen);

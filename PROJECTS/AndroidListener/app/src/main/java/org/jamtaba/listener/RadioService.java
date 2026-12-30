@@ -13,7 +13,34 @@ public final class RadioService extends Service {
     private boolean started;
     private static final String CHANNEL = "radio";
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SessionTimers timers = new SessionTimers();
+    private final Runnable timerTick = this::schedule;
+    private final Runnable timeout = this::fail;
+    private SharedPreferences prefs;
     private MediaPlayer player;
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes = (settings, key) -> {
+        if (player != null) {
+            timers.configure(SystemClock.elapsedRealtime(), sleepMinutes(), limitMinutes());
+            schedule();
+        }
+    };
+
+    private int sleepMinutes() { return prefs.getInt(SessionTimers.SLEEP, 0); }
+    private int limitMinutes() { return prefs.getInt(SessionTimers.LIMIT, SessionTimers.DEFAULT_LIMIT); }
+
+    private void schedule() {
+        handler.removeCallbacks(timerTick);
+        long now = SystemClock.elapsedRealtime();
+        if (now >= timers.end()) {
+            release();
+            stopSelf();
+            return;
+        }
+        long next = timers.next(now);
+        if (next != SessionTimers.OFF) handler.postDelayed(timerTick, next - now);
+        publish(playback.room());
+    }
+
     private AudioFocusRequest focus;
     private AudioManager audio;
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
@@ -24,6 +51,8 @@ public final class RadioService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        prefs = getSharedPreferences(SessionTimers.PREFS, MODE_PRIVATE);
+        prefs.registerOnSharedPreferenceChangeListener(changes);
         audio = getSystemService(AudioManager.class);
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Radio playback", NotificationManager.IMPORTANCE_LOW));
@@ -38,12 +67,25 @@ public final class RadioService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        long now = SystemClock.elapsedRealtime();
+        boolean warning = timers.warning(now);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setOnlyAlertOnce(true)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()).toString()).setContentText(text)
                 .setProgress(0, 0, loading)
-                .setContentIntent(open).setOngoing(true)
-                .addAction(android.R.drawable.ic_media_pause, "Stop", stop).build();
+                .setContentIntent(open).setOngoing(true);
+        if (warning) {
+            Intent more = new Intent(this, RadioService.class).setAction("continue")
+                    .putExtra("deadline", timers.end());
+            PendingIntent extend = PendingIntent.getService(this, 1, more,
+                    PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            builder.setContentText("Unattended playback ends in")
+                    .setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                    .setWhen(System.currentTimeMillis() + timers.end() - now)
+                    .addAction(android.R.drawable.ic_media_play, "Continue listening", extend);
+        }
+        return builder.addAction(android.R.drawable.ic_media_pause, warning ? "Stop now" : "Stop", stop).build();
     }
 
     private void publish(String key) {
@@ -55,6 +97,14 @@ public final class RadioService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && "continue".equals(intent.getAction())) {
+            if (player == null) stopSelf();
+            else {
+                timers.extend(SystemClock.elapsedRealtime(), intent.getLongExtra("deadline", -1));
+                schedule();
+            }
+            return START_NOT_STICKY;
+        }
         release();
         String key = intent == null ? null : intent.getStringExtra("room");
         String url = Directory.radio(key);
@@ -62,6 +112,7 @@ public final class RadioService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        timers.room(SystemClock.elapsedRealtime(), sleepMinutes(), limitMinutes());
         publish(key);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
@@ -87,7 +138,7 @@ public final class RadioService extends Service {
             current.setOnCompletionListener(p -> { if (player == p) stopSelf(); });
             current.setOnPreparedListener(p -> {
                 if (p != player) return;
-                handler.removeCallbacksAndMessages(null);
+                handler.removeCallbacks(timeout);
                 focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                         .setAudioAttributes(attributes)
                         .setOnAudioFocusChangeListener(change -> {
@@ -100,14 +151,15 @@ public final class RadioService extends Service {
                 try {
                     p.start();
                     started = true;
-                    publish(key);
+                    schedule();
                 } catch (IllegalStateException e) {
                     fail();
                 }
             });
             current.setDataSource(url);
             current.prepareAsync();
-            handler.postDelayed(this::fail, 25000);
+            handler.postDelayed(timeout, 25000);
+            schedule();
         } catch (IOException | RuntimeException e) {
             fail();
         }
@@ -132,6 +184,7 @@ public final class RadioService extends Service {
 
     @Override public void onDestroy() {
         release();
+        prefs.unregisterOnSharedPreferenceChangeListener(changes);
         unregisterReceiver(noisy);
         super.onDestroy();
     }
