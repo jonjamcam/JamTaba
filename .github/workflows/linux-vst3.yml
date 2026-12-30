@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - name: Install build and virtual display dependencies
         run: |
-          apt-get install -y --no-install-recommends qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth
+          apt-get install -y --no-install-recommends qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth gdb fonts-dejavu-core
       - run: bash PROJECTS/Vst3/build-linux.sh
       - name: Exercise audio and embedded editor
         run: |
@@ -43,7 +43,7 @@ jobs:
           cmake --build . --target linux-host -j3
           host=$(find . -type f -name linux-host -print -quit)
           cd VST3/Release
-          timeout 60 xvfb-run -a stdbuf -oL "../../$host" "$PWD/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so"
+          timeout 90 xvfb-run -a gdb -q -batch --return-child-result -ex run -ex 'thread apply all bt 24' --args "../../$host" "$PWD/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so"
           tar czf JamtabaClassic-linux-x86_64.vst3.tar.gz JamtabaClassic.vst3
       - uses: actions/upload-artifact@v4
         with:

@@ -40,7 +40,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(JamtabaClassic PRIVATE "${PLUGIN_CORE_LIB}" sdk
             Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
             Qt5::Multimedia Qt5::MultimediaWidgets ${JT_FFMPEG_LIBS} PkgConfig::JT_CODECS)
-        target_link_options(JamtabaClassic PRIVATE -Wl,--no-undefined)
+        target_link_options(JamtabaClassic PRIVATE -Wl,--no-undefined -Wl,--exclude-libs,ALL)
         add_executable(linux-host EXCLUDE_FROM_ALL ../../tests/auto/LinuxVst3/host.cpp)
         target_link_libraries(linux-host PRIVATE sdk X11 dl)
         return()

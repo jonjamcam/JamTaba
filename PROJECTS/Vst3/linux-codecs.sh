@@ -8,7 +8,7 @@ if [[ ! -d "$src/.git" ]]; then
 fi
 cd "$src"
 test "$(git rev-parse HEAD)" = 44b04492bfc83215e136f2a68783bff71d328692
-./configure --prefix="$prefix" --enable-static --disable-shared --enable-pic \
+./configure --prefix="$prefix" --enable-static --disable-shared --enable-pic --disable-asm \
   --disable-programs --disable-doc --disable-debug --disable-autodetect \
   --disable-avdevice --disable-avfilter --disable-network --disable-everything \
   --enable-gpl --enable-libx264 --enable-encoder=libx264 --enable-decoder=h264 \
