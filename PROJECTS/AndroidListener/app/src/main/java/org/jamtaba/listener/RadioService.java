@@ -3,6 +3,8 @@ package org.jamtaba.listener;
 import android.app.*;
 import android.content.*;
 import android.media.*;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.*;
 import android.widget.Toast;
 import java.io.IOException;
@@ -43,6 +45,43 @@ public final class RadioService extends Service {
 
     private AudioFocusRequest focus;
     private AudioManager audio;
+    private MediaSession session;
+
+    private void setupMediaSession() {
+        session = new MediaSession(this, "NINJAM RADIO");
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        ComponentName receiver = new ComponentName(this, MediaButtons.class);
+        if (Build.VERSION.SDK_INT >= 31) {
+            session.setMediaButtonBroadcastReceiver(receiver);
+        } else {
+            // Android fills in EXTRA_KEY_EVENT on this explicit pending intent.
+            Intent buttons = new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver);
+            session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 0, buttons, 0));
+        }
+        session.setCallback(new MediaSession.Callback() {
+            @Override public boolean onMediaButtonEvent(Intent intent) {
+                return MediaButtons.handle(RadioService.this, intent) || super.onMediaButtonEvent(intent);
+            }
+            @Override public void onPlay() { MediaButtons.command(RadioService.this, true); }
+            @Override public void onPause() { onStop(); }
+            @Override public void onStop() { stopSelf(); }
+        }, handler);
+    }
+
+    private void updateSession(String key, int state) {
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_STOP;
+        if (key != null && !key.equals(playback.room())) {
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, key)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "NINJAM RADIO").build());
+        }
+        session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
+                .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                        state == PlaybackState.STATE_PLAYING ? 1f : 0f).build());
+        if (key != null && !session.isActive()) session.setActive(true);
+    }
+
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) stopSelf();
@@ -54,6 +93,7 @@ public final class RadioService extends Service {
         prefs = getSharedPreferences(SessionTimers.PREFS, MODE_PRIVATE);
         prefs.registerOnSharedPreferenceChangeListener(changes);
         audio = getSystemService(AudioManager.class);
+        setupMediaSession();
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Radio playback", NotificationManager.IMPORTANCE_LOW));
         IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -91,6 +131,8 @@ public final class RadioService extends Service {
     private void publish(String key) {
         Playback.Phase phase = buffering ? Playback.Phase.BUFFERING
                 : started ? Playback.Phase.PLAYING : Playback.Phase.CONNECTING;
+        updateSession(key, buffering ? PlaybackState.STATE_BUFFERING
+                : started ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_CONNECTING);
         playback.update(key, phase);
         String prefix = buffering ? "Buffering " : started ? "Playing " : "Connecting to ";
         startForeground(1, notification(prefix + key, playback.loading()));
@@ -151,6 +193,7 @@ public final class RadioService extends Service {
                 try {
                     p.start();
                     started = true;
+                    MediaButtons.remember(this, key);
                     schedule();
                 } catch (IllegalStateException e) {
                     fail();
@@ -184,6 +227,8 @@ public final class RadioService extends Service {
 
     @Override public void onDestroy() {
         release();
+        updateSession(null, PlaybackState.STATE_STOPPED);
+        session.release();
         prefs.unregisterOnSharedPreferenceChangeListener(changes);
         unregisterReceiver(noisy);
         super.onDestroy();

@@ -24,6 +24,17 @@ notification to stop. Focus loss and headphone disconnect stop playback. Android
 13+ may hide the notification without notification permission. Saved arbitrary
 rooms have no direct playback yet.
 
+## Headset controls
+
+Start a room with **Listen**. When Android routes media buttons to NINJAM RADIO,
+a wired headset click or Bluetooth Play/Pause stops the stream. Press again to
+reconnect to the same live room. Separate Play, Pause and Stop keys also work.
+The app saves only the last successfully started room address for this feature.
+A new connection starts a fresh timer session. Unplugging still stops playback.
+
+Android chooses which player receives headset commands. If another player takes
+over or Android blocks background restart, select the room in the app again.
+
 ## Listening timers
 
 Tap the clock by the title to set either timer to Off, 30 minutes, or 1, 2, 4, 6 or 8 hours.

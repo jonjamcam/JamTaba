@@ -19,8 +19,8 @@ public final class MainActivity extends Activity {
     private Button refresh;
     private CompletableFuture<Directory.Snapshot> snapshot;
 
-    private static final int INK = 0xff0d121b, PANEL = 0xff192230, MINT = 0xff67edc1;
-    private static final int WHITE = 0xfff4f7ff, MUTED = 0xffb4c1d3;
+    private static final int INK = 0xff000000, PANEL = 0xff191919;
+    private static final int WHITE = 0xffffffff, MUTED = 0xffbdbdbd;
     private final Map<String, Runnable> roomUpdates = new HashMap<>();
     private final Runnable onPlayback = this::showPlayback;
     private Button missingRoomStop;
@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
             "4 hours", "6 hours", "8 hours"};
 
     private Spinner duration(LinearLayout panel, String title, int minutes) {
-        TextView heading = label(title, 16, MINT, true);
+        TextView heading = label(title, 16, WHITE, true);
         heading.setPadding(0, dp(16), 0, 0);
         panel.addView(heading);
         Spinner options = new Spinner(this);
@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
         note.setPadding(0, dp(16), 0, 0);
         panel.addView(note);
         if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-            panel.addView(label("Notifications are off. Playback will stop without a warning.", 14, 0xffffce82, false));
+            panel.addView(label("Notifications are off. Playback will stop without a warning.", 14, WHITE, false));
         }
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Listening timers")
@@ -146,7 +146,7 @@ public final class MainActivity extends Activity {
         brand.setPadding(0, dp(16), 0, dp(16));
         for (int height : new int[]{10, 22, 32, 16, 24, 10}) {
             View bar = new View(this);
-            bar.setBackground(surface(MINT, 2));
+            bar.setBackground(surface(WHITE, 2));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(4), dp(height));
             params.setMarginEnd(dp(3));
             brand.addView(bar, params);
@@ -157,7 +157,7 @@ public final class MainActivity extends Activity {
         brand.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton clock = new ImageButton(this);
         clock.setImageResource(android.R.drawable.ic_lock_idle_alarm);
-        clock.setColorFilter(MINT);
+        clock.setColorFilter(WHITE);
         clock.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44888888),
                 surface(PANEL, 24), null));
         clock.setContentDescription("Listening timers");
@@ -174,10 +174,10 @@ public final class MainActivity extends Activity {
         content.addView(status);
         list = column();
         content.addView(list);
-        missingRoomStop = button("Stop", PANEL, MINT, this::stopRadio);
+        missingRoomStop = button("Stop", PANEL, WHITE, this::stopRadio);
         missingRoomStop.setVisibility(View.GONE);
         content.addView(missingRoomStop);
-        refresh = button("Refresh rooms", PANEL, MINT, this::load);
+        refresh = button("Refresh rooms", PANEL, WHITE, this::load);
         content.addView(refresh);
         content.setPadding(0, 0, 0, pad);
         setContentView(root);
@@ -215,19 +215,19 @@ public final class MainActivity extends Activity {
         TextView stats = label(summary, 13, MUTED, false);
         slot.addView(stats, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         LinearLayout feedback = column();
-        TextView phase = label("", 13, MINT, true);
+        TextView phase = label("", 13, WHITE, true);
         phase.setSingleLine();
         phase.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feedback.addView(phase);
         ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(MINT));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(WHITE));
         feedback.addView(progress, new LinearLayout.LayoutParams(-1, dp(12)));
         slot.addView(feedback, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         info.addView(slot);
 
         Playback state = RadioService.playback;
-        Button listen = button("Listen", MINT, INK, () -> {
+        Button listen = button("Listen", WHITE, INK, () -> {
             if (key.equals(state.room())) stopRadio();
             else {
                 startForegroundService(new Intent(this, RadioService.class).putExtra("room", key));

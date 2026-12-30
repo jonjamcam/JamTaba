@@ -140,3 +140,15 @@ Added a text-free teal vector sphere and white play symbol for adaptive Android 
 Launcher background changed to pure black (#000000).
 
 Converted the foreground sphere and play symbol shading to grayscale as well.
+
+## Hardware playback controls and monochrome theme
+
+Added a platform MediaSession and explicit media button receiver for restart.
+Only reconnect to a saved room after checking the fixed HTTPS allowlist.
+No Bluetooth discovery or pairing permissions. Main UI now uses pure black,
+charcoal cards and white controls. MediaKeyChecks compiles with MediaKey.java
+against API 35 android.jar and runs on the host JVM using inlined key constants.
+
+Pending Motorola tests: start each of two rooms in turn, lock the screen, stop
+and resume the second with wired and Bluetooth controls. Check an unplug,
+a competing media app, and a Play press after the service has exited.
