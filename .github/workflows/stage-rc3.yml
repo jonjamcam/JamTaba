@@ -26,7 +26,7 @@ jobs:
           fetch_archive 18264480245 d24ce6094a484a93db8af46459221bd4237f648687102a1cfbc746a3c0b4b8ac
           fetch_archive 18263259698 e2b5fe4a1b395586e349693dea19d0f5f984563371819aff17d9b312c5cc3ae6
           fetch_archive 18261365763 288048a64f6d8f67118dc581da509c7ac2042a1f7b6e23605210879475adee77
-          git archive --format=zip -o dist/RC3-Installer-Source.zip installers/windows/Classic.nsi installers/windows/Classic.txt.in PROJECTS/Jamtaba2.ico PROJECTS/mac installers/linux .github/workflows src/Common/gui/qr/LICENSE.txt
+          git archive --format=zip -o dist/RC3-Installer-Source.zip HEAD installers/windows/Classic.nsi installers/windows/Classic.txt.in PROJECTS/Jamtaba2.ico PROJECTS/mac installers/linux .github/workflows src/Common/gui/qr/LICENSE.txt
           cp src/Common/gui/qr/LICENSE.txt dist/QR-License.txt
           cd dist
           sha256sum -c Linux-SHA256SUMS.txt
