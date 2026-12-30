@@ -1,5 +1,8 @@
 #include "RoomAvatarHover.h"
 #include "MainWindow.h"
+#ifdef JAMTABA_PHONE_QR_TEST
+#include "Sync06Window.h"
+#endif
 #include "Vst3RoomPage.h"
 #include <QTabBar>
 #include <QAction>
@@ -140,6 +143,17 @@ MainWindow::MainWindow(MainController *mainController, QWidget *parent) :
     setupMainTabCornerWidgets();
     initializeCollapseButtons();
     initializeViewMenu();
+#ifdef JAMTABA_PHONE_QR_TEST
+    if (!mainController->property("vst3ExternalMaster").toBool()) {
+        auto *monitor = new Sync06Window(mainController->getNinjamService(), this);
+        monitor->setObjectName("sync06Monitor");
+        auto *action = ui.menuView->addAction(tr("Experimental sync monitor"));
+        action->setShortcut(QKeySequence("Ctrl+Shift+6"));
+        connect(action, &QAction::triggered, monitor, [monitor] {
+            monitor->show(); monitor->raise(); monitor->activateWindow();
+        });
+    }
+#endif
     if (!mainController->property("vst3ExternalMaster").toBool())
         initializeMasterFader();
     initializeLanguageMenu();
@@ -2675,6 +2689,11 @@ void MainWindow::addNinjamPanelsInBottom()
 void MainWindow::wireNinjamSignals()
 {
     auto controller = mainController->getNinjamController();
+#ifdef JAMTABA_PHONE_QR_TEST
+    if (auto *dialog=findChild<QDialog*>("sync06Monitor", Qt::FindDirectChildrenOnly))
+        connect(controller, &NinjamController::sync08Boundary, static_cast<Sync06Window*>(dialog),
+                &Sync06Window::boundary, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
+#endif
     connect(controller, &NinjamController::preparedToTransmit, this, &MainWindow::startTransmission);
     connect(controller, &NinjamController::preparingTransmission, this, &MainWindow::prepareTransmission);
     connect(controller, &NinjamController::currentBpiChanged, this, &MainWindow::updateBpi);

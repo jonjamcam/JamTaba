@@ -1,4 +1,4 @@
-param([switch]$EditorOnly, [string]$Vst3HostSdk = "")
+param([switch]$EditorOnly, [switch]$PhoneQrTest, [string]$Vst3HostSdk = "")
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -22,6 +22,7 @@ foreach ($project in $projects) {
         if ($project -ne 'ThemeEditor' -and $Vst3HostSdk) {
             $hostArgs = @("VST3_HOST_SDK=$($Vst3HostSdk.Replace('\','/'))")
         }
+        if ($PhoneQrTest -and $project -eq 'Standalone') { $hostArgs += 'PHONE_QR_TEST=1' }
         qmake "$root/PROJECTS/$project/$project.pro" @hostArgs -spec win32-msvc 'CONFIG+=release' 'CONFIG-=debug' "INCLUDEPATH+=$PSScriptRoot/compat" 'INCLUDEPATH+=C:/jt/audio/include' -after 'QMAKE_CXXFLAGS_RELEASE-=-GL' 'QMAKE_LFLAGS_RELEASE-=/LTCG' 'LIBS+=-lbcrypt -lsetupapi -luuid -loleaut32 -lavrt -lksuser -lMfplat -lmfuuid -lD3D9 -lMf -lDxva2 -lMfreadwrite -levr -lWtsapi32 -lwmcodecdspuuid'
         nmake /NOLOGO
     } finally { Pop-Location }
@@ -45,6 +46,7 @@ if (!$EditorOnly) {
     Copy-Item libs/notices,libs/versions.txt,imports.log,routing.log,PROJECTS/Standalone/BUILD65.md package -Recurse
     # The hosted image may have no sound card. Report any startup dialog.
     $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'jt[\\/]qt' }) -join ';'
+    if ($PhoneQrTest) { Copy-Item "$root/src/Common/gui/qr/LICENSE.txt" package/notices/Nayuki-QR.txt }
     $process = Start-Process -FilePath "$pwd/package/Jamtaba2.exe" -WorkingDirectory "$pwd/package" -PassThru
     try {
         Start-Sleep -Seconds 15

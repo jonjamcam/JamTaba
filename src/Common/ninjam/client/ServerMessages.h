@@ -30,7 +30,11 @@ enum class  ChatCommandType : quint8
     TOPIC,
     JOIN,
     PART,
+#ifdef JAMTABA_PHONE_QR_TEST
+    USERCOUNT, SYNC06
+#else
     USERCOUNT
+#endif
 };
 
 class ServerMessage
