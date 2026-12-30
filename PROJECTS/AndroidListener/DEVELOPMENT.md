@@ -132,3 +132,7 @@ Pending device checks: set protection to 30 minutes, lock the screen, inspect th
 silent countdown after 25 minutes, extend and then test expiry in another session.
 Check sleep across room switches, Android 13 notification denial, and Motorola
 battery management. System suspension can delay callbacks.
+
+## Launcher icon
+
+Added a text-free teal vector sphere and white play symbol for adaptive Android launchers. Verified the signed APK references the adaptive icon. Launcher masks vary by device.
