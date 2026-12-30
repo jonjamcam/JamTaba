@@ -7,15 +7,31 @@ permissions:
   contents: read
 jobs:
   vst3:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            distro: ubuntu22
+          - image: debian:13
+            distro: debian13
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config nasm
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Install build and virtual display dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth
+          apt-get install -y --no-install-recommends qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth
       - run: bash PROJECTS/Vst3/build-linux.sh
       - name: Exercise audio and embedded editor
         run: |
@@ -27,6 +43,6 @@ jobs:
           tar czf JamtabaClassic-linux-x86_64.vst3.tar.gz JamtabaClassic.vst3
       - uses: actions/upload-artifact@v4
         with:
-          name: JamtabaClassic-linux-vst3
+          name: JamtabaClassic-linux-vst3-${{ matrix.distro }}
           path: build/linux-vst3/plugin/VST3/Release/*.tar.gz
           if-no-files-found: error

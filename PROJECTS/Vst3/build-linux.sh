@@ -5,6 +5,12 @@ root=$PWD
 out=${BUILD_DIR:-"$root/build/linux-vst3"}
 mkdir -p "$out/core"
 out=$(realpath "$out")
+if ! pkg-config --exists "libavcodec >= 58" "libavcodec < 59"; then
+    export PKG_CONFIG_PATH="$out/codecs/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+    if ! pkg-config --exists "libavcodec < 59"; then
+        bash PROJECTS/Vst3/linux-codecs.sh "$out/codecs"
+    fi
+fi
 sdk="$out/sdk"
 if [[ ! -d "$sdk/.git" ]]; then
     git clone --depth 1 --recursive --shallow-submodules --branch v3.7.14_build_55 \

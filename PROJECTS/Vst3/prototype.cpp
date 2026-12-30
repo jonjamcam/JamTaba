@@ -116,7 +116,8 @@ public:
 #ifdef __linux__
         stopTimer();
 #endif
-        if (editorHandle) hideOriginalWindowPreview(editorHandle); if (qtWidget) destroyQtEditorProbe(qtWidget);
+        if (editorHandle) hideOriginalWindowPreview(editorHandle);
+        if (qtWidget) destroyQtEditorProbe(qtWidget);
 #ifdef _WIN32
         if (child) DestroyWindow(child);
 #endif
@@ -336,6 +337,10 @@ public:
         restoreLocalFader(originalBridge, data[4]);
         return kResultOk;
     }
+#ifdef __linux__
+    // Buffers are prepared in setupProcessing and reused across transport stops.
+    tresult PLUGIN_API setProcessing(TBool) override { return kResultOk; }
+#endif
     tresult PLUGIN_API process(ProcessData& data) override {
         if (data.numSamples <= 0 || data.numOutputs == 0) return kResultOk;
         if (data.symbolicSampleSize != kSample32) return kResultFalse;
