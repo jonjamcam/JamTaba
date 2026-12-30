@@ -1,10 +1,50 @@
 # Jamtaba Classic
 
-Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) servers. Use the standalone app with your audio and MIDI devices, or join from your DAW with the Windows VST3 or macOS Audio Unit plug-in.
+Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) servers. Use the standalone app with your audio and MIDI devices, or join from your DAW with VST3 on Windows and macOS or Audio Unit on macOS.
 
-**Building from source?** The default branch, `master`, now contains Jamtaba Classic (formerly Revival). [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) or read the [user guide](https://github.com/jonjamcam/JamTaba/wiki). Use `develop` for work in progress. The [pre-Classic snapshot](https://github.com/jonjamcam/JamTaba/tree/pre-classic-master) preserves the previous default branch.
+## Download Jamtaba Classic RC2
 
-## RC1 looper changes
+[Release notes](https://github.com/jonjamcam/JamTaba/releases/tag/RC2) · [User manual](https://github.com/jonjamcam/JamTaba/wiki) · [SHA-256 checksums](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-SHA256SUMS.txt)
+
+All three packages use the same [RC2 source revision](https://github.com/jonjamcam/JamTaba/tree/RC2). This release candidate fixes mixer strips that could remain after a player left and replaces missing looper fade and undo symbols with drawn icons. The macOS installer now includes VST3.
+
+| Platform | Download | Includes |
+| --- | --- | --- |
+| Windows 10/11 x64 | [Windows installer](https://github.com/jonjamcam/JamTaba/releases/download/RC2/Jamtaba-Classic-RC2-x64-Setup.exe) | Standalone, VST scanner and VST3 |
+| Linux x86_64 | [AppImage](https://github.com/jonjamcam/JamTaba/releases/download/RC2/JamTaba2-RC2-x86_64.AppImage) | Standalone and VST scanner |
+| macOS 26 Tahoe or later, Apple Silicon and Intel | [Universal installer](https://github.com/jonjamcam/JamTaba/releases/download/RC2/Jamtaba-Classic-RC2-Universal.pkg) | Standalone, Audio Unit and VST3 |
+
+Back up your projects, loops and preferences before upgrading. Compare your download’s SHA-256 with the matching entry in the checksum file. Close Jamtaba and your DAW before installing.
+
+### Windows
+
+Run the unsigned installer and select standalone, VST3 or both. Standalone requires an **ASIO driver**. If upgrading, uninstall the previous Classic or Revival build first. Move any manually installed copies of `JamTabaRevival.vst3` and `JamtabaClassic.vst3` outside your DAW’s scan folders. Both editions share a plug-in ID. Rescan after installation.
+
+### Linux
+
+Save the AppImage and checksum file in the same directory. From that directory, run
+
+```bash
+grep '  JamTaba2-RC2-x86_64.AppImage$' RC2-SHA256SUMS.txt | sha256sum -c - &&
+chmod +x JamTaba2-RC2-x86_64.AppImage &&
+./JamTaba2-RC2-x86_64.AppImage
+```
+
+If FUSE is unavailable, run `./JamTaba2-RC2-x86_64.AppImage --appimage-extract-and-run`. The AppImage runs without installation and does not include a DAW plug-in.
+
+### macOS
+
+Open the Universal package, then rescan Audio Units and VST3 plug-ins in your DAW. The installer is unsigned and has not been notarized. If Gatekeeper blocks it, leave security protections enabled and report the exact warning.
+
+> **Before joining a room**, check your inputs, Transmit buttons and camera. Transmit defaults to on. Turning on the camera shares video with the room.
+
+## Testing and feedback
+
+Windows standalone and VST3 have been tested with RC2. Linux passed automated startup checks on Debian 13, Mint 22, Ubuntu 22.04 and 24.04, and Arch Linux. We welcome live-session reports, especially for Linux MIDI devices and macOS plug-in scanning.
+
+[Report an issue](https://github.com/jonjamcam/JamTaba/issues) with your OS version, audio device, sample rate, app or plug-in format, DAW if applicable, and steps to reproduce. For Linux MIDI startup problems, see [issue #7](https://github.com/jonjamcam/JamTaba/issues/7).
+
+## Using the looper
 
 - **Record with the live input muted.** Boost feeds both recording modes. Post includes the input fader and pan by default. Pre skips them. Input mute silences the live path while the looper keeps recording. Turn **Transmit** off to keep playback private.
 - **Follow a tempo vote.** Automatic time-stretching is on by default. Amber marks unsaved stretched audio. Use **Save As…** to keep the original. A BPI-only change repeats or shortens the phrase to fit the interval.
@@ -14,54 +54,13 @@ Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) serve
 
 [Audio signal flow](https://github.com/jonjamcam/JamTaba/wiki/Audio-Signal-Flow) · [Looper walkthrough](https://github.com/jonjamcam/JamTaba/wiki/Looper-and-Monitoring) · [Moving to Classic](https://github.com/jonjamcam/JamTaba/wiki/Revival-Changes)
 
-
-## Current downloads
-
-**Linux RC1 build 2** is a Jamtaba Classic release candidate for testing the [MIDI startup crash fix](https://github.com/jonjamcam/JamTaba/issues/7). Please try several launches with your MIDI devices connected, then change MIDI selections and check notes, clock and audio. The Linux download includes the standalone application and scanner. It does not include a DAW plug-in.
-
-Windows and macOS remain on Beta3. Those packages predate Classic and may use different settings folders.
-
-| Platform | Download | Includes |
-| --- | --- | --- |
-| Linux x86_64 | [RC1 build 2 · AppImage](https://github.com/jonjamcam/JamTaba/releases/download/RC1-build2/JamTaba2-RC1-build2-x86_64.AppImage) | Standalone and VST scanner |
-| macOS 26 Tahoe or later, Apple Silicon and Intel | [Beta3 · .pkg](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/JamTaba-Mac-Beta-55b88107.pkg) | Standalone and Audio Unit |
-| Windows 10/11 x64 | [Beta3 · .exe](https://github.com/jonjamcam/JamTaba/releases/download/Beta3/Jamtaba2-beta-55b88107-x64-Setup.exe) | Standalone, VST scanner and VST3 |
-
-## Run RC1 on Linux
-
-Download the AppImage above and [SHA256SUMS](https://github.com/jonjamcam/JamTaba/releases/download/RC1-build2/SHA256SUMS) into the same folder. Open a terminal there and run these commands to verify the file, make it executable and start JamTaba.
-
-```bash
-sha256sum -c SHA256SUMS &&
-chmod +x JamTaba2-RC1-build2-x86_64.AppImage &&
-./JamTaba2-RC1-build2-x86_64.AppImage
-```
-
-If you see a FUSE error, run the AppImage in extraction mode.
-
-```bash
-./JamTaba2-RC1-build2-x86_64.AppImage --appimage-extract-and-run
-```
-
-You don’t need `sudo`, `debtap` or the older Beta4 packages. The Beta4 Debian installer can fail on Linux Mint because it requires older FFmpeg libraries.
-
-Automated startup tests opened the main window on Debian 13, Linux Mint 22, Ubuntu 22.04 and 24.04, and Arch Linux using virtual audio and extraction mode. We’d like feedback on real audio interfaces, MIDI, video and live sessions. Please include your distribution and version, device model and any terminal errors, with personal information removed.
-
-## Install Beta3 on macOS or Windows
-
-- **macOS** — Quit JamTaba and your DAW, back up your preferences, then open the Universal 2 installer. The package is unsigned and has not been notarized. If Gatekeeper blocks it, leave security protections enabled and report the exact warning.
-- **Windows** — Close JamTaba and your DAW, back up preferences and uninstall any earlier beta. Move manual copies of `JamTabaRevival.vst3` outside your scan folders. Run the installer and select the components you want. The standalone app requires an ASIO driver. Rescan VST3 plug-ins in your DAW after installation.
-
-> **Before joining a room**, check your inputs, Transmit buttons and camera. Transmit defaults to on. Turning on the camera shares video with the room.
-
 ## Documentation and source
 
 - [Build Classic on Linux](PROJECTS/Standalone/linux/README.md) · [Standalone plug-in hosting](PROJECTS/Standalone/VST3-HOST.md)
 - [Windows VST3](PROJECTS/Vst3/README.md) · [macOS builds](PROJECTS/mac/README.md)
 - [User manual](https://github.com/jonjamcam/JamTaba/wiki)
-- [RC1 Linux release notes](https://github.com/jonjamcam/JamTaba/releases/tag/RC1-build2) and [Beta3 features and installation details](https://github.com/jonjamcam/JamTaba/releases/tag/Beta3)
-- [RC1 source](https://github.com/jonjamcam/JamTaba/tree/RC1-build2) and [Linux build and packaging workflow](https://github.com/jonjamcam/JamTaba/blob/RC1-build2/.github/workflows/linux-rc1.yml)
-- [Beta3 application source](https://github.com/jonjamcam/JamTaba/tree/55b88107e612dffee9a54288c1af18a9971e8f48)
+- [RC2 source](https://github.com/jonjamcam/JamTaba/tree/RC2) · [Build records](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-builds.txt) · [Windows installer source](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-Windows-Installer-Source.zip)
+- [Pre-Classic snapshot](https://github.com/jonjamcam/JamTaba/tree/pre-classic-master)
 - [Historical Qt build instructions](https://github.com/jonjamcam/JamTaba/blob/8a3557a84543a480161fbeeb53051917516ea67c/README.md#tools-and-dependencies)
 
 Based on [JamTaba](https://github.com/elieserdejesus/JamTaba) by Elieser de Jesus and contributors.
