@@ -1,0 +1,135 @@
+name: Classic phone QR 09 standalone compile check
+on:
+  push:
+    branches: [experiment/qr64-check]
+permissions:
+  contents: read
+jobs:
+  qr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Render and decode live and delayed phone QR
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qtbase5-dev zbar-tools
+          cd src/Common/gui
+          cat > /tmp/check.cpp <<'CPP'
+          #include <QApplication>
+          #include "SyncPhone.h"
+          int main(int argc,char **argv) {
+              QApplication app(argc,argv);
+              SyncPhone phone;
+              auto save=[&](QString name){
+                  for (auto label:phone.findChildren<QLabel*>())
+                      if (label->pixmap()) return label->pixmap()->save(name);
+                  return false;
+              };
+              phone.choose("Server","ninbot_2054","Jon@host");
+              if (!save("live.png")) return 1;
+              phone.addTimingSource("Seb@host","ninbot_2054","Jon@host");
+              phone.measured("Seb@host",12345);
+              auto box=phone.findChild<QCheckBox*>();
+              if (!box || !box->isEnabled()) return 2;
+              box->setChecked(true);
+              if (!save("delay.png")) return 3;
+              phone.announce("Seb@host","other","Jon@host");
+              if (phone.selectedRoom()!="other") return 4;
+              phone.reset();
+              if (!phone.selectedRoom().isEmpty()) return 5;
+              phone.choose("Manual","private_test","Jon@host");
+              if (!save("manual.png")) return 6;
+          }
+          CPP
+          g++ -std=c++17 -fPIC -I. /tmp/check.cpp qr/qrcodegen.cpp $(pkg-config --cflags --libs Qt5Widgets) -o /tmp/check
+          QT_QPA_PLATFORM=offscreen /tmp/check
+          zbarimg --quiet --raw live.png | grep -E 'room=ninbot_2054&label=Jon&.*&buffer=0$'
+          zbarimg --quiet --raw delay.png | grep -E 'room=ninbot_2054&label=Jon&.*&buffer=12345$'
+          zbarimg --quiet --raw manual.png | grep -E 'room=private_test&label=Jon&.*&buffer=0$'
+  build:
+    if: "!contains(github.event.head_commit.message, '[qr only]') && github.repository == 'jonjamcam/JamTaba' && github.event.repository.private == false"
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: codecs
+        with:
+          path: libs
+          key: codecs-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/codecs.ps1', 'src/Common/minimp3/**') }}
+      - if: steps.codecs.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/codecs.ps1
+      - uses: actions/cache/save@v4
+        if: steps.codecs.outputs.cache-hit != 'true'
+        with:
+          path: libs
+          key: ${{ steps.codecs.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: audio
+        with:
+          path: C:/jt/audio
+          key: audio-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Standalone/audio-win64.ps1') }}
+      - if: steps.audio.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Standalone/audio-win64.ps1
+      - uses: actions/cache/save@v4
+        if: steps.audio.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/audio
+          key: ${{ steps.audio.outputs.cache-primary-key }}
+      - name: Compile standalone and scanner
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $interfaces = "31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c"
+          git init C:/jt/host/pluginterfaces
+          git -C C:/jt/host/pluginterfaces fetch --depth 1 https://github.com/steinbergmedia/vst3_pluginterfaces.git $interfaces
+          git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
+          if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
+          ./PROJECTS/Standalone/build-win64.ps1 -PhoneQrTest -Vst3HostSdk C:/jt/host
+      - name: Package private test copy
+        env:
+          CERT: MIID/zCCAmegAwIBAgIULYhmbgFUXUIbtNSLRaHXijB2E/YwDQYJKoZIhvcNAQELBQAwDzENMAsGA1UEAwwEUVIwOTAeFw0yNjEyMzAxMjM3MDFaFw0yNzAxMDYxMjM3MDFaMA8xDTALBgNVBAMMBFFSMDkwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCyBtX9lGtNKwDN3GXAjJ6gn9Usr51+ubOSDMIQldvYyawK8tXsshDP5jIUUUuvZRUL+Sx0wcaw28PWSRVlGq8xpLaHfjSTUv8lZBLYGnChKYoSCVkL5/oG7pjmACPbFnGDYm74a1yA1wWdyng4FkDTEl1QLgCiJdWf3kaXlbzxsYJGQ6njPUgS+L16EZYdW8O5yH08Xi6w4nit1DazDIcDORXlEewe0OzueZJJ+YiR1b9uZcarO5Mm9ntnN3z2/X1Izs0R10dLB4AOGsAE12RAaKAlmuyUzrM41KjXZUm3XUGtipn9hZtNLBU7xeCXWQxEU618NfIWru1wc5pTHlMDM+cKtlW7nH5BagqrDFo+F1w9BtgJ4NT1utZ6txbm9YRYUvbIXkBB2AUjNyzTbo3wCShUDxwyQaI66HN+WXI2VoWOqy3XRMOzgspgmFIcUTlQxg2wNcdr0RJpKW7CEB+NZh7+GOHkHWJY+plfHk1lI64DA+UqDSt3QiJbYxRlXdsCAwEAAaNTMFEwHQYDVR0OBBYEFBW2ODFVTSPzPnL1wWOxVH6gWznlMB8GA1UdIwQYMBaAFBW2ODFVTSPzPnL1wWOxVH6gWznlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAFpiqUBDFzSWPZuvj2kmo7M5DVxU6fT4zwTtWhdEcZadc3Xvhe3VPZMExEBI4GcdKyKNuHqn3tO6UWmpETJRAw4Mf58AvBFIBj/3j3Cov3bQG99k02pkPzhncJrpu/MWLCNHqFl5iqaPJw5y2OrOjVJP9gMA/gnayhJXASAhIxRmJ9d2hzIgMEq1XOVwZNXTmQUaue3R5iitc4jKznkcvBGcduXSFnFH0pFCWMLA6HpLkBL8iPOdiyunGiCro/EXEJwl9dvkEFrdvJ1tiOulhCGe75rN7vE7pC01nNfpU21p/E/OfseTIC9aueFEuf1DWQ6fvnPF/8TxfluUoKYWNlv/ntvbCJSTwoX7hkU07FS20q8z6tXJbB35Z8UnqP/GSq3hEv9hEmCHCoWX/MUmVGEWx0itMpEpXjrHqi168W1+xl6sb/hUcxHRsqKkZI4qQZpReJeag3qojyjyEW7xXYTYqS9fWaBcMtBHxQdD05s/BQN7rsEYg3s6Xmu1W4L7OA==
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          if ('true' -eq 'true') {
+            Compress-Archive -Path package/* -DestinationPath test.zip
+          } else {
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          }
+          Get-FileHash test.zip | Format-List
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+
