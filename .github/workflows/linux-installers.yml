@@ -1,0 +1,57 @@
+name: RC3 Linux installers
+on:
+  push:
+    branches: [packaging/rc3-linux]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 52796285886 52796285945; do
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq '.head_sha + ":" + .conclusion')" = "bc87990ee38670d50a1f06840ca8b2fd9d0192ae:success"
+          done
+          gh run download 52796285886 -n RC3-linux-candidate -D portable
+          (cd portable && sha256sum -c SHA256SUMS)
+          mkdir dist
+          cp portable/*.AppImage dist/
+          for distro in ubuntu22 debian13; do
+            gh run download 52796285945 -n "JamtabaClassic-RC3-linux-vst3-$distro" -D "$distro"
+            dir="Jamtaba-Classic-RC3-$distro-x86_64"
+            mkdir "$dir"
+            tar xzf "$distro"/*.tar.gz -C "$dir"
+            cp installers/linux/{Jamtaba2.png,install.sh,README-RC3.txt} portable/*.AppImage "$dir/"
+            cp src/Common/gui/qr/LICENSE.txt "$dir/QR-License.txt"
+            chmod +x "$dir"/*.AppImage
+            if [[ "$distro" == ubuntu22 ]]; then echo ubuntu:22.04; else echo debian:13; fi > "$dir/distribution"
+            (cd "$dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+            tar czf "dist/$dir.tar.gz" "$dir"
+            testhome=$(mktemp -d)
+            tar xzf "dist/$dir.tar.gz" -C "$testhome"
+            HOME="$testhome" bash "$testhome/$dir/install.sh"
+            test -x "$testhome/.local/opt/JamtabaClassic-RC3/JamTaba2-RC3-x86_64.AppImage"
+            test -f "$testhome/.local/share/applications/jamtaba-classic-rc3.desktop"
+            if HOME="$testhome" bash "$testhome/$dir/install.sh"; then exit 1; fi
+            if [[ "$distro" == ubuntu22 ]]; then image=ubuntu:22.04; else image=debian:13; fi
+            docker run --rm -v "$PWD/$dir:/pkg:ro" "$image" bash -ec '
+              apt-get update -qq
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get install -y --no-install-recommends libqt5multimediawidgets5 libqt5websockets5 libvorbisfile3 libvorbisenc2 libminiupnpc-dev libx264-dev libavformat-dev libswscale-dev libasound2-dev
+              useradd -m tester
+              runuser -u tester -- bash /pkg/install.sh --vst3
+              test -f /home/tester/.vst3/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so'
+          done
+          (cd dist && sha256sum * > Linux-SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC3-Linux
+          path: dist/
+          if-no-files-found: error
