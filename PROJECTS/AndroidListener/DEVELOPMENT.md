@@ -136,3 +136,5 @@ battery management. System suspension can delay callbacks.
 ## Launcher icon
 
 Added a text-free teal vector sphere and white play symbol for adaptive Android launchers. Verified the signed APK references the adaptive icon. Launcher masks vary by device.
+
+Launcher background changed to pure black (#000000).
