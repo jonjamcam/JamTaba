@@ -68,6 +68,9 @@
 #include "host_view.h"
 #ifdef _WIN32
 #include <mmsystem.h>
+#elif defined(__linux__)
+#include <QWindow>
+#include <QScreen>
 #else
 #include <QMacNativeWidget>
 #include <QScreen>
@@ -835,6 +838,8 @@ struct DiagnosticSession {
     vst3room::Receive receive;
 #ifdef __APPLE__
     std::unique_ptr<QMacNativeWidget> container;
+#elif defined(__linux__)
+    std::unique_ptr<QWindow> hostWindow;
 #endif
     std::unique_ptr<MainWindowPlugin> preview;
     ~DiagnosticSession() { if (preview) { preview->detachMainController(); preview.reset(); } if (plugin) plugin->shutdown(); }
@@ -845,9 +850,19 @@ static DiagnosticSession* activeSession = nullptr;
 static void initializeJamTabaResources() {
     Q_INIT_RESOURCE(jamtaba);
 }
+#ifdef __linux__
+extern "C" void pumpLinuxEditor() {
+    if (!qApp || QThread::currentThread() != qApp->thread()) return;
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 4);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+#endif
 static bool validHostView(HostView parent) {
 #ifdef _WIN32
     return IsWindow(parent);
+#elif defined(__linux__)
+    return parent && qApp && QThread::currentThread() == qApp->thread()
+           && QGuiApplication::platformName() == "xcb";
 #else
     return parent && pthread_main_np();
 #endif
@@ -2220,7 +2235,7 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
             });
             new UsernameEvents(field);
         }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
         preview->setWindowFlags(Qt::FramelessWindowHint);
         preview->setAttribute(Qt::WA_NativeWindow);
 #else
@@ -2237,6 +2252,12 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
     SetLastError(0);
     if (!SetParent(hwnd,parent) && GetLastError()!=0) return false;
     SetWindowLongPtrW(hwnd,GWL_STYLE,(GetWindowLongPtrW(hwnd,GWL_STYLE)&~WS_POPUP)|WS_CHILD);
+#elif defined(__linux__)
+    // Qt wraps the DAW's XID without taking ownership of the host window.
+    session.hostWindow.reset(QWindow::fromWinId(reinterpret_cast<WId>(parent)));
+    if (!session.hostWindow || !preview->windowHandle()) return false;
+    preview->windowHandle()->setParent(session.hostWindow.get());
+    preview->move(0, 0);
 #else
     session.container->resize(width,height);
     attachMacView(session.container.get(),parent,width,height);
@@ -2281,6 +2302,8 @@ extern "C" void resizeOriginalWindowPreview(void* p, int width, int height) {
     HostView hwnd = reinterpret_cast<HostView>(preview->winId());
     if (GetParent(hwnd) == handle->parent)
         SetWindowPos(hwnd, nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+#elif defined(__linux__)
+    preview->resize(width, height);
 #else
     if (activeSession->container) {
         activeSession->container->resize(width,height);
@@ -2329,6 +2352,9 @@ extern "C" void hideOriginalWindowPreview(void* p) {
     preview->hide();
 #ifdef _WIN32
     SetParent(reinterpret_cast<HostView>(preview->winId()),nullptr);
+#elif defined(__linux__)
+    if (preview->windowHandle()) preview->windowHandle()->setParent(nullptr);
+    activeSession->hostWindow.reset();
 #else
     if (activeSession->container) {
         activeSession->container->hide();

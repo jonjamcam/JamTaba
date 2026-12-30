@@ -56,8 +56,13 @@ HEADERS += $$SOURCE_PATH/Plugins/TopLevelTextEditorModifier.h
 SOURCES += $$SOURCE_PATH/Plugins/TopLevelTextEditorModifier.cpp
 win32:SOURCES += $$SOURCE_PATH/Common/midi/WindowsMidiClock.cpp
 
-macx {
-    include(../mac-standalone.pri)
+linux|macx {
+    macx:include(../mac-standalone.pri)
+    linux {
+        CONFIG += c++17
+        QMAKE_CFLAGS += -fPIC
+        QMAKE_CXXFLAGS += -fPIC
+    }
     CONFIG += link_pkgconfig precompile_header
     PRECOMPILED_HEADER = $$SOURCE_PATH/Common/PreCompiledHeaders.h
     PKGCONFIG += vorbisfile vorbisenc vorbis ogg libavformat libavcodec libswscale libswresample libavutil x264 miniupnpc

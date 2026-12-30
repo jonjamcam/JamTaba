@@ -9,6 +9,10 @@
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
 #include "host_view.h"
+#ifdef __linux__
+#include "pluginterfaces/base/funknownimpl.h"
+extern "C" void pumpLinuxEditor();
+#endif
 #include <thread>
 #include <memory>
 #include "SamplesBuffer.h"
@@ -42,11 +46,25 @@ extern "C" void originalEditorSize(int*, int*);
 extern "C" void hideOriginalWindowPreview(void*);
 extern "C" bool usernameKey(void*, unsigned, int, bool, bool);
 extern "C" void finishUsernameEdit(void*);
+#ifdef __linux__
+class EditorTimer final : public U::Implements<U::Directly<Linux::ITimerHandler>> {
+public:
+    void PLUGIN_API onTimer() override { pumpLinuxEditor(); }
+};
+#endif
 class DiagnosticView final : public CPluginView {
     void* editorHandle = nullptr;
     void* qtWidget = nullptr;
 #ifdef _WIN32
     HostView child = nullptr;
+#elif defined(__linux__)
+    IPtr<Linux::IRunLoop> loop;
+    IPtr<EditorTimer> timer;
+    void stopTimer() {
+        if (timer) loop->unregisterTimer(timer);
+        timer = nullptr;
+        loop = nullptr;
+    }
 #endif
 public:
     tresult PLUGIN_API onKeyDown(char16 key, int16 code, int16 modifiers) override {
@@ -94,7 +112,11 @@ public:
         originalEditorSize(&width, &height);
         rect = ViewRect(0,0,width,height);
     }
-    ~DiagnosticView() override { if (editorHandle) hideOriginalWindowPreview(editorHandle); if (qtWidget) destroyQtEditorProbe(qtWidget);
+    ~DiagnosticView() override {
+#ifdef __linux__
+        stopTimer();
+#endif
+        if (editorHandle) hideOriginalWindowPreview(editorHandle); if (qtWidget) destroyQtEditorProbe(qtWidget);
 #ifdef _WIN32
         if (child) DestroyWindow(child);
 #endif
@@ -102,6 +124,8 @@ public:
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override {
 #ifdef _WIN32
         const auto platform = kPlatformTypeHWND;
+#elif defined(__linux__)
+        const auto platform = kPlatformTypeX11EmbedWindowID;
 #else
         const auto platform = kPlatformTypeNSView;
 #endif
@@ -113,8 +137,19 @@ public:
 #endif
         if (!parent || qtWidget || editorHandle || isPlatformTypeSupported(type)!=kResultTrue) return kResultFalse;
 
+#ifdef __linux__
+        FUnknownPtr<Linux::IRunLoop> hostLoop(plugFrame);
+        if (!hostLoop) return kResultFalse;
+        auto handler = owned(new EditorTimer);
+        if (hostLoop->registerTimer(handler, 16) != kResultOk) return kResultFalse;
+        loop = hostLoop;
+        timer = handler;
+#endif
         editorHandle = createOriginalWindowPreview(static_cast<HostView>(parent), rect.getWidth(), rect.getHeight());
         if (editorHandle) return CPluginView::attached(parent,type);
+#ifdef __linux__
+        stopTimer();
+#endif
 #ifdef _WIN32
         wchar_t status[256];
         std::swprintf(status,256,L"V1.2 Build 64: %d Hz | block %d / %d\n%ls\nPrevious blocks: original %u / fallback %u", observedRate.load(), observedBlock.load(), observedCapacity.load(), originalBlocks.load()?L"Original controller processed audio":L"Awaiting original audio",originalBlocks.load(),fallbackBlocks.load());
@@ -128,6 +163,9 @@ public:
         return CPluginView::attached(parent,type);
     }
     tresult PLUGIN_API removed() override {
+#ifdef __linux__
+        stopTimer();
+#endif
         if (editorHandle) { hideOriginalWindowPreview(editorHandle); editorHandle=nullptr; }
         if (qtWidget) { destroyQtEditorProbe(qtWidget); qtWidget=nullptr; }
 #ifdef _WIN32

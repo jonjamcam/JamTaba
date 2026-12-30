@@ -1,0 +1,19 @@
+name: Linux VST3
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/linux-vst3]
+permissions:
+  contents: read
+jobs:
+  vst3:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and virtual display dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth
+      - run: bash PROJECTS/Vst3/build-linux.sh
