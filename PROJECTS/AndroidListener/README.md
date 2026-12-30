@@ -7,13 +7,13 @@ platform APIs only. No bundled codecs or additional runtime dependencies.
 
 ## Using the preview
 
-Tap **Refresh directory** for a Ninbot HTTPS snapshot. Only rooms advertising
+The app requests a Ninbot HTTPS snapshot once at startup. Tap **Refresh directory** for later updates. Only rooms advertising
 a supported radio stream appear. The app does not probe stream availability.
 Cockos records have no stream URL, so the radio screen skips that feed.
 Existing favorites remain in local storage and are hidden.
 Each refresh sorts rooms by listed users, busiest first. Ties keep directory order.
 Empty rooms follow occupied rooms, and unknown counts come last.
-Refresh after rotation or to update names. Counts may include bots.
+Rotation and returning from the background keep the current snapshot. Counts may include bots.
 
 **Radio** appears only for matching advertised Ninbot HTTPS streams on ports
 2049–2054. Audio is a provider mix with unknown delay. Use **Stop radio** or the

@@ -81,3 +81,10 @@ passed and the rebuilt APK signature verified. Device validation remains pending
 ## Occupancy order
 
 Each refresh ranks supported streams by displayed occupancy. A host regression check covers numeric order, ties, empty rooms and unknown counts.
+
+## Startup refresh
+
+Fetch once on launch. Retain the pending or completed request across configuration
+changes, including failures. Further requests require **Refresh directory**.
+On device, rotate while loading, background and resume, and check that starting
+offline waits for a manual retry after connectivity returns.

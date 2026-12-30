@@ -12,6 +12,7 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView status;
     private Button refresh;
+    private CompletableFuture<Map<String, Directory.Room>> snapshot;
 
     private TextView label(String value) {
         TextView view = new TextView(this);
@@ -44,7 +45,7 @@ public final class MainActivity extends Activity {
         root.addView(button("Stop radio", () -> stopService(new Intent(this, RadioService.class))));
         refresh = button("Refresh directory", this::load);
         root.addView(refresh);
-        status = label("Refresh for Ninbot radio and room rosters. Counts may include bots.");
+        status = label("");
         root.addView(status);
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             Button check = new Button(this);
@@ -75,21 +76,42 @@ public final class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
         setContentView(scroll);
+        snapshot = previousSnapshot();
+        if (snapshot == null) load();
+        else observeSnapshot();
+    }
+
+    @SuppressWarnings("unchecked")
+    private CompletableFuture<Map<String, Directory.Room>> previousSnapshot() {
+        return (CompletableFuture<Map<String, Directory.Room>>) getLastNonConfigurationInstance();
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return snapshot;
     }
 
     private void load() {
+        snapshot = CompletableFuture.supplyAsync(() -> {
+            try {
+                return Directory.streams(Directory.fetch(false));
+            } catch (java.io.IOException | org.json.JSONException e) {
+                throw new CompletionException(e);
+            }
+        }, worker);
+        observeSnapshot();
+    }
+
+    private void observeSnapshot() {
         refresh.setEnabled(false);
         status.setText("Refreshing…");
-        worker.execute(() -> {
-            try {
-                Map<String, Directory.Room> streams = Directory.streams(Directory.fetch(false));
-                runOnUiThread(() -> render(streams, streams.isEmpty()
-                        ? "No supported radio streams available."
-                        : "Ninbot · " + streams.size() + " streaming rooms · counts may include bots"));
-            } catch (java.io.IOException | org.json.JSONException e) {
-                runOnUiThread(() -> render(Collections.emptyMap(), "Ninbot unavailable. Try refreshing."));
+        snapshot.whenComplete((streams, error) -> runOnUiThread(() -> {
+            if (error != null) {
+                render(Collections.emptyMap(), "Ninbot unavailable. Try refreshing.");
+            } else {
+                render(streams, streams.isEmpty() ? "No supported radio streams available."
+                        : "Ninbot · " + streams.size() + " streaming rooms · counts may include bots");
             }
-        });
+        }));
     }
 
     private void render(Map<String, Directory.Room> streams, String message) {
@@ -108,7 +130,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        worker.shutdownNow();
+        if (isChangingConfigurations()) worker.shutdown();
+        else worker.shutdownNow();
         super.onDestroy();
     }
 }
