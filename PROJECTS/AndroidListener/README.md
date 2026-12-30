@@ -9,14 +9,17 @@ platform APIs only. No bundled codecs or additional runtime dependencies.
 
 The app requests a Ninbot HTTPS snapshot once at startup. Tap **Refresh rooms** below the list for later updates. Only rooms advertising
 a supported radio stream appear. The app does not probe stream availability.
-Cockos records have no stream URL, so the radio screen skips that feed.
+If Ninbot fails to respond or returns invalid JSON, the app requests Cockos
+room metadata over unencrypted HTTP. A valid empty result never triggers fallback.
+Cockos names and counts can be modified in transit. The feed cannot set audio URLs.
 Existing favorites remain in local storage and are hidden.
 Each refresh sorts rooms by listed users, busiest first. Ties keep directory order.
 Only rooms with at least one listed user appear. Empty and unknown counts are hidden.
 Rotation and returning from the background keep the current snapshot. Counts may include bots.
 
-**Radio** appears only for matching advertised Ninbot HTTPS streams on ports
-2049–2054. Audio is a provider mix with unknown delay. Use **Stop radio** or the
+**Radio** uses Ninbot HTTPS streams for ninbot.com ports 2049–2054 and
+ninbot.rootsociety.nl port 8001. The primary feed must advertise the matching
+ssl_stream. Cockos fallback uses the same fixed HTTPS destinations. Audio is a provider mix with unknown delay. Use **Stop radio** or the
 notification to stop. Focus loss and headphone disconnect stop playback. Android
 13+ may hide the notification without notification permission. Saved arbitrary
 rooms have no direct playback yet.
@@ -26,7 +29,7 @@ rooms have no direct playback yet.
 | Item | Source status and remaining work |
 | --- | --- |
 | JTL-001 | Native shell revised. Validate keyboard, rotation and Android 15 insets. |
-| JTL-002 | Ninbot radio directory enabled. Cockos parser retained. Test failures and timeouts on device. |
+| JTL-002 | Ninbot radio directory enabled. Cockos directory fallback enabled. Test failures and timeouts on device. |
 | JTL-003 | Snapshot occupancy, tempo and names implemented. Continuous updates pending. |
 | JTL-004 | Radio preview, receive parser, Android Vorbis decoder and 48 kHz stereo mixer with linear resampling. Direct login, license consent, subscription, live scheduling and output pending. |
 | JTL-005 | Foreground radio service and audio focus implemented. Validate screen-off playback, interruptions and notification controls. |

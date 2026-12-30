@@ -96,3 +96,12 @@ The launcher, screen and notification share the app label. Kept the application 
 ## Room list controls
 
 Moved Refresh rooms below the list, including when the list is empty. Moved the offline decoder diagnostic and fixture to checks/android outside the APK. Startup refresh remains unchanged.
+
+## HTTPS radio and directory fallback
+
+Verified seven public Ninbot ssl_stream mappings, including the Root Society relay
+at https://ninbot.rootsociety.nl/live. Cockos HTTPS serverlist.php returned 404.
+Only directory failures trigger an HTTP metadata lookup. Ignore the resident
+ninbot_ entry in Cockos counts. No fallback to HTTP audio or direct room login.
+Host checks passed for fallback, empty primary results, ordering and filtering.
+Signed APK verified. Live playback and device failover remain untested.

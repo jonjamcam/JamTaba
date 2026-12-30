@@ -12,7 +12,7 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView status;
     private Button refresh;
-    private CompletableFuture<Map<String, Directory.Room>> snapshot;
+    private CompletableFuture<Directory.Snapshot> snapshot;
 
     private TextView label(String value) {
         TextView view = new TextView(this);
@@ -57,8 +57,8 @@ public final class MainActivity extends Activity {
     }
 
     @SuppressWarnings("unchecked")
-    private CompletableFuture<Map<String, Directory.Room>> previousSnapshot() {
-        return (CompletableFuture<Map<String, Directory.Room>>) getLastNonConfigurationInstance();
+    private CompletableFuture<Directory.Snapshot> previousSnapshot() {
+        return (CompletableFuture<Directory.Snapshot>) getLastNonConfigurationInstance();
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
     private void load() {
         snapshot = CompletableFuture.supplyAsync(() -> {
             try {
-                return Directory.streams(Directory.fetch(false));
+                return Directory.load(Directory::fetch);
             } catch (java.io.IOException | org.json.JSONException e) {
                 throw new CompletionException(e);
             }
@@ -79,12 +79,12 @@ public final class MainActivity extends Activity {
     private void observeSnapshot() {
         refresh.setEnabled(false);
         status.setText("Refreshing…");
-        snapshot.whenComplete((streams, error) -> runOnUiThread(() -> {
+        snapshot.whenComplete((result, error) -> runOnUiThread(() -> {
             if (error != null) {
-                render(Collections.emptyMap(), "Ninbot unavailable. Try refreshing.");
+                render(Collections.emptyMap(), "Ninbot and Cockos unavailable. Try refreshing.");
             } else {
-                render(streams, streams.isEmpty() ? "No occupied rooms with supported streams. Try refreshing later."
-                        : "Ninbot · " + streams.size() + " streaming rooms · counts may include bots");
+                render(result.rooms, result.source + " · " + (result.rooms.isEmpty() ? "No occupied rooms with supported streams. Try refreshing later."
+                        : result.rooms.size() + " streaming rooms · counts may include bots"));
             }
         }));
     }

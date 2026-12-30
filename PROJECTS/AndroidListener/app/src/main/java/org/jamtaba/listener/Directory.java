@@ -25,6 +25,7 @@ final class Directory {
     }
 
     static String radio(String address) {
+        if ("ninbot.rootsociety.nl:8001".equals(address)) return "https://ninbot.rootsociety.nl/live";
         return address != null && address.matches("ninbot\\.com:(2049|205[0-4])")
             ? "https://ninbot.com/radio/" + address.substring(11) : null;
     }
@@ -57,9 +58,14 @@ final class Directory {
                 if (key == null) continue;
                 int count = Integer.parseInt(m.group(4));
                 List<String> names = new ArrayList<>();
-                if (count > 0) for (String name : m.group(6).split(",")) addName(names, name);
+                if (count > 0) {
+                    for (String name : m.group(6).split(",")) {
+                        if ("ninbot_".equalsIgnoreCase(name.trim())) count--;
+                        else addName(names, name);
+                    }
+                }
                 rooms.put(key, new Room(names, count, Integer.parseInt(m.group(5)),
-                        Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)), false));
+                        Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)), radio(key) != null));
                 if (rooms.size() >= 256) break;
             }
         } else {
@@ -91,6 +97,30 @@ final class Directory {
         playable.sort((a, b) -> Integer.compare(b.getValue().occupancy, a.getValue().occupancy));
         for (Map.Entry<String, Room> entry : playable) result.put(entry.getKey(), entry.getValue());
         return result;
+    }
+
+    interface Fetcher {
+        Map<String, Room> get(boolean cockos) throws IOException, JSONException;
+    }
+
+    static final class Snapshot {
+        final Map<String, Room> rooms;
+        final String source;
+
+        Snapshot(Map<String, Room> records, String source) {
+            rooms = streams(records);
+            this.source = source;
+        }
+    }
+
+    static Snapshot load(Fetcher fetcher) throws IOException, JSONException {
+        try {
+            return new Snapshot(fetcher.get(false), "Ninbot");
+        } catch (IOException | JSONException unavailable) {
+            if (Thread.currentThread().isInterrupted()) throw unavailable;
+            // Only use the HTTP feed for occupancy. Stream targets stay fixed HTTPS URLs.
+            return new Snapshot(fetcher.get(true), "Cockos fallback (HTTP)");
+        }
     }
 
     static Map<String, Room> fetch(boolean cockos) throws IOException, JSONException {

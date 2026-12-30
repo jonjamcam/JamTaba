@@ -28,6 +28,24 @@ public final class DirectoryChecks {
         String order = String.join(",", Directory.streams(mixed).keySet());
         if (!order.equals("room3,room2,room4")) throw new AssertionError(order);
 
+        Directory.Snapshot empty = Directory.load(cockos -> {
+            if (cockos) throw new AssertionError("Empty directory should not trigger fallback");
+            return java.util.Collections.emptyMap();
+        });
+        if (!empty.rooms.isEmpty()) throw new AssertionError();
+        String fallback = """
+            SERVER "ninbot.com:2049" "112 BPM/16" "1/8:ninbot_"
+            SERVER "ninbot.rootsociety.nl:8001" "112 BPM/16" "2/8:ninbot_,Alice"
+            SERVER "other.example:8001" "112 BPM/16" "2/8:Alice,Bob"
+            """;
+        Directory.Snapshot backup = Directory.load(cockos -> {
+            if (!cockos) throw new java.io.IOException("Offline");
+            return Directory.parse(fallback, true);
+        });
+        String key = "ninbot.rootsociety.nl:8001";
+        if (backup.rooms.size() != 1 || backup.rooms.get(key).occupancy != 1
+                || !"https://ninbot.rootsociety.nl/live".equals(Directory.radio(key)))
+            throw new AssertionError("Invalid fallback");
         String text = """
             SERVER "example.org:2049" "112 BPM/16" "2/8:Alice,Bob"
             SERVER "example.org:2050" "lobby" "Public room server"
