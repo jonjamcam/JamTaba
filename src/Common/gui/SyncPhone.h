@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QMap>
+#include <QSet>
 
 // Generate a fixed link locally. Never open a URL supplied by another client.
 class SyncPhone final : public QWidget {
@@ -19,6 +20,7 @@ class SyncPhone final : public QWidget {
     QLabel *details = new QLabel(this);
     QPushButton *refresh = new QPushButton("Refresh QR",this);
     QMap<QString,int> delays;
+    QSet<QString> derived;
     QString nickname;
     int shown = -1;
 
@@ -59,6 +61,18 @@ class SyncPhone final : public QWidget {
     }
 public:
     QString selectedRoom() const { return rooms->currentData(Qt::UserRole+1).toString(); }
+    void addTimingSource(const QString &peer,const QString &room,const QString &local) {
+        const QString current=rooms->currentData().toString();
+        if (rooms->findData(peer)<0 || derived.contains(peer)) {
+            announce(peer,room,local);
+            derived.insert(peer);
+        }
+        if ((current=="Server" || current=="Manual") && selectedRoom()==room) {
+            const int i=rooms->findData(peer);
+            if (i>=0 && rooms->itemData(i,Qt::UserRole+1).toString()==room)
+                rooms->setCurrentIndex(i);
+        }
+    }
     void choose(const QString &source,const QString &room,const QString &local) {
         announce(source,room,local);
         const int row=rooms->findData(source);
@@ -92,7 +106,7 @@ public:
         reset();
     }
     void reset() {
-        delays.clear(); nickname.clear(); rooms->clear();
+        derived.clear(); delays.clear(); nickname.clear(); rooms->clear();
         estimate->setChecked(false);
         estimate->setText("Use estimated delay (waiting for a match)");
         render();
@@ -100,6 +114,7 @@ public:
     void announce(const QString &who,const QString &room,const QString &local) {
         static const QRegularExpression valid("\\A[A-Za-z0-9_-]{1,100}\\z");
         if (who.isEmpty() || !valid.match(room).hasMatch()) return;
+        derived.remove(who);
         int i=rooms->findData(who);
         if (i>=0 && rooms->itemData(i,Qt::UserRole+1).toString()==room) return;
         if (i<0 && rooms->count()>=64) return;
