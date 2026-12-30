@@ -17,9 +17,9 @@ Each refresh sorts rooms by listed users, busiest first. Ties keep directory ord
 Only rooms with at least one listed user appear. Empty and unknown counts are hidden.
 Rotation and returning from the background keep the current snapshot. Counts may include bots.
 
-**Radio** uses Ninbot HTTPS streams for ninbot.com ports 2049–2054 and
+Tap **Listen** to start a stream. The player stays above the list. An animated bar shows when the stream is connecting or buffering. Playback uses Ninbot HTTPS streams for ninbot.com ports 2049–2054 and
 ninbot.rootsociety.nl port 8001. The primary feed must advertise the matching
-ssl_stream. Cockos fallback uses the same fixed HTTPS destinations. Audio is a provider mix with unknown delay. Use **Stop radio** or the
+ssl_stream. Cockos fallback uses the same fixed HTTPS destinations. Audio is a provider mix with unknown delay. Use **Stop** or the
 notification to stop. Focus loss and headphone disconnect stop playback. Android
 13+ may hide the notification without notification permission. Saved arbitrary
 rooms have no direct playback yet.

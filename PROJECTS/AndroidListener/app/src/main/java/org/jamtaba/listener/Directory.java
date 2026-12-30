@@ -31,13 +31,14 @@ final class Directory {
     }
 
     static final class Room {
-        final String summary;
+        final String stats, roster;
         final boolean playable;
         final int occupancy;
         Room(List<String> names, int total, int capacity, int bpm, int bpi, boolean playable) {
             String count = total < 0 ? "Unknown occupancy" : total + (capacity > 0 ? "/" + capacity : "") + " listed";
             String tempo = bpm > 0 && bpi > 0 ? " · " + bpm + " BPM / " + bpi + " BPI" : "";
-            summary = count + tempo + (names.isEmpty() ? "" : "\n" + String.join(", ", names));
+            stats = count + tempo;
+            roster = String.join(", ", names);
             this.playable = playable;
             occupancy = total;
         }

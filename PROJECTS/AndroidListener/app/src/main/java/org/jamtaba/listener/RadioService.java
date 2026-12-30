@@ -8,6 +8,9 @@ import android.widget.Toast;
 import java.io.IOException;
 
 public final class RadioService extends Service {
+    static final Playback playback = new Playback();
+    private boolean buffering;
+    private boolean started;
     private static final String CHANNEL = "radio";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
@@ -29,7 +32,7 @@ public final class RadioService extends Service {
         else registerReceiver(noisy, filter);
     }
 
-    private Notification notification(String text) {
+    private Notification notification(String text, boolean loading) {
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, RadioService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent open = PendingIntent.getActivity(this, 0,
@@ -38,8 +41,17 @@ public final class RadioService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()).toString()).setContentText(text)
+                .setProgress(0, 0, loading)
                 .setContentIntent(open).setOngoing(true)
                 .addAction(android.R.drawable.ic_media_pause, "Stop", stop).build();
+    }
+
+    private void publish(String key) {
+        Playback.Phase phase = buffering ? Playback.Phase.BUFFERING
+                : started ? Playback.Phase.PLAYING : Playback.Phase.CONNECTING;
+        playback.update(key, phase);
+        String prefix = buffering ? "Buffering " : started ? "Playing " : "Connecting to ";
+        startForeground(1, notification(prefix + key, playback.loading()));
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -50,7 +62,7 @@ public final class RadioService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        startForeground(1, notification("Connecting to " + key));
+        publish(key);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
         try {
@@ -58,6 +70,16 @@ public final class RadioService extends Service {
             player = current;
             current.setAudioAttributes(attributes);
             current.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            current.setOnInfoListener((p, what, extra) -> {
+                if (p != player) return false;
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START
+                        || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                    buffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
+                    publish(key);
+                    return true;
+                }
+                return false;
+            });
             current.setOnErrorListener((p, what, extra) -> {
                 if (player == p) fail();
                 return true;
@@ -77,7 +99,8 @@ public final class RadioService extends Service {
                 }
                 try {
                     p.start();
-                    startForeground(1, notification("Playing " + key));
+                    started = true;
+                    publish(key);
                 } catch (IllegalStateException e) {
                     fail();
                 }
@@ -103,6 +126,8 @@ public final class RadioService extends Service {
         player = null;
         if (focus != null) audio.abandonAudioFocusRequest(focus);
         focus = null;
+        started = buffering = false;
+        playback.update(null, Playback.Phase.IDLE);
     }
 
     @Override public void onDestroy() {

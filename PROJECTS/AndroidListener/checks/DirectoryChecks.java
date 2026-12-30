@@ -17,8 +17,8 @@ public final class DirectoryChecks {
             """;
         Map<String, Directory.Room> rooms = Directory.parse(json, false);
         Directory.Room first = rooms.get("ninbot.com:2049");
-        if (!first.playable || !first.summary.equals("1/13 listed\nAlice")
-                || rooms.get("ninbot.com:2050").playable) throw new AssertionError(first.summary);
+        if (!first.playable || !first.stats.equals("1/13 listed") || !first.roster.equals("Alice")
+                || rooms.get("ninbot.com:2050").playable) throw new AssertionError(first.stats);
         if (!Directory.streams(rooms).keySet().equals(java.util.Collections.singleton("ninbot.com:2049")))
             throw new AssertionError("Expected only the supported stream");
         Map<String, Directory.Room> mixed = new java.util.LinkedHashMap<>();
@@ -51,7 +51,7 @@ public final class DirectoryChecks {
             SERVER "example.org:2050" "lobby" "Public room server"
             """;
         rooms = Directory.parse(text, true);
-        if (!Directory.streams(rooms).isEmpty() || rooms.size() != 1 || !rooms.get("example.org:2049").summary.equals(
-                "2/8 listed · 112 BPM / 16 BPI\nAlice, Bob")) throw new AssertionError();
+        if (!Directory.streams(rooms).isEmpty() || rooms.size() != 1 || !rooms.get("example.org:2049").stats.equals(
+                "2/8 listed · 112 BPM / 16 BPI") || !rooms.get("example.org:2049").roster.equals("Alice, Bob")) throw new AssertionError();
     }
 }

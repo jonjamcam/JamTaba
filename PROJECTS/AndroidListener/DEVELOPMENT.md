@@ -105,3 +105,13 @@ Only directory failures trigger an HTTP metadata lookup. Ignore the resident
 ninbot_ entry in Cockos counts. No fallback to HTTP audio or direct room login.
 Host checks passed for fallback, empty primary results, ordering and filtering.
 Signed APK verified. Live playback and device failover remain untested.
+
+## Playback feedback and room layout
+
+A fixed player shows the active room, Stop control and indeterminate progress
+during preparation and MediaPlayer buffering events. The foreground notification
+mirrors these states. A visible activity subscribes to the current service state.
+The list separates room metadata from names and marks the selected stream.
+PlaybackChecks exercises loading, interruption, observer reattachment and stop.
+On the G20 verify rotation, slow connections, stream switching, headset removal,
+notification stop and large fonts. Live stream duration is unknown.
