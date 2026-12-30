@@ -152,3 +152,9 @@ against API 35 android.jar and runs on the host JVM using inlined key constants.
 Pending Motorola tests: start each of two rooms in turn, lock the screen, stop
 and resume the second with wired and Bluetooth controls. Check an unplug,
 a competing media app, and a Play press after the service has exited.
+
+## 0.1.0 Android community preview
+
+Version code 2. Non-debuggable package signed with the existing local test
+certificate for continuity with earlier APKs. Test distribution only. The
+signing key is outside the repository. No production signing configuration.

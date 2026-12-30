@@ -1,6 +1,6 @@
 # NINJAM RADIO
 
-Independent native Android listener, source preview. Debug APK built and signature verified. Device validation pending.
+Independent native Android listener, source preview. Android 0.1.0 community preview. Headset controls and timer behavior need further device testing.
 Android 8 (API 26) is provisional. Test first on Motorola G20 with Android 11.
 No microphone, audio upload, VPN, Tor, account or mandatory directory. Uses Android
 platform APIs only. No bundled codecs or additional runtime dependencies.
