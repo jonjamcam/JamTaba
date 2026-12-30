@@ -7,7 +7,7 @@ platform APIs only. No bundled codecs or additional runtime dependencies.
 
 ## Using the preview
 
-The app requests a Ninbot HTTPS snapshot once at startup. Tap **Refresh directory** for later updates. Only rooms advertising
+The app requests a Ninbot HTTPS snapshot once at startup. Tap **Refresh rooms** below the list for later updates. Only rooms advertising
 a supported radio stream appear. The app does not probe stream availability.
 Cockos records have no stream URL, so the radio screen skips that feed.
 Existing favorites remain in local storage and are hidden.
@@ -33,13 +33,6 @@ rooms have no direct playback yet.
 | JTL-006 | Favorite controls removed. Earlier preferences preserved. |
 | JTL-007 | Public MSG parsing only. Playback-aligned queue and interface pending. |
 | JTL-008 | Deferred until a public, optional community source and privacy model are identified. |
-
-## Offline decoder check
-
-In a debug build, tap **Check Vorbis decoder offline**. The app wraps a synthetic
-quarter-second impulse train in two NINJAM frames, decodes the complete Ogg
-download and checks mono-to-stereo conversion. The check produces no sound and
-requires no connection. It does not exercise a live session.
 
 ## Validation
 

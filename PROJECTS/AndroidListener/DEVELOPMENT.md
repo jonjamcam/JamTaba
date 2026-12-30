@@ -92,3 +92,7 @@ offline waits for a manual retry after connectivity returns.
 ## NINJAM RADIO
 
 The launcher, screen and notification share the app label. Kept the application ID for updates. Filter out empty and unknown occupancy before sorting supported streams. Counts are directory snapshots and may include bots.
+
+## Room list controls
+
+Moved Refresh rooms below the list, including when the list is empty. Moved the offline decoder diagnostic and fixture to checks/android outside the APK. Startup refresh remains unchanged.

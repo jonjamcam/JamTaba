@@ -43,38 +43,13 @@ public final class MainActivity extends Activity {
         title.setTextSize(26);
         root.addView(title);
         root.addView(button("Stop radio", () -> stopService(new Intent(this, RadioService.class))));
-        refresh = button("Refresh directory", this::load);
-        root.addView(refresh);
         status = label("");
         root.addView(status);
-        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            Button check = new Button(this);
-            check.setText("Check Vorbis decoder offline");
-            TextView result = label("");
-            check.setOnClickListener(v -> {
-                check.setEnabled(false);
-                result.setText("Checking…");
-                worker.execute(() -> {
-                    String message;
-                    try (java.io.InputStream input = getAssets().open("check.ogg")) {
-                        message = new DecoderCheck().run(input);
-                    } catch (Exception e) {
-                        message = "Decoder check failed · " + e.getMessage();
-                    }
-                    String outcome = message;
-                    runOnUiThread(() -> {
-                        if (isDestroyed() || isFinishing()) return;
-                        result.setText(outcome);
-                        check.setEnabled(true);
-                    });
-                });
-            });
-            root.addView(check);
-            root.addView(result);
-        }
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
+        refresh = button("Refresh rooms", this::load);
+        root.addView(refresh);
         setContentView(scroll);
         snapshot = previousSnapshot();
         if (snapshot == null) load();
