@@ -1,36 +1,151 @@
 package org.jamtaba.listener;
+
 import android.app.Activity;
+import android.content.*;
 import android.os.Bundle;
 import android.widget.*;
-import android.view.View;
-import android.graphics.Color;
 import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+
 public final class MainActivity extends Activity {
- private LinearLayout list;
- private EditText host;
- private TextView status;
- private JSONArray rooms;
- @Override public void onCreate(Bundle state) {
-  super.onCreate(state);
-  LinearLayout root=new LinearLayout(this); root.setOrientation(1);
-  int pad=(int)(16*getResources().getDisplayMetrics().density);
-  root.setPadding(pad,pad,pad,pad);
-  root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=null; if(android.os.Build.VERSION.SDK_INT>=30){x=i.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(pad+x.left,pad+x.top,pad+x.right,pad+x.bottom);}else{v.setPadding(pad+i.getSystemWindowInsetLeft(),pad+i.getSystemWindowInsetTop(),pad+i.getSystemWindowInsetRight(),pad+i.getSystemWindowInsetBottom());}return i;});
-  TextView title=new TextView(this);title.setText("JamTaba Listener");title.setTextSize(26);root.addView(title);
-  status=new TextView(this);status.setText("Development preview — playback not implemented");root.addView(status);
-  host=new EditText(this);host.setSingleLine(true);host.setHint("NINJAM host:port");root.addView(host);
-  Button add=new Button(this);add.setText("Save room");root.addView(add);
-  ScrollView scroll=new ScrollView(this);list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  try{rooms=new JSONArray(getPreferences(0).getString("rooms","[]"));}catch(JSONException e){rooms=new JSONArray();}
-  add.setOnClickListener(v->save());render();setContentView(root);
- }
- private void save(){
-  String s=host.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-  if(!s.matches("[a-z0-9][a-z0-9.-]*:[0-9]{1,5}")||s.substring(0,s.lastIndexOf(':')).endsWith(".onion")){host.setError("Enter a public hostname and port");return;}
-  int port=Integer.parseInt(s.substring(s.lastIndexOf(':')+1));if(port<1||port>65535){host.setError("Invalid port");return;}
-  for(int i=0;i<rooms.length();i++)if(s.equals(rooms.optString(i)))return;
-  rooms.put(s);persist();host.setText("");render();
- }
- private void persist(){getPreferences(0).edit().putString("rooms",rooms.toString()).apply();}
- private void render(){list.removeAllViews();for(int i=0;i<rooms.length();i++){final int index=i;LinearLayout row=new LinearLayout(this);TextView name=new TextView(this);name.setText(rooms.optString(i));row.addView(name,new LinearLayout.LayoutParams(0,-2,1));Button remove=new Button(this);remove.setText("Remove");remove.setOnClickListener(v->{rooms.remove(index);persist();render();});row.addView(remove);list.addView(row);}}
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Set<String> favorites = new LinkedHashSet<>();
+    private final Map<String, Directory.Room> rooms = new LinkedHashMap<>();
+    private LinearLayout list;
+    private TextView status;
+    private Button refresh;
+    private CheckBox cockos;
+    private SharedPreferences prefs;
+
+    private TextView label(String value) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        return view;
+    }
+
+    private Button button(String value, Runnable action) {
+        Button view = new Button(this);
+        view.setText(value);
+        view.setOnClickListener(v -> action.run());
+        return view;
+    }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getPreferences(0);
+        try {
+            JSONArray saved = new JSONArray(prefs.getString("rooms", "[]"));
+            for (int i = 0; i < saved.length(); i++) {
+                String key = Directory.endpoint(saved.optString(i));
+                if (key != null) favorites.add(key);
+            }
+        } catch (JSONException ignored) { }
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(root);
+        int pad = (int)(16 * getResources().getDisplayMetrics().density);
+        scroll.setOnApplyWindowInsetsListener((v, i) -> {
+            v.setPadding(pad + i.getSystemWindowInsetLeft(), pad + i.getSystemWindowInsetTop(),
+                    pad + i.getSystemWindowInsetRight(), pad + i.getSystemWindowInsetBottom());
+            return i;
+        });
+        TextView title = label("JamTaba Listener");
+        title.setTextSize(26);
+        root.addView(title);
+        root.addView(button("Stop radio", () -> stopService(new Intent(this, RadioService.class))));
+        EditText host = new EditText(this);
+        host.setSingleLine(true);
+        host.setHint("NINJAM host:port");
+        root.addView(host);
+        root.addView(button("Save favorite", () -> {
+            String key = Directory.endpoint(host.getText().toString());
+            if (key == null) {
+                host.setError("Enter hostname and port 1–65535");
+                return;
+            }
+            favorites.add(key);
+            host.setText("");
+            persist();
+        }));
+        cockos = new CheckBox(this);
+        cockos.setText("Include Cockos on refresh (unencrypted HTTP)");
+        cockos.setChecked(prefs.getBoolean("cockos", false));
+        cockos.setOnCheckedChangeListener((v, enabled) ->
+                prefs.edit().putBoolean("cockos", enabled).apply());
+        root.addView(cockos);
+        refresh = button("Refresh directory", this::load);
+        root.addView(refresh);
+        status = label("Refresh for Ninbot radio and room rosters. Counts may include bots.");
+        root.addView(status);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+        render();
+        setContentView(scroll);
+    }
+
+    private void persist() {
+        prefs.edit().putString("rooms", new JSONArray(favorites).toString()).apply();
+        render();
+    }
+
+    private void load() {
+        boolean includeCockos = cockos.isChecked();
+        refresh.setEnabled(false);
+        cockos.setEnabled(false);
+        status.setText("Refreshing…");
+        worker.execute(() -> {
+            Map<String, Directory.Room> result = new LinkedHashMap<>();
+            List<String> messages = new ArrayList<>();
+            for (int i = 0; i < (includeCockos ? 2 : 1); i++) {
+                if (Thread.currentThread().isInterrupted()) return;
+                String source = i == 0 ? "Ninbot" : "Cockos";
+                try {
+                    Map<String, Directory.Room> found = Directory.fetch(i == 1);
+                    found.forEach(result::putIfAbsent);
+                    messages.add(source + (found.isEmpty() ? " returned no valid rooms" : " " + found.size()));
+                } catch (Exception e) {
+                    messages.add(source + " unavailable");
+                }
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                rooms.clear();
+                rooms.putAll(result);
+                status.setText(String.join(" · ", messages) + "\nSnapshot · counts may include bots");
+                refresh.setEnabled(true);
+                cockos.setEnabled(true);
+                render();
+            });
+        });
+    }
+
+    private void render() {
+        list.removeAllViews();
+        Set<String> keys = new LinkedHashSet<>(favorites);
+        keys.addAll(rooms.keySet());
+        for (String key : keys) {
+            Directory.Room room = rooms.get(key);
+            TextView title = label(key);
+            title.setTextSize(19);
+            list.addView(title);
+            if (room != null) list.addView(label(room.summary));
+            LinearLayout actions = new LinearLayout(this);
+            actions.addView(button(favorites.contains(key) ? "Remove favorite" : "Favorite", () -> {
+                if (!favorites.remove(key)) favorites.add(key);
+                persist();
+            }));
+            if (room != null && room.playable) actions.addView(button("Radio", () ->
+                    startForegroundService(new Intent(this, RadioService.class).putExtra("room", key))));
+            list.addView(actions);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdownNow();
+        super.onDestroy();
+    }
 }

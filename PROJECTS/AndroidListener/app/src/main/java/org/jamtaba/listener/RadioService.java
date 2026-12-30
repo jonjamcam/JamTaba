@@ -1,0 +1,115 @@
+package org.jamtaba.listener;
+
+import android.app.*;
+import android.content.*;
+import android.media.*;
+import android.os.*;
+import android.widget.Toast;
+import java.io.IOException;
+
+public final class RadioService extends Service {
+    private static final String CHANNEL = "radio";
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private MediaPlayer player;
+    private AudioFocusRequest focus;
+    private AudioManager audio;
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) stopSelf();
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        audio = getSystemService(AudioManager.class);
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL, "Radio playback", NotificationManager.IMPORTANCE_LOW));
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, filter, RECEIVER_NOT_EXPORTED);
+        else registerReceiver(noisy, filter);
+    }
+
+    private Notification notification(String text) {
+        PendingIntent stop = PendingIntent.getService(this, 0,
+                new Intent(this, RadioService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("JamTaba Listener").setContentText(text)
+                .setContentIntent(open).setOngoing(true)
+                .addAction(android.R.drawable.ic_media_pause, "Stop", stop).build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        release();
+        String key = intent == null ? null : intent.getStringExtra("room");
+        String url = Directory.radio(key);
+        if (url == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        startForeground(1, notification("Connecting to " + key));
+        AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+        try {
+            MediaPlayer current = new MediaPlayer();
+            player = current;
+            current.setAudioAttributes(attributes);
+            current.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            current.setOnErrorListener((p, what, extra) -> {
+                if (player == p) fail();
+                return true;
+            });
+            current.setOnCompletionListener(p -> { if (player == p) stopSelf(); });
+            current.setOnPreparedListener(p -> {
+                if (p != player) return;
+                handler.removeCallbacksAndMessages(null);
+                focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(attributes)
+                        .setOnAudioFocusChangeListener(change -> {
+                            if (player == p && change < 0) stopSelf();
+                        }).build();
+                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    fail();
+                    return;
+                }
+                try {
+                    p.start();
+                    startForeground(1, notification("Playing " + key));
+                } catch (IllegalStateException e) {
+                    fail();
+                }
+            });
+            current.setDataSource(url);
+            current.prepareAsync();
+            handler.postDelayed(this::fail, 25000);
+        } catch (IOException | RuntimeException e) {
+            fail();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void fail() {
+        Toast.makeText(this, "Radio playback unavailable", Toast.LENGTH_SHORT).show();
+        release();
+        stopSelf();
+    }
+
+    private void release() {
+        handler.removeCallbacksAndMessages(null);
+        if (player != null) player.release();
+        player = null;
+        if (focus != null) audio.abandonAudioFocusRequest(focus);
+        focus = null;
+    }
+
+    @Override public void onDestroy() {
+        release();
+        unregisterReceiver(noisy);
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+}
