@@ -17,3 +17,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y qtbase5-dev qtmultimedia5-dev libqt5websockets5-dev qttools5-dev-tools libasound2-dev portaudio19-dev libogg-dev libvorbis-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev libavutil-dev libx264-dev libminiupnpc-dev libx11-dev xvfb xauth
       - run: bash PROJECTS/Vst3/build-linux.sh
+      - name: Exercise audio and embedded editor
+        run: |
+          cd build/linux-vst3/plugin
+          cmake --build . --target linux-host -j3
+          host=$(find . -type f -name linux-host -print -quit)
+          cd VST3/Release
+          timeout 60 xvfb-run -a stdbuf -oL "../../$host" "$PWD/JamtabaClassic.vst3/Contents/x86_64-linux/JamtabaClassic.so"
+          tar czf JamtabaClassic-linux-x86_64.vst3.tar.gz JamtabaClassic.vst3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JamtabaClassic-linux-vst3
+          path: build/linux-vst3/plugin/VST3/Release/*.tar.gz
+          if-no-files-found: error

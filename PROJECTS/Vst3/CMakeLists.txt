@@ -32,6 +32,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
             Qt5::Core Qt5::Gui Qt5::Network Qt5::WebSockets Qt5::Widgets Qt5::Concurrent
             Qt5::Multimedia Qt5::MultimediaWidgets PkgConfig::JT_CODECS)
         target_link_options(JamtabaClassic PRIVATE -Wl,--no-undefined)
+        add_executable(linux-host EXCLUDE_FROM_ALL ../../tests/auto/LinuxVst3/host.cpp)
+        target_link_libraries(linux-host PRIVATE sdk X11 dl)
         return()
     endif()
     target_sources(JamtabaClassic PRIVATE "${VST3_SDK_ROOT}/public.sdk/source/main/macmain.cpp")
