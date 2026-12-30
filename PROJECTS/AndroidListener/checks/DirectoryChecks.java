@@ -21,6 +21,13 @@ public final class DirectoryChecks {
                 || rooms.get("ninbot.com:2050").playable) throw new AssertionError(first.summary);
         if (!Directory.streams(rooms).keySet().equals(java.util.Collections.singleton("ninbot.com:2049")))
             throw new AssertionError("Expected only the supported stream");
+        Map<String, Directory.Room> mixed = new java.util.LinkedHashMap<>();
+        int[] counts = {-1, 0, 2, 10, 2};
+        for (int i = 0; i < counts.length; i++)
+            mixed.put("room" + i, new Directory.Room(java.util.Collections.emptyList(), counts[i], 12, 0, 0, true));
+        String order = String.join(",", Directory.streams(mixed).keySet());
+        if (!order.equals("room3,room2,room4,room1,room0")) throw new AssertionError(order);
+
         String text = """
             SERVER "example.org:2049" "112 BPM/16" "2/8:Alice,Bob"
             SERVER "example.org:2050" "lobby" "Public room server"

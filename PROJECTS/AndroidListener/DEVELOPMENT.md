@@ -77,3 +77,7 @@ Skipped Cockos requests because the text records lack stream URLs. Filtered
 Ninbot rows and counts by the advertised HTTPS allowlist. DirectoryChecks now
 covers missing and mismatched URLs and an empty playable set. Both host suites
 passed and the rebuilt APK signature verified. Device validation remains pending.
+
+## Occupancy order
+
+Each refresh ranks supported streams by displayed occupancy. A host regression check covers numeric order, ties, empty rooms and unknown counts.

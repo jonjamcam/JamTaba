@@ -32,11 +32,13 @@ final class Directory {
     static final class Room {
         final String summary;
         final boolean playable;
+        final int occupancy;
         Room(List<String> names, int total, int capacity, int bpm, int bpi, boolean playable) {
             String count = total < 0 ? "Unknown occupancy" : total + (capacity > 0 ? "/" + capacity : "") + " listed";
             String tempo = bpm > 0 && bpi > 0 ? " · " + bpm + " BPM / " + bpi + " BPI" : "";
             summary = count + tempo + (names.isEmpty() ? "" : "\n" + String.join(", ", names));
             this.playable = playable;
+            occupancy = total;
         }
     }
 
@@ -83,9 +85,11 @@ final class Directory {
 
     static Map<String, Room> streams(Map<String, Room> rooms) {
         Map<String, Room> result = new LinkedHashMap<>();
-        rooms.forEach((key, room) -> {
-            if (room.playable) result.put(key, room);
-        });
+        List<Map.Entry<String, Room>> playable = new ArrayList<>();
+        for (Map.Entry<String, Room> entry : rooms.entrySet())
+            if (entry.getValue().playable) playable.add(entry);
+        playable.sort((a, b) -> Integer.compare(b.getValue().occupancy, a.getValue().occupancy));
+        for (Map.Entry<String, Room> entry : playable) result.put(entry.getKey(), entry.getValue());
         return result;
     }
 
