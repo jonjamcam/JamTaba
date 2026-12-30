@@ -1,4 +1,7 @@
 #include "NinjamController.h"
+#ifdef JAMTABA_PHONE_QR_TEST
+#include <chrono>
+#endif
 #include "MainController.h"
 
 #include "ninjam/client/Service.h"
@@ -805,6 +808,10 @@ void NinjamController::handleNewInterval()
     }
     //mutex.unlock();
 
+#ifdef JAMTABA_PHONE_QR_TEST
+    emit sync08Boundary(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count(),currentBpm,currentBpi);
+#endif
     emit startingNewInterval(); // update the UI
 
     mainController->syncWithNinjamIntervalStart(samplesInInterval);

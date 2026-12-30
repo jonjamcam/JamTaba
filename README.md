@@ -2,6 +2,12 @@
 
 Play live with other musicians on [NINJAM](https://www.cockos.com/ninjam/) servers. Use the standalone app with your audio and MIDI devices, or join from your DAW with VST3 on Windows and macOS or Audio Unit on macOS.
 
+## RC3 testing
+
+Join a jam and choose **View → VDO.Ninja phone QR** (Ctrl+Shift+6) in standalone or **VDO QR** in the VST3 room. Confirm the video room or enter it manually, then scan with your phone. Allow camera access only. VDO.Ninja is a separate service and the jam password does not protect the video room. Timing exchange is optional. Refresh and rescan after changing delay.
+
+The [Linux VST3](PROJECTS/Vst3/Linux.md) is a separate bundle from the AppImage. The downloads below are still RC2.
+
 ## Download Jamtaba Classic RC2
 
 [Release notes](https://github.com/jonjamcam/JamTaba/releases/tag/RC2) · [User manual](https://github.com/jonjamcam/JamTaba/wiki) · [SHA-256 checksums](https://github.com/jonjamcam/JamTaba/releases/download/RC2/RC2-SHA256SUMS.txt)

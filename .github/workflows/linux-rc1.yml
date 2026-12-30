@@ -1,10 +1,55 @@
-name: Linux RC1 AppImage
+name: Linux RC3 AppImage
 on:
   push:
-    branches: [codex/linux-rc1-full]
+    branches: [release/rc3]
 permissions:
   contents: read
 jobs:
+  qr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Render and decode live and delayed phone QR
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qtbase5-dev zbar-tools
+          cd src/Common/gui
+          cat > /tmp/check.cpp <<'CPP'
+          #include <QApplication>
+          #include "SyncPhone.h"
+          int main(int argc,char **argv) {
+              QApplication app(argc,argv);
+              SyncPhone phone;
+              auto save=[&](QString name){
+                  for (auto label:phone.findChildren<QLabel*>())
+                      if (label->pixmap()) return label->pixmap()->save(name);
+                  return false;
+              };
+              phone.choose("Server","ninbot_2054","Jon@host");
+              if (!save("live.png")) return 1;
+              phone.addTimingSource("Seb@host","ninbot_2054","Jon@host");
+              phone.measured("Seb@host",12345);
+              auto box=phone.findChild<QCheckBox*>();
+              if (!box || !box->isEnabled()) return 2;
+              box->setChecked(true);
+              if (!save("delay.png")) return 3;
+              phone.announce("Seb@host","other","Jon@host");
+              if (phone.selectedRoom()!="other") return 4;
+              phone.reset();
+              if (!phone.selectedRoom().isEmpty()) return 5;
+              phone.choose("Manual","private_test","Jon@host");
+              if (!save("manual.png")) return 6;
+          }
+          CPP
+          g++ -std=c++17 -fPIC -I. /tmp/check.cpp qr/qrcodegen.cpp $(pkg-config --cflags --libs Qt5Widgets) -o /tmp/check
+          QT_QPA_PLATFORM=offscreen /tmp/check
+          zbarimg --quiet --raw live.png | grep -E 'room=ninbot_2054&label=Jon&.*&buffer=0$'
+          zbarimg --quiet --raw delay.png | grep -E 'room=ninbot_2054&label=Jon&.*&buffer=12345$'
+          zbarimg --quiet --raw manual.png | grep -E 'room=private_test&label=Jon&.*&buffer=0$'
+
   midi:
     runs-on: ubuntu-24.04
     steps:
@@ -41,7 +86,7 @@ jobs:
       - run: bash installers/linux/appimage.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: RC1-linux-candidate
+          name: RC3-linux-candidate
           path: |
             *.AppImage
             SHA256SUMS
@@ -56,5 +101,5 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: RC1-linux-candidate
+          name: RC3-linux-candidate
       - run: docker run --rm -v "$PWD:/build:ro" -w /tmp ${{ matrix.image }} bash /build/installers/linux/smoke.sh

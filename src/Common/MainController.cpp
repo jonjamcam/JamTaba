@@ -344,7 +344,13 @@ void MainController::enqueueAudioDataToUpload(const QByteArray &encodedData, qui
         UploadIntervalData newInterval; // generate a new GUID
         audioIntervalsToUpload.insert(channelIndex, newInterval);
 
+#ifdef JAMTABA_PHONE_QR_TEST
+        ninjamService->sendIntervalBegin(newInterval.getGUID(), channelIndex, true);
+        if (!isVoiceChatActivated(channelIndex))
+            emit ninjamService->sync08Upload(QString::fromLatin1(newInterval.getGUID().toHex()),channelIndex);
+#else
         ninjamService->sendIntervalBegin(newInterval.getGUID(), channelIndex, true); // starting a new audio interval
+#endif
     }
 
     if (audioIntervalsToUpload.contains(channelIndex)) {

@@ -273,6 +273,10 @@ SOURCES += gui/PrivateServerDialog.cpp
 SOURCES += gui/PrivateServerWindow.cpp
 SOURCES += gui/UserNameDialog.cpp
 SOURCES += gui/MainWindow.cpp
+!equals(PHONE_QR_TEST, 0) {
+    DEFINES += JAMTABA_PHONE_QR_TEST
+    SOURCES += gui/qr/qrcodegen.cpp
+}
 SOURCES += gui/widgets/UserNameLineEdit.cpp
 SOURCES += gui/widgets/IntervalChunksDisplay.cpp
 SOURCES += gui/widgets/MarqueeLabel.cpp

@@ -2,7 +2,7 @@ name: Linux VST3
 on:
   workflow_dispatch:
   push:
-    branches: [codex/linux-vst3]
+    branches: [release/rc3]
 permissions:
   contents: read
 jobs:
@@ -47,6 +47,6 @@ jobs:
           tar czf JamtabaClassic-linux-x86_64.vst3.tar.gz JamtabaClassic.vst3
       - uses: actions/upload-artifact@v4
         with:
-          name: JamtabaClassic-linux-vst3-${{ matrix.distro }}
+          name: JamtabaClassic-RC3-linux-vst3-${{ matrix.distro }}
           path: build/linux-vst3/plugin/VST3/RelWithDebInfo/*.tar.gz
           if-no-files-found: error

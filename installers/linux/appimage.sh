@@ -22,7 +22,7 @@ chmod +x linuxdeploy appimagetool
 cat > Jamtaba2.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=JamTaba 2 RC1 build 2
+Name=Jamtaba Classic RC3
 Exec=Jamtaba2
 Icon=Jamtaba2
 Categories=AudioVideo;Audio;
@@ -37,6 +37,6 @@ done
 ./linuxdeploy --appdir AppDir --desktop-file Jamtaba2.desktop --icon-file Jamtaba2.png \
     --executable out/Standalone/Jamtaba2 --executable out/Standalone/VstScanner "${extra[@]}"
 install -Dm644 "$SDK/pluginterfaces/LICENSE.txt" AppDir/usr/share/licenses/Jamtaba2/VST3-host-interfaces.txt
-name=JamTaba2-RC1-build2-x86_64.AppImage
+name=JamTaba2-RC3-x86_64.AppImage
 ARCH=x86_64 ./appimagetool --no-appstream AppDir "$name"
 sha256sum "$name" > SHA256SUMS
