@@ -31,7 +31,7 @@ class SyncPhone final : public QWidget {
         refresh->setEnabled(!who.isEmpty());
         if (who.isEmpty()) {
             qr->setText("Waiting for a VDO room");
-            details->setText("Join a jam and wait for a NINJAMplus room announcement.");
+            details->setText("Join a jam. For an IP address, enter the VDO room or wait for an announcement.");
             return;
         }
         shown=estimate->isChecked() && delay>=0 ? delay : 0;
@@ -58,6 +58,12 @@ class SyncPhone final : public QWidget {
             .arg(shown ? QString("Requested delay %1 ms").arg(shown) : QString("Live"),nickname));
     }
 public:
+    QString selectedRoom() const { return rooms->currentData(Qt::UserRole+1).toString(); }
+    void choose(const QString &source,const QString &room,const QString &local) {
+        announce(source,room,local);
+        const int row=rooms->findData(source);
+        if (row>=0) rooms->setCurrentIndex(row);
+    }
     SyncPhone() {
         auto *row=new QHBoxLayout(this);
         qr->setFixedSize(300,300);
@@ -66,7 +72,7 @@ public:
         row->addWidget(qr);
         auto *panel=new QVBoxLayout;
         row->addLayout(panel,1);
-        panel->addWidget(new QLabel("VDO.Ninja room and announcing musician",this));
+        panel->addWidget(new QLabel("Phone QR  •  VDO.Ninja room and source",this));
         rooms->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         panel->addWidget(rooms);
         details->setTextFormat(Qt::PlainText);
