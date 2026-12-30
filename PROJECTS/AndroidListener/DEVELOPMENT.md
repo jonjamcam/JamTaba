@@ -35,10 +35,10 @@ validation and rendering. Room controls could crowd out the list on small screen
 
 ## First authorized device pass
 
-1. Upgrade with saved rooms, test duplicate ports with leading zeros, invalid
-   labels, .onion and ports 0 and 65536. Restart offline and remove a favorite.
-2. Refresh with Cockos disabled and enabled. Compare names to public listings,
-   check partial failures, rotation during refresh and network loss.
+1. Upgrade over the previous debug APK. Check that saved addresses and favorite
+   controls stay hidden.
+2. Refresh and verify each listed room has a Radio button. Test rotation and
+   network loss.
 3. Start, switch and stop radio. Check notification stop, screen lock, headset
    removal, competing audio, stalled streams and repeated launches on the G20.
 4. Check API 26 compatibility, API 33 notification visibility and API 35
@@ -69,3 +69,11 @@ The debug check uses a generated 44.1 kHz mono impulse train. Recreate it with
 `ffmpeg -f lavfi -i "aevalsrc=0.4*eq(mod(n\,1000)\,0):s=44100:d=0.25" -c:a libvorbis check.ogg`.
 Run the offline check on the G20 before the radio tests above. Android codec
 behavior, actual audio output and the Gradle build remain unverified.
+
+## Stream-only directory
+
+Removed favorite controls and manual address entry without clearing preferences.
+Skipped Cockos requests because the text records lack stream URLs. Filtered
+Ninbot rows and counts by the advertised HTTPS allowlist. DirectoryChecks now
+covers missing and mismatched URLs and an empty playable set. Both host suites
+passed and the rebuilt APK signature verified. Device validation remains pending.

@@ -81,6 +81,14 @@ final class Directory {
         return rooms;
     }
 
+    static Map<String, Room> streams(Map<String, Room> rooms) {
+        Map<String, Room> result = new LinkedHashMap<>();
+        rooms.forEach((key, room) -> {
+            if (room.playable) result.put(key, room);
+        });
+        return result;
+    }
+
     static Map<String, Room> fetch(boolean cockos) throws IOException, JSONException {
         HttpURLConnection connection = (HttpURLConnection)new URL(cockos ? COCKOS : NINBOT).openConnection();
         connection.setInstanceFollowRedirects(false);

@@ -4,19 +4,14 @@ import android.app.Activity;
 import android.content.*;
 import android.os.Bundle;
 import android.widget.*;
-import org.json.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final Set<String> favorites = new LinkedHashSet<>();
-    private final Map<String, Directory.Room> rooms = new LinkedHashMap<>();
     private LinearLayout list;
     private TextView status;
     private Button refresh;
-    private CheckBox cockos;
-    private SharedPreferences prefs;
 
     private TextView label(String value) {
         TextView view = new TextView(this);
@@ -33,15 +28,6 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getPreferences(0);
-        try {
-            JSONArray saved = new JSONArray(prefs.getString("rooms", "[]"));
-            for (int i = 0; i < saved.length(); i++) {
-                String key = Directory.endpoint(saved.optString(i));
-                if (key != null) favorites.add(key);
-            }
-        } catch (JSONException ignored) { }
-
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -56,26 +42,6 @@ public final class MainActivity extends Activity {
         title.setTextSize(26);
         root.addView(title);
         root.addView(button("Stop radio", () -> stopService(new Intent(this, RadioService.class))));
-        EditText host = new EditText(this);
-        host.setSingleLine(true);
-        host.setHint("NINJAM host:port");
-        root.addView(host);
-        root.addView(button("Save favorite", () -> {
-            String key = Directory.endpoint(host.getText().toString());
-            if (key == null) {
-                host.setError("Enter hostname and port 1–65535");
-                return;
-            }
-            favorites.add(key);
-            host.setText("");
-            persist();
-        }));
-        cockos = new CheckBox(this);
-        cockos.setText("Include Cockos on refresh (unencrypted HTTP)");
-        cockos.setChecked(prefs.getBoolean("cockos", false));
-        cockos.setOnCheckedChangeListener((v, enabled) ->
-                prefs.edit().putBoolean("cockos", enabled).apply());
-        root.addView(cockos);
         refresh = button("Refresh directory", this::load);
         root.addView(refresh);
         status = label("Refresh for Ninbot radio and room rosters. Counts may include bots.");
@@ -108,65 +74,37 @@ public final class MainActivity extends Activity {
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
-        render();
         setContentView(scroll);
     }
 
-    private void persist() {
-        prefs.edit().putString("rooms", new JSONArray(favorites).toString()).apply();
-        render();
-    }
-
     private void load() {
-        boolean includeCockos = cockos.isChecked();
         refresh.setEnabled(false);
-        cockos.setEnabled(false);
         status.setText("Refreshing…");
         worker.execute(() -> {
-            Map<String, Directory.Room> result = new LinkedHashMap<>();
-            List<String> messages = new ArrayList<>();
-            for (int i = 0; i < (includeCockos ? 2 : 1); i++) {
-                if (Thread.currentThread().isInterrupted()) return;
-                String source = i == 0 ? "Ninbot" : "Cockos";
-                try {
-                    Map<String, Directory.Room> found = Directory.fetch(i == 1);
-                    found.forEach(result::putIfAbsent);
-                    messages.add(source + (found.isEmpty() ? " returned no valid rooms" : " " + found.size()));
-                } catch (Exception e) {
-                    messages.add(source + " unavailable");
-                }
+            try {
+                Map<String, Directory.Room> streams = Directory.streams(Directory.fetch(false));
+                runOnUiThread(() -> render(streams, streams.isEmpty()
+                        ? "No supported radio streams available."
+                        : "Ninbot · " + streams.size() + " streaming rooms · counts may include bots"));
+            } catch (java.io.IOException | org.json.JSONException e) {
+                runOnUiThread(() -> render(Collections.emptyMap(), "Ninbot unavailable. Try refreshing."));
             }
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                rooms.clear();
-                rooms.putAll(result);
-                status.setText(String.join(" · ", messages) + "\nSnapshot · counts may include bots");
-                refresh.setEnabled(true);
-                cockos.setEnabled(true);
-                render();
-            });
         });
     }
 
-    private void render() {
+    private void render(Map<String, Directory.Room> streams, String message) {
+        if (isDestroyed() || isFinishing()) return;
+        refresh.setEnabled(true);
+        status.setText(message);
         list.removeAllViews();
-        Set<String> keys = new LinkedHashSet<>(favorites);
-        keys.addAll(rooms.keySet());
-        for (String key : keys) {
-            Directory.Room room = rooms.get(key);
+        streams.forEach((key, room) -> {
             TextView title = label(key);
             title.setTextSize(19);
             list.addView(title);
-            if (room != null) list.addView(label(room.summary));
-            LinearLayout actions = new LinearLayout(this);
-            actions.addView(button(favorites.contains(key) ? "Remove favorite" : "Favorite", () -> {
-                if (!favorites.remove(key)) favorites.add(key);
-                persist();
-            }));
-            if (room != null && room.playable) actions.addView(button("Radio", () ->
+            list.addView(label(room.summary));
+            list.addView(button("Radio", () ->
                     startForegroundService(new Intent(this, RadioService.class).putExtra("room", key))));
-            list.addView(actions);
-        }
+        });
     }
 
     @Override protected void onDestroy() {
