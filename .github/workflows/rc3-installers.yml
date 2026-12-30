@@ -66,7 +66,10 @@ jobs:
           git -C C:/jt/host/pluginterfaces fetch --depth 1 https://github.com/steinbergmedia/vst3_pluginterfaces.git $interfaces
           git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
           if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
+          Copy-Item libs/notices codec-notices -Recurse
           ./PROJECTS/Standalone/build-win64.ps1 -Vst3HostSdk C:/jt/host
+          Move-Item libs/notices standalone-notices
+          Move-Item codec-notices libs/notices
       - name: Compile and validate
         run: |
           foreach ($dir in 'C:/jt/qt','libs') {
@@ -106,6 +109,7 @@ jobs:
           path: stage/Jamtaba-Classic-RC3-x64-Setup.exe
           if-no-files-found: error
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 180
     steps:
