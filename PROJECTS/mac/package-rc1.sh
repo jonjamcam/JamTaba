@@ -22,6 +22,8 @@ for path in "$app" "$au" "$vst"; do
     ditto "$bundle" "$root/$path"
     codesign --verify --deep --strict "$root/$path"
 done
+mkdir -p "$root/Library/Application Support/Jamtaba Classic"
+cp src/Common/gui/qr/LICENSE.txt "$root/Library/Application Support/Jamtaba Classic/QR-License.txt"
 # Keep the installation paths fixed even if an older copy is elsewhere.
 pkgbuild --analyze --root "$root" "$work/components.plist"
 python3 - "$work/components.plist" <<'PY'
@@ -36,7 +38,7 @@ fixed(bundles)
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump(bundles, f)
 PY
-name=Jamtaba-Classic-RC1-Universal.pkg
+name=Jamtaba-Classic-RC3-Universal.pkg
 pkgbuild --root "$root" --install-location / --component-plist "$work/components.plist" \
     --identifier com.jamtaba.classic.desktop --version "1.2.65.${GITHUB_RUN_NUMBER:-1}" "$work/$name"
 pkgutil --payload-files "$work/$name" | sed 's|^\./||' > "$work/files"

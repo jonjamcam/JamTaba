@@ -12,7 +12,7 @@ for tool in clang++ lipo otool install_name_tool codesign ditto; do
 done
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     test -x /usr/bin/auvaltool
-    if [[ -z "${CERT:-}" ]]; then
+    if [[ -z "${CERT:-}" && -z "${RC3_OUTPUT:-}" ]]; then
         echo "::warning::Build checks only. Supply test_certificate for a downloadable test package."
     fi
 fi
@@ -101,7 +101,12 @@ for product in app au vst3; do
             for cpu in arm64 x86_64; do
                 validator=$(find "$JT_WORK/$cpu/vst" -type f -name validator -print -quit)
                 test -x "$validator"
-                arch -"$cpu" "$validator" "$dest/JamtabaClassic.vst3" | tee "$dest/validator-$cpu.txt"
+                if ! arch -"$cpu" "$validator" "$dest/JamtabaClassic.vst3" | tee "$dest/validator-$cpu.txt"; then
+                    if [[ "$cpu" == arm64 && "${GITHUB_ACTIONS:-}" == true ]]; then
+                        /usr/bin/lldb -b -o run -k 'thread backtrace' -- "$validator" "$dest/JamtabaClassic.vst3" || true
+                    fi
+                    exit 1
+                fi
             done
         fi
     )
@@ -120,11 +125,15 @@ for cpu in arm64 x86_64; do
     cp "$JT_WORK/$cpu/versions.txt" "$package/versions-$cpu.txt"
 done
 cp PROJECTS/mac/TESTING.md "$package/"
+if [[ -n "${RC3_OUTPUT:-}" ]]; then
+    test "$failed" -eq 0
+    bash PROJECTS/mac/package-rc1.sh "$package" "$RC3_OUTPUT"
+fi
 if [[ -n "${CERT:-}" ]]; then
     if [[ "${RC1_INSTALLER:-false}" == true ]]; then
         test "$failed" -eq 0 || exit 1
-        bash PROJECTS/mac/package-rc1.sh "$package" "$JT_WORK/Classic-RC1"
-        package="$JT_WORK/Classic-RC1"
+        bash PROJECTS/mac/package-rc1.sh "$package" "$JT_WORK/Classic-RC3"
+        package="$JT_WORK/Classic-RC3"
     fi
     ditto -c -k --keepParent "$package" "$JT_WORK/test.zip"
     shasum -a 256 "$JT_WORK/test.zip"

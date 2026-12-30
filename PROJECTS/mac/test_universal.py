@@ -18,6 +18,18 @@ class PackagingTests(unittest.TestCase):
             path.parent.mkdir()
             path.write_bytes(bytes.fromhex("cffaedfe"))
 
+    def test_qtcore_bundle(self):
+        original = self.root / "source/QtCore.framework/Versions/5/QtCore"
+        info = original.parent / "Resources/Info.plist"
+        info.parent.mkdir(parents=True)
+        info.write_bytes(u.plistlib.dumps({"CFBundleIdentifier": "org.qt-project.QtCore"}))
+        base = self.root / "Frameworks"
+        dest = u.library_destination(base, original)
+        dest.write_bytes(b"test")
+        self.assertEqual(u.library_destination(base, original), dest)
+        self.assertEqual((base / "QtCore.framework/QtCore").resolve(), dest.resolve())
+        self.assertEqual((base / "QtCore.framework/Resources/Info.plist").read_bytes(), info.read_bytes())
+
     def test_dependencies_ignore_id_and_system(self):
         with patch.object(u, "run", side_effect=[
                 "file:\n @rpath/QtGui (compatibility version 5)\n /usr/lib/libc.dylib (compatibility version 1)\n @loader_path/QtCore (compatibility version 5)",

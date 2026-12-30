@@ -1,0 +1,125 @@
+name: RC3 desktop installers
+on:
+  push:
+    branches: [packaging/rc3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - id: compiler
+        shell: pwsh
+        run: |
+          "version=$env:VCToolsVersion-$env:WindowsSDKVersion".TrimEnd('\') >> $env:GITHUB_OUTPUT
+          cl
+          exit 0
+      - uses: actions/cache/restore@v4
+        id: qt
+        with:
+          path: C:/jt/qt
+          key: qt-5.15.2-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/qt.ps1') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/qt.ps1
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: codecs
+        with:
+          path: libs
+          key: codecs-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Vst3/ci/codecs.ps1', 'src/Common/minimp3/**') }}
+      - if: steps.codecs.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Vst3/ci/codecs.ps1
+      - uses: actions/cache/save@v4
+        if: steps.codecs.outputs.cache-hit != 'true'
+        with:
+          path: libs
+          key: ${{ steps.codecs.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v4
+        id: audio
+        with:
+          path: C:/jt/audio
+          key: audio-md-x64-v1-${{ steps.compiler.outputs.version }}-${{ hashFiles('PROJECTS/Standalone/audio-win64.ps1') }}
+      - if: steps.audio.outputs.cache-hit != 'true'
+        run: ./PROJECTS/Standalone/audio-win64.ps1
+      - uses: actions/cache/save@v4
+        if: steps.audio.outputs.cache-hit != 'true'
+        with:
+          path: C:/jt/audio
+          key: ${{ steps.audio.outputs.cache-primary-key }}
+      - name: Compile standalone and scanner
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $interfaces = "31d6eeba6daaa3e2a8bfbe3e7a90ca0b7fbfbc1c"
+          git init C:/jt/host/pluginterfaces
+          git -C C:/jt/host/pluginterfaces fetch --depth 1 https://github.com/steinbergmedia/vst3_pluginterfaces.git $interfaces
+          git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
+          if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
+          ./PROJECTS/Standalone/build-win64.ps1 -Vst3HostSdk C:/jt/host
+      - name: Compile and validate
+        run: |
+          foreach ($dir in 'C:/jt/qt','libs') {
+            $size = (Get-ChildItem $dir -File -Recurse | Measure-Object Length -Sum).Sum
+            "$dir $size bytes (uncompressed)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          git clone --recursive --depth 1 --branch v3.7.14_build_55 https://github.com/steinbergmedia/vst3sdk.git C:/jt/sdk
+          if ((git -C C:/jt/sdk rev-parse HEAD) -ne "43b4e366ff84afc9b4247776acbf5e234683b77f") { throw "Unexpected SDK" }
+          if ($LASTEXITCODE) { throw 'SDK checkout failed' }
+          ./PROJECTS/Vst3/build-win64.ps1 -QtRoot C:/jt/qt -SdkRoot C:/jt/sdk
+          ./PROJECTS/Vst3/ci/audit.ps1
+      - name: Create and inspect NSIS installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!(Test-Path 'C:/Program Files (x86)/NSIS/makensis.exe')) { choco install nsis -y --no-progress }
+          mkdir stage
+          Move-Item package stage/Standalone
+          mkdir stage/VST3
+          Copy-Item build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md stage/VST3 -Recurse
+          Copy-Item PROJECTS/Jamtaba2.ico,installers/windows/Classic.nsi stage
+          $id = $env:GITHUB_SHA.Substring(0,8)
+          (Get-Content -Raw installers/windows/Classic.txt.in).Replace('@REVISION@',$env:GITHUB_SHA) | Set-Content stage/README.txt
+          Get-Content src/Common/gui/qr/LICENSE.txt | Add-Content stage/README.txt
+          cd stage
+          & 'C:/Program Files (x86)/NSIS/makensis.exe' /V2 "/DBUILD_ID=$id" Classic.nsi
+          $exe = 'Jamtaba-Classic-RC3-x64-Setup.exe'
+          7z t $exe
+          $list = 7z l $exe
+          foreach ($item in 'Jamtaba2.exe','VstScanner.exe','Jamtaba2-ThemeEditor.exe','JamtabaClassic.vst3') {
+            if (!($list -match [regex]::Escape($item))) { throw "Missing $item" }
+          }
+          Get-FileHash $exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC3-Windows
+          path: stage/Jamtaba-Classic-RC3-x64-Setup.exe
+          if-no-files-found: error
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: mac-bottles-e2143822-v1
+      - name: Build both architectures and validate AU, VST3 and installer
+        run: RC3_OUTPUT="$PWD/out" bash PROJECTS/mac/build-universal.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC3-macOS
+          path: out/Jamtaba-Classic-RC3-Universal.pkg
+          if-no-files-found: error
