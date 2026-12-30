@@ -1,0 +1,29 @@
+package org.jamtaba.listener;
+
+import java.util.Map;
+
+public final class DirectoryChecks {
+    public static void main(String[] args) throws Exception {
+        for (String invalid : new String[]{"a:0", "a:65536", "a.onion:123", "bad..name:123",
+                "a:1:2", "http://a:2049", "a-:1", "a.onion.:2049"}) {
+            if (Directory.endpoint(invalid) != null) throw new AssertionError(invalid);
+        }
+        if (!"a:1".equals(Directory.endpoint(" A:00001 "))) throw new AssertionError();
+        String json = """
+            {"servers":[{"name":"ninbot.com:2049","user_count":"9","user_max":"13",
+            "ssl_stream":"https://ninbot.com/radio/2049","users":[{"name":"Alice@example.org"}]},
+            {"name":"ninbot.com:2050","ssl_stream":"https://example.org/radio/2050"}]}
+            """;
+        Map<String, Directory.Room> rooms = Directory.parse(json, false);
+        Directory.Room first = rooms.get("ninbot.com:2049");
+        if (!first.playable || !first.summary.equals("1/13 listed\nAlice")
+                || rooms.get("ninbot.com:2050").playable) throw new AssertionError(first.summary);
+        String text = """
+            SERVER "example.org:2049" "112 BPM/16" "2/8:Alice,Bob"
+            SERVER "example.org:2050" "lobby" "Public room server"
+            """;
+        rooms = Directory.parse(text, true);
+        if (rooms.size() != 1 || !rooms.get("example.org:2049").summary.equals(
+                "2/8 listed · 112 BPM / 16 BPI\nAlice, Bob")) throw new AssertionError();
+    }
+}

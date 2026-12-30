@@ -43,3 +43,29 @@ validation and rendering. Room controls could crowd out the list on small screen
    removal, competing audio, stalled streams and repeated launches on the G20.
 4. Check API 26 compatibility, API 33 notification visibility and API 35
    foreground service behavior. Verify no microphone request or room connection.
+
+## JTL-004 local compilation and offline decoder
+
+After compilation authorization, built a debug APK directly with the JDK 21
+compiler targeting Java 17, Android 35 platform, AAPT2, D8, zipalign and
+apksigner from Build Tools 35. Gradle was unavailable. Packaging supplied the
+application ID and version from app/build.gradle. Verified APK signatures v2/v3,
+minimum API 26, target 35, permissions and presence of the debug asset.
+The temporary debug key is local to this environment. No CI or device run.
+
+ReceiveChecks and DirectoryChecks passed on the host. DirectoryChecks used
+com.vaadin.external.google:android-json:0.0.20131108.vaadin1 only on the test
+classpath. Coverage includes directory roster parsing, stream allowlisting,
+interleaved frames, malformed chunks, fractional frame totals and block offsets.
+
+VorbisDecoder uses MediaExtractor and MediaCodec on complete in-memory Ogg
+downloads. Limits per call are 2 MiB encoded and 8 MiB PCM16 payload, with a
+10-second drain loop budget. Native calls can still block. The mixer now converts
+mono or stereo inputs to 48 kHz using linear interpolation. Before live use,
+budget memory across all channels, handle late packets, test high-rate aliasing,
+and schedule against a shared AudioTrack playback clock.
+
+The debug check uses a generated 44.1 kHz mono impulse train. Recreate it with
+`ffmpeg -f lavfi -i "aevalsrc=0.4*eq(mod(n\,1000)\,0):s=44100:d=0.25" -c:a libvorbis check.ogg`.
+Run the offline check on the G20 before the radio tests above. Android codec
+behavior, actual audio output and the Gradle build remain unverified.

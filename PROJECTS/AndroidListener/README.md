@@ -1,6 +1,6 @@
 # JamTaba Listener
 
-Independent native Android listener, source preview. No build or device validation yet.
+Independent native Android listener, source preview. Debug APK built and signature verified. Device validation pending.
 Android 8 (API 26) is provisional. Test first on Motorola G20 with Android 11.
 No microphone, audio upload, VPN, Tor, account or mandatory directory. Uses Android
 platform APIs only. No bundled codecs or additional runtime dependencies.
@@ -32,11 +32,18 @@ rooms have no direct playback yet.
 | JTL-001 | Native shell revised. Validate keyboard, rotation and Android 15 insets. |
 | JTL-002 | Manual dual-directory discovery implemented. Test failures and timeouts on device. |
 | JTL-003 | Snapshot occupancy, tempo and names implemented. Continuous updates pending. |
-| JTL-004 | Radio preview plus standalone receive parser and PCM mixer. Direct login, license consent, subscription, Vorbis decode, resampling, scheduling and output pending. |
+| JTL-004 | Radio preview, receive parser, Android Vorbis decoder and 48 kHz stereo mixer with linear resampling. Direct login, license consent, subscription, live scheduling and output pending. |
 | JTL-005 | Foreground radio service and audio focus implemented. Validate screen-off playback, interruptions and notification controls. |
 | JTL-006 | Local favorites and Cockos preference implemented. Verify upgrade from JTL-001. |
 | JTL-007 | Public MSG parsing only. Playback-aligned queue and interface pending. |
 | JTL-008 | Deferred until a public, optional community source and privacy model are identified. |
+
+## Offline decoder check
+
+In a debug build, tap **Check Vorbis decoder offline**. The app wraps a synthetic
+quarter-second impulse train in two NINJAM frames, decodes the complete Ogg
+download and checks mono-to-stereo conversion. The check produces no sound and
+requires no connection. It does not exercise a live session.
 
 ## Validation
 
@@ -45,5 +52,7 @@ Only with explicit authorization, run `gradle :app:assembleDebug` here.
 The standalone JDK check in `checks/ReceiveChecks.java` belongs in the same
 package as IntervalReader and IntervalMixer. Compile those three together only
 when authorized and run `org.jamtaba.listener.ReceiveChecks`.
+DirectoryChecks additionally needs Directory.java and Android-compatible org.json
+on the host classpath. The app uses the system JSON implementation.
 See [development log](DEVELOPMENT.md) for evidence and device checks.
 Keep commits on jtb_listener with [skip ci]. No automatic builds.

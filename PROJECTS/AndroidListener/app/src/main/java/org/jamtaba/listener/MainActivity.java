@@ -80,6 +80,31 @@ public final class MainActivity extends Activity {
         root.addView(refresh);
         status = label("Refresh for Ninbot radio and room rosters. Counts may include bots.");
         root.addView(status);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            Button check = new Button(this);
+            check.setText("Check Vorbis decoder offline");
+            TextView result = label("");
+            check.setOnClickListener(v -> {
+                check.setEnabled(false);
+                result.setText("Checking…");
+                worker.execute(() -> {
+                    String message;
+                    try (java.io.InputStream input = getAssets().open("check.ogg")) {
+                        message = new DecoderCheck().run(input);
+                    } catch (Exception e) {
+                        message = "Decoder check failed · " + e.getMessage();
+                    }
+                    String outcome = message;
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        result.setText(outcome);
+                        check.setEnabled(true);
+                    });
+                });
+            });
+            root.addView(check);
+            root.addView(result);
+        }
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);

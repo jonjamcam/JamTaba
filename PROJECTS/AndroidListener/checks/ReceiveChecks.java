@@ -40,10 +40,23 @@ public final class ReceiveChecks implements IntervalReader.Sink {
         } catch (IOException expected) { }
 
         IntervalMixer mixer = new IntervalMixer();
-        if (mixer.nextFrames(48000, 120, 16) != 384000) throw new AssertionError();
+        if (mixer.nextFrames(120, 16) != 384000) throw new AssertionError();
+        long total = 0;
+        for (int i = 0; i < 137; i++) total += mixer.nextFrames(137, 16);
+        if (total != 48000L * 60 * 16) throw new AssertionError(total);
+
+        List<IntervalMixer.Track> mono = Collections.singletonList(
+                new IntervalMixer.Track(new short[]{0, 100, 200}, 1, 24000));
+        short[] block = new short[6];
+        IntervalMixer.mix(mono, 1, block);
+        if (!Arrays.equals(block, new short[]{50, 50, 100, 100, 150, 150}))
+            throw new AssertionError(Arrays.toString(block));
+        IntervalMixer.mix(mono, 6, block);
+        if (!Arrays.equals(block, new short[6])) throw new AssertionError("Stale data");
+
         short[] output = new short[4];
-        IntervalMixer.mix(Arrays.asList(new IntervalMixer.Track(new short[]{100}, 1),
-                new IntervalMixer.Track(new short[]{200, -200}, 2)), 0, output);
+        IntervalMixer.mix(Arrays.asList(new IntervalMixer.Track(new short[]{100}, 1, 48000),
+                new IntervalMixer.Track(new short[]{200, -200}, 2, 48000)), 0, output);
         if (!Arrays.equals(output, new short[]{150, -50, 0, 0})) throw new AssertionError();
     }
 
