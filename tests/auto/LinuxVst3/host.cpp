@@ -111,6 +111,7 @@ static void exercise(IPluginFactory* factory) {
         CHECK(embedded(display, parent));
         CHECK(view->removed() == kResultOk);
         CHECK(!frame->timer);
+        CHECK(!embedded(display, parent));
         XDestroyWindow(display, parent);
         XSync(display, False);
     }

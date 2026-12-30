@@ -2242,6 +2242,13 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
 #if defined(_WIN32) || defined(__linux__)
         preview->setWindowFlags(Qt::FramelessWindowHint);
         preview->setAttribute(Qt::WA_NativeWindow);
+#ifdef __linux__
+        // Create the QWidget backing store before changing the window hierarchy.
+        preview->setAttribute(Qt::WA_DontShowOnScreen);
+        preview->show();
+        preview->hide();
+        preview->setAttribute(Qt::WA_DontShowOnScreen, false);
+#endif
 #else
         session.container.reset(createMacView());
         preview->setParent(session.container.get(), Qt::Widget);
@@ -2261,11 +2268,6 @@ static bool attachPreview(DiagnosticSession& session, HostView parent, int width
     if (!preview->winId()) return false;
     session.hostWindow.reset(QWindow::fromWinId(reinterpret_cast<WId>(parent)));
     if (!session.hostWindow || !preview->windowHandle()) return false;
-    // Create the QWidget backing store before changing the window hierarchy.
-    preview->setAttribute(Qt::WA_DontShowOnScreen);
-    preview->show();
-    preview->hide();
-    preview->setAttribute(Qt::WA_DontShowOnScreen, false);
     preview->windowHandle()->setParent(session.hostWindow.get());
     preview->move(0, 0);
 #else
@@ -2364,6 +2366,9 @@ extern "C" void hideOriginalWindowPreview(void* p) {
     SetParent(reinterpret_cast<HostView>(preview->winId()),nullptr);
 #elif defined(__linux__)
     if (preview->windowHandle()) preview->windowHandle()->setParent(nullptr);
+    // The DAW may destroy its XID from a different X connection as soon
+    // as removed() returns. Finish the reparent request before that happens.
+    QGuiApplication::sync();
     activeSession->hostWindow.reset();
 #else
     if (activeSession->container) {
