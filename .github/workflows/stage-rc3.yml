@@ -1,0 +1,48 @@
+name: Stage RC3 for review
+on:
+  push:
+    branches: [packaging/rc3-candidate]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          fetch_archive() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "$1.zip"
+            echo "$2  $1.zip" | sha256sum -c -
+            unzip -q "$1.zip" -d dist
+          }
+          fetch_archive 18264480245 d24ce6094a484a93db8af46459221bd4237f648687102a1cfbc746a3c0b4b8ac
+          fetch_archive 18263259698 e2b5fe4a1b395586e349693dea19d0f5f984563371819aff17d9b312c5cc3ae6
+          fetch_archive 18261365763 288048a64f6d8f67118dc581da509c7ac2042a1f7b6e23605210879475adee77
+          git archive --format=zip -o dist/RC3-Installer-Source.zip installers/windows/Classic.nsi installers/windows/Classic.txt.in PROJECTS/Jamtaba2.ico PROJECTS/mac installers/linux .github/workflows src/Common/gui/qr/LICENSE.txt
+          cp src/Common/gui/qr/LICENSE.txt dist/QR-License.txt
+          cd dist
+          sha256sum -c Linux-SHA256SUMS.txt
+          test -s Jamtaba-Classic-RC3-x64-Setup.exe
+          test -s Jamtaba-Classic-RC3-Universal.pkg
+          test -s JamTaba2-RC3-x86_64.AppImage
+          test -s Jamtaba-Classic-RC3-ubuntu22-x86_64.tar.gz
+          test -s Jamtaba-Classic-RC3-debian13-x86_64.tar.gz
+          sha256sum * | tee RC3-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jamtaba-Classic-RC3-Community
+          path: dist/*
+          compression-level: 0
+      - name: Create unpublished prerelease draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create RC3 --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Jamtaba Classic RC3 • Community testing" --notes-file installers/RC3.md dist/*
