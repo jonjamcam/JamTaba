@@ -111,3 +111,26 @@ jobs:
           git -C C:/jt/host/pluginterfaces checkout --detach FETCH_HEAD
           if ((git -C C:/jt/host/pluginterfaces rev-parse HEAD) -ne $interfaces) { throw "Unexpected host interfaces" }
           ./PROJECTS/Standalone/build-win64.ps1 -Vst3HostSdk C:/jt/host
+      - name: Package private test copy
+        env:
+          CERT: MIID/zCCAmegAwIBAgIULYhmbgFUXUIbtNSLRaHXijB2E/YwDQYJKoZIhvcNAQELBQAwDzENMAsGA1UEAwwEUVIwOTAeFw0yNjEyMzAxMjM3MDFaFw0yNzAxMDYxMjM3MDFaMA8xDTALBgNVBAMMBFFSMDkwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCyBtX9lGtNKwDN3GXAjJ6gn9Usr51+ubOSDMIQldvYyawK8tXsshDP5jIUUUuvZRUL+Sx0wcaw28PWSRVlGq8xpLaHfjSTUv8lZBLYGnChKYoSCVkL5/oG7pjmACPbFnGDYm74a1yA1wWdyng4FkDTEl1QLgCiJdWf3kaXlbzxsYJGQ6njPUgS+L16EZYdW8O5yH08Xi6w4nit1DazDIcDORXlEewe0OzueZJJ+YiR1b9uZcarO5Mm9ntnN3z2/X1Izs0R10dLB4AOGsAE12RAaKAlmuyUzrM41KjXZUm3XUGtipn9hZtNLBU7xeCXWQxEU618NfIWru1wc5pTHlMDM+cKtlW7nH5BagqrDFo+F1w9BtgJ4NT1utZ6txbm9YRYUvbIXkBB2AUjNyzTbo3wCShUDxwyQaI66HN+WXI2VoWOqy3XRMOzgspgmFIcUTlQxg2wNcdr0RJpKW7CEB+NZh7+GOHkHWJY+plfHk1lI64DA+UqDSt3QiJbYxRlXdsCAwEAAaNTMFEwHQYDVR0OBBYEFBW2ODFVTSPzPnL1wWOxVH6gWznlMB8GA1UdIwQYMBaAFBW2ODFVTSPzPnL1wWOxVH6gWznlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAFpiqUBDFzSWPZuvj2kmo7M5DVxU6fT4zwTtWhdEcZadc3Xvhe3VPZMExEBI4GcdKyKNuHqn3tO6UWmpETJRAw4Mf58AvBFIBj/3j3Cov3bQG99k02pkPzhncJrpu/MWLCNHqFl5iqaPJw5y2OrOjVJP9gMA/gnayhJXASAhIxRmJ9d2hzIgMEq1XOVwZNXTmQUaue3R5iitc4jKznkcvBGcduXSFnFH0pFCWMLA6HpLkBL8iPOdiyunGiCro/EXEJwl9dvkEFrdvJ1tiOulhCGe75rN7vE7pC01nNfpU21p/E/OfseTIC9aueFEuf1DWQ6fvnPF/8TxfluUoKYWNlv/ntvbCJSTwoX7hkU07FS20q8z6tXJbB35Z8UnqP/GSq3hEv9hEmCHCoWX/MUmVGEWx0itMpEpXjrHqi168W1+xl6sb/hUcxHRsqKkZI4qQZpReJeag3qojyjyEW7xXYTYqS9fWaBcMtBHxQdD05s/BQN7rsEYg3s6Xmu1W4L7OA==
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [IO.File]::WriteAllBytes("$pwd/recipient.der", [Convert]::FromBase64String($env:CERT))
+          openssl x509 -inform DER -in recipient.der -out recipient.pem
+          if ('true' -eq 'true') {
+            Copy-Item src/Common/gui/qr/LICENSE.txt package/notices/Nayuki-QR.txt
+            Compress-Archive -Path package/* -DestinationPath test.zip
+          } else {
+            Compress-Archive -Path build-vst3-win64/VST3/Release/JamtabaClassic.vst3,libs/notices,libs/versions.txt,validator.log,imports.log,PROJECTS/Vst3/BUILD64.md -DestinationPath test.zip
+          }
+          Get-FileHash test.zip | Format-List
+          openssl cms -encrypt -binary -aes-256-cbc -in test.zip -outform DER -out test.cms recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-test-${{ github.run_id }}
+          path: test.cms
+          retention-days: 2
+          if-no-files-found: error
+
