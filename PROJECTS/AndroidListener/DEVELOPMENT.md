@@ -115,3 +115,7 @@ The list separates room metadata from names and marks the selected stream.
 PlaybackChecks exercises loading, interruption, observer reattachment and stop.
 On the G20 verify rotation, slow connections, stream switching, headset removal,
 notification stop and large fonts. Live stream duration is unknown.
+
+## Inline player
+
+The selected card swaps its stats for playback feedback in a reserved space. Listen becomes Stop in place. A separate Stop control appears below the list only when a refresh omits the active room. Verify switching between distant rooms while scrolled on the G20.

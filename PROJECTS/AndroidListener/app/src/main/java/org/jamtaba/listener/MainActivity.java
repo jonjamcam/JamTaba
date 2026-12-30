@@ -21,11 +21,9 @@ public final class MainActivity extends Activity {
 
     private static final int INK = 0xff0d121b, PANEL = 0xff192230, MINT = 0xff67edc1;
     private static final int WHITE = 0xfff4f7ff, MUTED = 0xffb4c1d3;
-    private final Map<String, Button> buttons = new HashMap<>();
+    private final Map<String, Runnable> roomUpdates = new HashMap<>();
     private final Runnable onPlayback = this::showPlayback;
-    private LinearLayout player;
-    private TextView phase, station;
-    private ProgressBar progress;
+    private Button missingRoomStop;
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -99,27 +97,6 @@ public final class MainActivity extends Activity {
         brand.addView(title);
         root.addView(brand);
 
-        player = column();
-        player.setBackground(surface(0xff15332f, 16));
-        player.setPadding(pad, dp(12), dp(12), dp(12));
-        player.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout controls = row();
-        LinearLayout details = column();
-        phase = label("", 13, MINT, true);
-        station = label("", 16, WHITE, true);
-        details.addView(phase);
-        details.addView(station);
-        details.setPadding(0, 0, dp(8), 0);
-        controls.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(button("Stop", MINT, INK, () -> stopService(new Intent(this, RadioService.class))));
-        player.addView(controls);
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(MINT));
-        player.addView(progress, new LinearLayout.LayoutParams(-1, dp(18)));
-        player.setVisibility(View.GONE);
-        root.addView(player);
-
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = column();
         scroll.addView(content);
@@ -129,6 +106,9 @@ public final class MainActivity extends Activity {
         content.addView(status);
         list = column();
         content.addView(list);
+        missingRoomStop = button("Stop", PANEL, MINT, this::stopRadio);
+        missingRoomStop.setVisibility(View.GONE);
+        content.addView(missingRoomStop);
         refresh = button("Refresh rooms", PANEL, MINT, this::load);
         content.addView(refresh);
         content.setPadding(0, 0, 0, pad);
@@ -148,24 +128,57 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
+    private void stopRadio() {
+        stopService(new Intent(this, RadioService.class));
+    }
+
     private void showPlayback() {
+        for (Runnable update : roomUpdates.values()) update.run();
+        String active = RadioService.playback.room();
+        boolean missing = active != null && !roomUpdates.containsKey(active);
+        if (missing) missingRoomStop.setText("Stop · " + active);
+        missingRoomStop.setVisibility(missing ? View.VISIBLE : View.GONE);
+    }
+
+    private void addPlaybackControls(String key, String summary, LinearLayout info, LinearLayout heading) {
+        // Measure both layers even when hidden so changing rooms never shifts the list.
+        FrameLayout slot = new FrameLayout(this);
+        slot.setPadding(0, dp(4), 0, 0);
+        TextView stats = label(summary, 13, MUTED, false);
+        slot.addView(stats, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        LinearLayout feedback = column();
+        TextView phase = label("", 13, MINT, true);
+        phase.setSingleLine();
+        phase.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        feedback.addView(phase);
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(MINT));
+        feedback.addView(progress, new LinearLayout.LayoutParams(-1, dp(12)));
+        slot.addView(feedback, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        info.addView(slot);
+
         Playback state = RadioService.playback;
-        player.setVisibility(state.room() == null ? View.GONE : View.VISIBLE);
-        station.setText(state.room());
-        progress.setVisibility(state.loading() ? View.VISIBLE : View.GONE);
-        phase.setText(switch (state.phase()) {
-            case CONNECTING -> "Connecting…";
-            case BUFFERING -> "Buffering…";
-            case PLAYING -> "Now playing";
-            case IDLE -> "";
+        Button listen = button("Listen", MINT, INK, () -> {
+            if (key.equals(state.room())) stopRadio();
+            else startForegroundService(new Intent(this, RadioService.class).putExtra("room", key));
         });
-        buttons.forEach((key, button) -> {
+        listen.setMinWidth((int)Math.ceil(listen.getPaint().measureText("Listen")) + dp(34));
+        heading.addView(listen);
+        roomUpdates.put(key, () -> {
             boolean selected = key.equals(state.room());
-            String text = selected ? (state.loading() ? "Loading" : "Playing") : "Listen";
-            button.setText(text);
-            button.setContentDescription(text + " · " + key);
-            button.setEnabled(!selected);
-            button.setAlpha(selected ? 0.65f : 1f);
+            stats.setVisibility(selected ? View.INVISIBLE : View.VISIBLE);
+            feedback.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+            progress.setVisibility(selected && state.loading() ? View.VISIBLE : View.INVISIBLE);
+            phase.setText(!selected ? "" : switch (state.phase()) {
+                case CONNECTING -> "Connecting…";
+                case BUFFERING -> "Buffering…";
+                case PLAYING -> "Now playing";
+                case IDLE -> "";
+            });
+            String action = selected ? "Stop" : "Listen";
+            listen.setText(action);
+            listen.setContentDescription(action + " · " + key);
         });
     }
 
@@ -207,7 +220,7 @@ public final class MainActivity extends Activity {
         refresh.setEnabled(true);
         status.setText(message);
         list.removeAllViews();
-        buttons.clear();
+        roomUpdates.clear();
         streams.forEach((key, room) -> {
             LinearLayout card = column();
             card.setBackground(surface(PANEL, 18));
@@ -216,14 +229,8 @@ public final class MainActivity extends Activity {
             LinearLayout info = column();
             info.setPadding(0, 0, dp(8), 0);
             info.addView(label(key, 17, WHITE, true));
-            TextView stats = label(room.stats, 13, MUTED, false);
-            stats.setPadding(0, dp(4), 0, 0);
-            info.addView(stats);
             heading.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-            Button listen = button("Listen", MINT, INK, () ->
-                    startForegroundService(new Intent(this, RadioService.class).putExtra("room", key)));
-            buttons.put(key, listen);
-            heading.addView(listen);
+            addPlaybackControls(key, room.stats, info, heading);
             card.addView(heading);
             if (!room.roster.isEmpty()) {
                 TextView names = label(room.roster, 15, WHITE, false);
