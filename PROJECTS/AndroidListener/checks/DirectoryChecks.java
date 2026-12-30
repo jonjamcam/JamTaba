@@ -26,7 +26,7 @@ public final class DirectoryChecks {
         for (int i = 0; i < counts.length; i++)
             mixed.put("room" + i, new Directory.Room(java.util.Collections.emptyList(), counts[i], 12, 0, 0, true));
         String order = String.join(",", Directory.streams(mixed).keySet());
-        if (!order.equals("room3,room2,room4,room1,room0")) throw new AssertionError(order);
+        if (!order.equals("room3,room2,room4")) throw new AssertionError(order);
 
         String text = """
             SERVER "example.org:2049" "112 BPM/16" "2/8:Alice,Bob"

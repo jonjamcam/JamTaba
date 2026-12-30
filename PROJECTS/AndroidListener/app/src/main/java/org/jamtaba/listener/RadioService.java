@@ -37,7 +37,7 @@ public final class RadioService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("JamTaba Listener").setContentText(text)
+                .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()).toString()).setContentText(text)
                 .setContentIntent(open).setOngoing(true)
                 .addAction(android.R.drawable.ic_media_pause, "Stop", stop).build();
     }

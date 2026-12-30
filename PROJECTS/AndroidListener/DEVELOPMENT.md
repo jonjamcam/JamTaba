@@ -88,3 +88,7 @@ Fetch once on launch. Retain the pending or completed request across configurati
 changes, including failures. Further requests require **Refresh directory**.
 On device, rotate while loading, background and resume, and check that starting
 offline waits for a manual retry after connectivity returns.
+
+## NINJAM RADIO
+
+The launcher, screen and notification share the app label. Kept the application ID for updates. Filter out empty and unknown occupancy before sorting supported streams. Counts are directory snapshots and may include bots.

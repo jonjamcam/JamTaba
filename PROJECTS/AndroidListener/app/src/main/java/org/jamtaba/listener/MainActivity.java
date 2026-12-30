@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
                     pad + i.getSystemWindowInsetRight(), pad + i.getSystemWindowInsetBottom());
             return i;
         });
-        TextView title = label("JamTaba Listener");
+        TextView title = label(getApplicationInfo().loadLabel(getPackageManager()).toString());
         title.setTextSize(26);
         root.addView(title);
         root.addView(button("Stop radio", () -> stopService(new Intent(this, RadioService.class))));
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
             if (error != null) {
                 render(Collections.emptyMap(), "Ninbot unavailable. Try refreshing.");
             } else {
-                render(streams, streams.isEmpty() ? "No supported radio streams available."
+                render(streams, streams.isEmpty() ? "No occupied rooms with supported streams. Try refreshing later."
                         : "Ninbot · " + streams.size() + " streaming rooms · counts may include bots");
             }
         }));

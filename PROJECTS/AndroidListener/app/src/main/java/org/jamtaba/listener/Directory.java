@@ -87,7 +87,7 @@ final class Directory {
         Map<String, Room> result = new LinkedHashMap<>();
         List<Map.Entry<String, Room>> playable = new ArrayList<>();
         for (Map.Entry<String, Room> entry : rooms.entrySet())
-            if (entry.getValue().playable) playable.add(entry);
+            if (entry.getValue().playable && entry.getValue().occupancy > 0) playable.add(entry);
         playable.sort((a, b) -> Integer.compare(b.getValue().occupancy, a.getValue().occupancy));
         for (Map.Entry<String, Room> entry : playable) result.put(entry.getKey(), entry.getValue());
         return result;

@@ -1,4 +1,4 @@
-# JamTaba Listener
+# NINJAM RADIO
 
 Independent native Android listener, source preview. Debug APK built and signature verified. Device validation pending.
 Android 8 (API 26) is provisional. Test first on Motorola G20 with Android 11.
@@ -12,7 +12,7 @@ a supported radio stream appear. The app does not probe stream availability.
 Cockos records have no stream URL, so the radio screen skips that feed.
 Existing favorites remain in local storage and are hidden.
 Each refresh sorts rooms by listed users, busiest first. Ties keep directory order.
-Empty rooms follow occupied rooms, and unknown counts come last.
+Only rooms with at least one listed user appear. Empty and unknown counts are hidden.
 Rotation and returning from the background keep the current snapshot. Counts may include bots.
 
 **Radio** appears only for matching advertised Ninbot HTTPS streams on ports
