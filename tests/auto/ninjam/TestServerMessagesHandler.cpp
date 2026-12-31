@@ -2,6 +2,7 @@
 #include "ninjam/client/ServerMessagesHandler.h"
 #include "ninjam/client/ServerMessages.h"
 #include <QFile>
+#include <QBuffer>
 #include <QFileInfo>
 #include <QDir>
 
@@ -132,3 +133,62 @@ void TestServerMessagesHandler::handShakeMessages()
 }
 
 
+
+void TestServerMessagesHandler::fragmentedAndCombined()
+{
+    class Receiver : public Service {
+    public:
+        int configs = 0, keepalives = 0;
+        void process(const ConfigChangeNotifyMessage &msg) override {
+            QCOMPARE(int(msg.getBpm()),120);
+            QCOMPARE(int(msg.getBpi()),32);
+            ++configs;
+        }
+        void process(const ServerKeepAliveMessage &) override { ++keepalives; }
+    };
+    const QByteArray config = QByteArray::fromHex("020400000078002000");
+    for (int split=0; split<config.size(); ++split) {
+        Receiver receiver;
+        ServerMessagesHandler handler(&receiver);
+        QByteArray bytes = config.left(split);
+        QBuffer stream(&bytes);
+        QVERIFY(stream.open(QIODevice::ReadOnly));
+        handler.initialize(&stream);
+        handler.handleAllMessages();
+        QCOMPARE(receiver.configs,0);
+        bytes.append(config.mid(split));
+        handler.handleAllMessages();
+        QCOMPARE(receiver.configs,1);
+        bytes.append(config).append(QByteArray::fromHex("fd00000000"));
+        handler.handleAllMessages();
+        QCOMPARE(receiver.configs,2);
+        QCOMPARE(receiver.keepalives,1);
+        QCOMPARE(stream.bytesAvailable(),qint64(0));
+    }
+}
+
+void TestServerMessagesHandler::switchDuringDispatch()
+{
+    class Receiver : public Service {
+    public:
+        ServerMessagesHandler handler;
+        QBuffer next;
+        int count = 0;
+        Receiver() : handler(this) {}
+        void process(const ServerKeepAliveMessage &) override {
+            if (++count == 1) handler.initialize(&next);
+        }
+    } receiver;
+    const auto ping = QByteArray::fromHex("fd00000000");
+    QBuffer first;
+    first.setData(ping + ping);
+    receiver.next.setData(ping);
+    QVERIFY(first.open(QIODevice::ReadOnly));
+    QVERIFY(receiver.next.open(QIODevice::ReadOnly));
+    receiver.handler.initialize(&first);
+    receiver.handler.handleAllMessages();
+    QCOMPARE(receiver.count, 1);
+    QCOMPARE(receiver.next.pos(), qint64(0));
+    receiver.handler.handleAllMessages();
+    QCOMPARE(receiver.count, 2);
+}

@@ -21,9 +21,11 @@ namespace client
         explicit ServerMessagesHandler(Service *service);
         virtual ~ServerMessagesHandler();
         void initialize(QIODevice *device);
+        void reset();
         virtual void handleAllMessages();
 
     protected:
+        quint64 generation = 0;
         QIODevice *device;
         Service *service;
         MessageHeader currentHeader; // the last messageHeader readed from socket

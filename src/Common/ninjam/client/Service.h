@@ -137,7 +137,8 @@ namespace client
         static const QStringList botNames;
         static QStringList buildBotNamesList();
 
-        long lastSendTime; // time stamp of last send
+        quint64 sessionGeneration = 0;
+        qint64 lastSendTime; // time stamp of last send
         long serverKeepAlivePeriod;
         QString serverLicence;
 

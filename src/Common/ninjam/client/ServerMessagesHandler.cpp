@@ -18,23 +18,30 @@ ServerMessagesHandler::~ServerMessagesHandler()
 
 void ServerMessagesHandler::initialize(QIODevice *device)
 {
-    Q_ASSERT(device);
+    if (!device) return;
+    reset();
     this->device = device;
+}
+
+void ServerMessagesHandler::reset()
+{
+    ++generation;
+    device = nullptr;
     currentHeader = MessageHeader();
 }
 
 void ServerMessagesHandler::handleAllMessages()
 {
-    Q_ASSERT(device);
-    while (device->bytesAvailable() >= 5) { // consume all messages. Every ninjam message contains a 5 bytes header.
+    if (!device) return;
+    const auto session = generation;
+    // Only a new header needs five bytes. A pending payload may need just one.
+    while (currentHeader.isValid() || device->bytesAvailable() >= 5) {
         if (!currentHeader.isValid())
             currentHeader = MessageHeader::from(device);
 
-        bool successfullyProcessed = executeMessageHandler(currentHeader);
-        if (successfullyProcessed)
-            currentHeader = MessageHeader(); // invalidate the current message header, a new header will be readed from socket in the next loop iteration
-        else
-            break; // an incomplete message was founded, break and wait until receive more bytes. The currentHeader will be used in the next iteration.
+        if (!executeMessageHandler(currentHeader) || session != generation)
+            return;
+        currentHeader = MessageHeader();
     }
 }
 

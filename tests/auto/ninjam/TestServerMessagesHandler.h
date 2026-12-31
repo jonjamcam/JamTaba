@@ -9,6 +9,8 @@ class TestServerMessagesHandler : public QObject
     Q_OBJECT
 
 private slots:
+    void fragmentedAndCombined();
+    void switchDuringDispatch();
     void handShakeMessages(); // test if ninjam server handshake messages are received and handled in the correct order
     void connectInFullServer(); // connect in a full server
 };

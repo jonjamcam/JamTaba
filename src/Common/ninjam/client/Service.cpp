@@ -149,16 +149,15 @@ void Service::sendIntervalBegin(const QByteArray &GUID, quint8 channelIndex, boo
 //this slot is invoked when socket receive new data
 void Service::handleAllReceivedMessages()
 {
-    qint64 bytesAvailable = socket->bytesAvailable();
-
+    const auto session = sessionGeneration;
+    const qint64 before = socket->bytesAvailable();
     messagesHandler->handleAllMessages();
-    if (needSendKeepAlive()) {
+    if (session != sessionGeneration) return;
+
+    // Incomplete payloads stay in the socket until the next readyRead.
+    totalDownloadMeasurer.addTransferedBytes(qMax<qint64>(0, before - socket->bytesAvailable()));
+    if (initialized && needSendKeepAlive())
         sendMessageToServer(ClientKeepAlive());
-    }
-
-    qint64 bytesProcessed = bytesAvailable - (bytesAvailable - socket->bytesAvailable());
-
-    totalDownloadMeasurer.addTransferedBytes(bytesProcessed);
 }
 
 bool Service::isOffline() const
@@ -168,8 +167,20 @@ bool Service::isOffline() const
 
 void Service::clear()
 {
+    ++sessionGeneration;
+    messagesHandler->reset();
     initialized = false;
     currentServer.reset();
+    downloads.clear();
+    channelDownloadMeasurers.clear();
+    totalDownloadMeasurer = ninjam::NetworkUsageMeasurer();
+    totalUploadMeasurer = ninjam::NetworkUsageMeasurer();
+    channels.clear();
+    userName.clear();
+    password.clear();
+    serverLicence.clear();
+    lastSendTime = 0;
+    serverKeepAlivePeriod = 30;
 }
 
 void Service::handleSocketError(QAbstractSocket::SocketError e)
@@ -191,10 +202,10 @@ void Service::handleSocketDisconnection()
 {
     Q_ASSERT(socket);
     qCDebug(jtNinjamProtocol) << "socket disconnected from " << socket->peerName();
-    if (currentServer) {
-        emit disconnectedFromServer(*currentServer);
-    }
+    // The receiver can synchronously join another room from this signal.
+    QScopedPointer<ServerInfo> previous(currentServer.take());
     clear();
+    if (previous) emit disconnectedFromServer(*previous);
 }
 
 bool Service::isBotName(const QString &userName)
@@ -455,7 +466,9 @@ void Service::startServerConnection(const QString &serverIp, int serverPort,
                                     const QString &password)
 {
 
-    clear(); // reset some internal state
+    // Ignore duplicate joins before resetting a live connection.
+    if (socket && socket->state() != QAbstractSocket::UnconnectedState) return;
+    clear();
 
     if (!socket) {
         socket = createSocket(); // createSocket is protected and can be overrided to create a custom socket for test purpouses.
@@ -466,15 +479,14 @@ void Service::startServerConnection(const QString &serverIp, int serverPort,
     }
     Q_ASSERT(socket);
 
+    socket->blockSignals(false);
     this->userName = userName;
     this->password = password;
     this->channels = channels;
 
     messagesHandler->initialize(socket);
 
-    // check state to avoid a bug if user try enter in a server using double click in the button
-    if (socket->state() == QTcpSocket::UnconnectedState)
-        socket->connectToHost(serverIp, serverPort);
+    socket->connectToHost(serverIp, serverPort);
 }
 
 void Service::disconnectFromServer(bool emitDisconnectedSignal)
@@ -484,6 +496,7 @@ void Service::disconnectFromServer(bool emitDisconnectedSignal)
         if (!emitDisconnectedSignal)
             socket->blockSignals(true); // avoid generate events when disconnecting/exiting
         socket->disconnectFromHost();
+        if (!emitDisconnectedSignal) clear();
     }
 }
 
