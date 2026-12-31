@@ -2536,8 +2536,8 @@ public:
         auto* menu=new QMenu(menuButton);
         menuButton->setMenu(menu);
         chatZoom=qBound(-3,prefs.value("chatZoom",0).toInt(),12);
-        auto resizeChat=[this,lobby]{
-            applyChatSize(lobby);applyChatSize(history);
+        auto resizeChat=[this]{
+            applyChatSize(history);
             for(auto* view:chats->findChildren<QPlainTextEdit*>())applyChatSize(view);
             renderChat();
         };
