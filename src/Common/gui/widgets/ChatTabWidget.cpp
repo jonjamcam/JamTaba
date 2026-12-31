@@ -97,23 +97,25 @@ void ChatTabWidget::clear()
         widget->deleteLater();
     }
 
+    mainChat = nullptr;
     ninjamServerChat = nullptr;
-
-    for (auto chat : privateChats.values())
-        chat->deleteLater();
-
     privateChats.clear();
 }
 
 void ChatTabWidget::retranslateUi()
 {
-    tabBar->setTabText(0, tr("Chat"));
-    if (mainChat)
+    if (mainChat) {
+        tabBar->setTabText(0, tr("Chat"));
         mainChat->setTopicMessage(tr("Public chat"));
+    }
 }
 
 void ChatTabWidget::closeNinjamChats()
 {
+    if (!mainChat) {
+        clear();
+        return;
+    }
     while (tabBar->count() > 1) {
         closeChatTab(1);
     }
@@ -172,7 +174,7 @@ ChatPanel *ChatTabWidget::createNinjamServerChat(const QString &serverName, Text
         updateNinjamChatTabTitle(unreaded);
     });
 
-    removeTabCloseButton(1); // the ninjam server chat is not closable
+    removeTabCloseButton(index); // the ninjam server chat is not closable
 
     ninjamServerChat->setPreferredTranslationLanguage(mainController->getTranslationLanguage());
 
@@ -230,7 +232,8 @@ QIcon ChatTabWidget::createChatTabIcon(uint unreadedMessages)
 
 void ChatTabWidget::updateNinjamChatTabTitle(uint unreadedMessages)
 {
-    int chatTabIndex = 1; // assuming ninjam chat is always the second tab
+    const int chatTabIndex = stackWidget->indexOf(ninjamServerChat);
+    if (chatTabIndex < 0) return;
     tabBar->setTabIcon(chatTabIndex, createChatTabIcon(unreadedMessages));
 }
 
@@ -242,7 +245,7 @@ void ChatTabWidget::updateMainChatTabTitle(uint unreadedMessages)
 
 void ChatTabWidget::closeChatTab(int index)
 {
-    if (index == 0)  // the first chat (main chat) is not closeable
+    if (index <= 0)  // always keep the first tab
         return;
 
     tabBar->removeTab(index);
@@ -318,7 +321,7 @@ ChatPanel *ChatTabWidget::createPrivateChat(const QString &remoteUserName, const
         stackWidget->addWidget(chatPanel);
 
         connect(chatPanel, &ChatPanel::unreadedMessagesChanged, this, [=](uint unreaded) {
-            updatePrivateChatTabTitle(tabIndex, unreaded);
+            updatePrivateChatTabTitle(stackWidget->indexOf(chatPanel), unreaded);
         });
 
         if (focusNewChat)
@@ -332,7 +335,7 @@ ChatPanel *ChatTabWidget::createPrivateChat(const QString &remoteUserName, const
 
 void ChatTabWidget::updatePrivateChatTabTitle(int chatIndex, uint unreadedMessages)
 {
-    Q_ASSERT(chatIndex > 1); // index 0 is the public chat, index 1 is the ninjam server chat
+    if (chatIndex < 0) return;
 
     auto chatPanel = static_cast<ChatPanel *>(stackWidget->widget(chatIndex));
     if (!chatPanel)

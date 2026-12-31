@@ -929,8 +929,7 @@ void MainWindow::initialize()
     if (settings.isRememberingBottomSection())
         setBottomCollapsedStatus(settings.isBottomSectionCollapsed());
 
-    auto publicChatActivated = settings.publicChatIsActivated();
-    createMainChat(publicChatActivated);
+    // Lobby chat is parked. Leave its saved preference untouched.
 
 }
 
@@ -1640,9 +1639,9 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
     auto* sidebar=page->roomSidebar;
     ui.gridLayout->addWidget(sidebar,0,2);
     auto showChat=[this,tabs,page,sidebar](bool collapsed) {
-        const bool room=tabs->currentWidget()==page && !collapsed;
-        sidebar->setVisible(room);
-        ui.chatTabWidget->setVisible(!room);
+        const bool room=tabs->currentWidget()==page;
+        sidebar->setVisible(room && !collapsed);
+        buttonCollapseChat->setVisible(room);
     };
     connect(ui.chatTabWidget,&ChatTabWidget::collapsedChanged,page,showChat);
     connect(tabs,&QTabWidget::currentChanged,page,[this,showChat](int){
@@ -1658,8 +1657,7 @@ void MainWindow::openVstRoom(const login::RoomInfo& room, QString name, const QS
         page->roomBottom->setParent(page);
         ui.gridLayout->removeWidget(sidebar);
         sidebar->setParent(page);
-        ui.chatTabWidget->show();
-        buttonCollapseChat->show();
+        buttonCollapseChat->hide();
         ui.userNameLineEdit->setReadOnly(false);
         updatePublicRoomsListLayout();
     });
@@ -2226,16 +2224,13 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         button->setEnabled(false);
         button->hide();
     }
-    // Construct only the original widgets. MainWindow::createMainChat also
-    // connects the live service, which is outside this offline layout preview.
+    // VST3 uses the hidden widget only to remember room chat collapse state.
     disconnect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged,
                this, &MainWindow::chatCollapseChanged);
-    auto chatPanel = ui.chatTabWidget->createMainChat(nullptr);
-    chatPanel->setTopicMessage(tr("Public chat (offline preview)"));
-    chatPanel->setEnabled(false);
+    ui.chatTabWidget->hide();
     buttonCollapseChat->setFocusPolicy(Qt::NoFocus);
     buttonCollapseChat->setEnabled(true);
-    buttonCollapseChat->show();
+    buttonCollapseChat->hide();
     // Match standalone browsing. Only the title collapses. Keep the
     // existing master fader and its meter in the same layout.
     disconnect(buttonCollapseBottomArea, &QPushButton::clicked,
@@ -2298,7 +2293,7 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         if (file == "en.qm") english = item;
         if (file == property("vst3Language").toString()) selected = item;
     }
-    auto applyLanguage = [this, chatPanel](QAction* item) {
+    auto applyLanguage = [this](QAction* item) {
         if (!item) return;
         const auto file = item->data().toString();
         if (!jamtabaTranslator.load(":/tr/" + file)) {
@@ -2311,7 +2306,6 @@ void MainWindow::enableRoomBrowsingPreview(bool collapsed, bool controlsVisible,
         translateCollapseButtonsToolTips();
         updateUserNameLineEditToolTip();
         ui.chatTabWidget->retranslateUi();
-        chatPanel->setTopicMessage(QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
     };
     applyLanguage(selected ? selected : english);
     connect(languages, &QActionGroup::triggered, this, applyLanguage);
@@ -2612,6 +2606,8 @@ void MainWindow::enterInRoom(const login::RoomInfo &roomInfo)
 
     auto serverName = gui::sanitizeServerName(roomInfo.getName());
     createNinjamServerChat(serverName);
+    ui.chatTabWidget->show();
+    buttonCollapseChat->show();
 
     auto settings = mainController->getSettings();
     ui.chatTabWidget->collapse(settings.isRememberingChatSection() && settings.isChatSectionCollapsed());
@@ -3056,7 +3052,7 @@ void MainWindow::fillUserContextMenu(QMenu &menu, const QString &userFullName, b
 {
     auto userName = ninjam::client::extractUserName(userFullName);
 
-    if (addInvitationEntry && mainController->isPlayingInNinjamRoom()) {
+    if (addInvitationEntry && ui.chatTabWidget->getPublicChat() && mainController->isPlayingInNinjamRoom()) {
 
         auto service = mainController->getNinjamService();
         if (service) {
@@ -3374,6 +3370,8 @@ void MainWindow::exitFromRoom(bool normalDisconnection, QString disconnectionMes
     if (xmitInactivityDetector)
         xmitInactivityDetector->deinitialize();
 
+    ui.chatTabWidget->hide();
+    buttonCollapseChat->hide();
     ui.chatTabWidget->closeNinjamChats();
 
 }
@@ -3549,10 +3547,6 @@ void MainWindow::changeEvent(QEvent *ev)
         translateCollapseButtonsToolTips();
 
         ui.chatTabWidget->retranslateUi(); // translate the main chat tab title
-        if (property("vst3Language").isValid() && ui.chatTabWidget->getPublicChat())
-            ui.chatTabWidget->getPublicChat()->setTopicMessage(
-                QCoreApplication::translate("ChatTabWidget", "Public chat") + " (offline preview)");
-
         translatePublicChatCountryNames();
     }
 
@@ -4182,6 +4176,8 @@ void MainWindow::setupWidgets()
 
     ui.masterTitleLabel->setVisible(true);
 
+    ui.chatTabWidget->hide();
+    buttonCollapseChat->hide();
     ui.chatTabWidget->initialize(mainController, usersColorsPool.data());
     connect(ui.chatTabWidget, &ChatTabWidget::collapsedChanged, this, &MainWindow::chatCollapseChanged);
 

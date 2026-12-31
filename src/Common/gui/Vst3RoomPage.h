@@ -1231,7 +1231,7 @@ class RoomPage final : public QWidget {
     QTabWidget* chats=nullptr;
     QMap<QString,QWidget*> conversations;
     void markUnread(int index,const QString& title){
-        if(index<1 || chats->currentIndex()==index)return;
+        if(index<0 || chats->currentIndex()==index)return;
         auto* pane=chats->widget(index);if(!pane)return;
         int n=qMin(999,pane->property("unreadCount").toInt()+1);
         pane->setProperty("unreadCount",n);pane->setProperty("plainTitle",title);
@@ -1380,9 +1380,9 @@ private:
         input->setEnabled(false);
         send->setEnabled(false);
         leave->setText(tr("Back to rooms"));
-        if(chats) while(chats->count()>2){
-            auto* pane=chats->widget(2);
-            chats->removeTab(2);pane->deleteLater();
+        if(chats) while(chats->count()>1){
+            auto* pane=chats->widget(1);
+            chats->removeTab(1);pane->deleteLater();
         }
         conversations.clear();
         musicians.clear();
@@ -2441,26 +2441,19 @@ public:
         chats->setUsesScrollButtons(true);
         chats->setDocumentMode(true);
         chats->setTabsClosable(true);
-        auto* lobby=new QLabel(tr("Public chat (offline preview)"));
-        lobby->setAlignment(Qt::AlignTop|Qt::AlignLeft);
-        lobby->setWordWrap(true);
         auto* serverChat=new QWidget;
-        chats->addTab(lobby,tr("Chat"));
         chats->addTab(serverChat,tr("Ninjam Chat"));
-        for(int index=0;index<2;++index){
-            chats->tabBar()->setTabButton(index,QTabBar::RightSide,nullptr);
-            chats->tabBar()->setTabButton(index,QTabBar::LeftSide,nullptr);
-        }
-        chats->setCurrentIndex(1);
+        chats->tabBar()->setTabButton(0,QTabBar::RightSide,nullptr);
+        chats->tabBar()->setTabButton(0,QTabBar::LeftSide,nullptr);
         connect(chats,&QTabWidget::tabCloseRequested,this,[this](int index){
-            if(index<2 || index>=chats->count()) return;
+            if(index<1 || index>=chats->count()) return;
             auto* pane=chats->widget(index);
             conversations.remove(conversations.key(pane));
             chats->removeTab(index);
             pane->deleteLater();
         });
         connect(chats,&QTabWidget::currentChanged,this,[this](int index){
-            if(index<1)return;
+            if(index<0)return;
             auto* pane=chats->widget(index);
             if(pane && pane->property("unreadCount").toInt()){
                 pane->setProperty("unreadCount",0);
@@ -2895,7 +2888,7 @@ private:
             }
             if(joined && u.getFullName()!=nickname){
                 const auto line=text.startsWith("/me ")?("* "+u.getName()+" "+text.mid(4)):u.getName()+": "+text;
-                markUnread(1,tr("Ninjam Chat"));
+                markUnread(0,tr("Ninjam Chat"));
 
                 logLine(line.left(2100),u.getFullName());
                 if(!u.getName().isEmpty())archiveMessage(line);
